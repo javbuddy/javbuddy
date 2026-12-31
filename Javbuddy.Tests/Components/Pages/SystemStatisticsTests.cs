@@ -546,7 +546,7 @@ public class SystemStatisticsTests : BunitContext
     [Fact]
     public void Watched_AMonthOpensWhatWasWatchedInIt_AndMovesOn()
     {
-        var scene = new MonthClip(PlaybackKind.Scene, 7, "WAT-001", "Scene 2", 600, 5, 2, 72);
+        var scene = new MonthClip(PlaybackKind.Scene, 7, 1, "WAT-001", "Scene 2", 600, 5, null, true, 2, 72);
         WatchedMonthDetails December(params WatchedDay[] days) => new(
             new DateTime(2026, 12, 1), true, false, 5400, 1, 2,
             [new MonthMovie("WAT-001", "WAT-001 A title", false, 1, 5400), new MonthMovie("GONE-001", null, true, 0, 20)], [scene], days);

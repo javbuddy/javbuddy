@@ -1,10 +1,15 @@
 @using System.Globalization
 @using Javbuddy.Models
 @using Javbuddy.Services.Playback
+@using Javbuddy.Services.SceneMedia
 @using Javbuddy.Services.Statistics
 @using Javbuddy.Services.Statistics.Wrapped
 @inject ILibraryStatisticsService StatisticsService
 @implements IAsyncDisposable
+@inject ISceneMediaService SceneMedia
+@inject IHighlightMediaService HighlightMedia
+@inject IApexMediaService ApexMedia
+@inject SceneMediaQueue SceneMediaQueue
 @inject IJSRuntime JS
 @inject ILogger<WrappedDay> Logger
 
@@ -32,11 +37,15 @@
                 <div class="wr-picked-item" @key="(Day, item.Code, item.Kind, item.Clip?.Id)">
                     @if (item.Clip is { } clip)
                     {
-                        <a class="wr-still wr-tone-@(index % 5)" href="@PlayerClip.EditUrlFor(KindOf(clip), clip.Id, clip.Code, clip.StartSeconds)" aria-label="@($"{clip.Code}, {clip.Title}")">
+                        <a class="wr-still wr-tone-@(index % 5) @(IsGenerating(clip) ? "wr-still-waits" : null)" href="@PlayerClip.EditUrlFor(KindOf(clip), clip.Id, clip.Code, clip.StartSeconds)" aria-label="@($"{clip.Code}, {clip.Title}")">
                             <span class="wr-cover-code">@clip.Title</span>
                             @if (clip.ThumbVersion is { } version)
                             {
                                 <img class="wr-cover-image" src="@($"/{clip.Kind.ToString().ToLowerInvariant()}-image/{clip.Id}/thumb?v={version}")" alt="" decoding="async" onerror="this.style.visibility='hidden'" />
+                            }
+                            else if (IsGenerating(clip))
+                            {
+                                <ScenePreviewPlaceholder Generating="true" />
                             }
                             @if (clip.PreviewVersion is { } previewVersion)
                             {
@@ -63,6 +72,7 @@
     private WatchedMonthDetails? month;
     private List<DayPlayback> items = [];
     private bool loadFailed;
+    private bool disposed;
 
     [Parameter, EditorRequired] public DateTime Day { get; set; }
 
@@ -85,9 +95,16 @@
         if (month?.Month == new DateTime(Day.Year, Day.Month, 1))
         {
             items = ItemsOf(month);
+            await QueueMissingMediaAsync();
             return;
         }
         items = [];
+        await LoadAsync();
+        await QueueMissingMediaAsync();
+    }
+
+    private async Task LoadAsync()
+    {
         var wanted = Day;
         try
         {
@@ -100,6 +117,56 @@
             Logger.LogError(ex, "Loading what was watched on {Day} failed", wanted);
             loadFailed = true;
         }
+    }
+
+    protected override void OnInitialized() => SceneMediaQueue.Generated += OnMediaGenerated;
+
+    // Asking for a picture that isn't there queues it, and only it: not those of the movie's other clips.
+    private async Task QueueMissingMediaAsync()
+    {
+        try
+        {
+            foreach (var clip in items.Select(i => i.Clip).OfType<MonthClip>().Where(c => c.HasLocalVideo).ToList())
+            {
+                if (disposed) return;
+                var serves = ServesVariant(clip.Kind);
+                var missing = clip.ThumbVersion is null && serves(SceneMediaService.VariantThumb) ? SceneMediaService.VariantThumb
+                    : clip.PreviewVersion is null && serves(SceneMediaService.VariantPreview) ? SceneMediaService.VariantPreview
+                    : null;
+                if (missing is null) continue;
+                await (clip.Kind switch
+                {
+                    PlaybackKind.Highlight => HighlightMedia.GetFilePathAsync(clip.Id, missing),
+                    PlaybackKind.Apex => ApexMedia.GetFilePathAsync(clip.Id, missing),
+                    _ => SceneMedia.GetFilePathAsync(clip.Id, missing),
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Queueing the pictures of a day's clips failed");
+        }
+    }
+
+    private Func<string, bool> ServesVariant(PlaybackKind kind) => kind switch
+    {
+        PlaybackKind.Highlight => HighlightMedia.ServesVariant,
+        PlaybackKind.Apex => ApexMedia.ServesVariant,
+        _ => SceneMedia.ServesVariant,
+    };
+
+    private bool IsGenerating(MonthClip clip) => clip is { ThumbVersion: null, HasLocalVideo: true } && ServesVariant(clip.Kind)(SceneMediaService.VariantThumb);
+
+    private void OnMediaGenerated(int movieId)
+    {
+        if (disposed) return;
+        // The component's state is read on the circuit, not on the generation thread.
+        UiGuard.Dispatch(InvokeAsync, async () =>
+        {
+            if (disposed || !items.Any(i => i.Clip?.MovieId == movieId)) return;
+            await LoadAsync();
+            StateHasChanged();
+        }, Logger, "Refreshing a day's clips after media was generated");
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -115,7 +182,12 @@
         }
     }
 
-    public ValueTask DisposeAsync() => clipCardModule.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        disposed = true;
+        SceneMediaQueue.Generated -= OnMediaGenerated;
+        return clipCardModule.DisposeAsync();
+    }
 
     // A clip opened several times is one, from the first time on.
     private List<DayPlayback> ItemsOf(WatchedMonthDetails details) =>

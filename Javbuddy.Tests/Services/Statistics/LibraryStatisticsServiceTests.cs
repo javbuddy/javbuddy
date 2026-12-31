@@ -628,7 +628,7 @@ public class LibraryStatisticsServiceTests
 
         Assert.Equal((new DateTime(2026, 12, 1), true, false, 1370, 2, 1), (month.Month, month.HasEarlier, month.HasLater, month.Seconds, month.Plays, month.ClipPlays));
         Assert.Equal([new("GONE-001", "Kept", true, 1, 900), new("MON-001", "MON-001 First", false, 1, 470)], month.Movies);
-        var opening = new MonthClip(PlaybackKind.Scene, scene.Id, "MON-001", "Opening", 60, null, 1, 70);
+        var opening = new MonthClip(PlaybackKind.Scene, scene.Id, scene.MovieId, "MON-001", "Opening", 60, null, null, false, 1, 70);
         Assert.Equal([opening], month.Clips);
         Assert.Equal([(5, 920), (1, 450)], month.Days.Select(d => (d.Day.Day, d.Seconds)));
         Assert.Equal(
