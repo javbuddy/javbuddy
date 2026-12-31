@@ -132,7 +132,7 @@ public sealed record WrappedNewActor(ActorStat Actor, DateTime FirstWatched, Wra
 public sealed record WrappedStory(WrappedMovie Movie, string Title, string Text);
 
 /// <param name="Added">Those still in the library, in the order they arrived in.</param>
-/// <param name="Growth">How many movies it held before and after, when it grew by enough to tell.</param>
+/// <param name="Growth">How many movies it held before and after, when that is known and it grew by enough to tell.</param>
 /// <param name="Facts">The new favorites, what isn't watched yet and the freed space.</param>
 /// <param name="WatchedKnown"><see cref="WrappedInput.CoversYear"/>: without it, nothing is said about what was watched.</param>
 public sealed record WrappedLibrary(
@@ -196,6 +196,7 @@ public static class WrappedLimits
 }
 
 /// <summary>One playback with who and what was in it, in the server's time zone.</summary>
+/// <param name="Clip">Null for the movie itself, and for a clip that was deleted.</param>
 /// <param name="Actors">Those it counts for: a movie's cast, or the actors of the clip.</param>
 /// <param name="IsPlay">Of the movie itself (<see cref="PlaybackRules.IsPlay"/>).</param>
 /// <param name="IsClipPlay"><see cref="PlaybackRules.IsClipPlay"/>.</param>
@@ -203,7 +204,7 @@ public sealed record WrappedPlayback(
     int Id,
     int? MovieId,
     string Code,
-    bool IsClip,
+    Models.PlaybackKind Kind,
     ClipReference? Clip,
     DateTime StartedAt,
     double Seconds,
@@ -218,8 +219,19 @@ public sealed record WrappedPlayback(
     IReadOnlySet<int> Actors,
     IReadOnlySet<int> Tags)
 {
+    public bool IsClip => Kind != Models.PlaybackKind.Movie;
+
+    /// <summary>How far the server's clock was ahead of UTC when it started and when it ended. The two differ when the clocks
+    /// were changed in between.</summary>
+    public (TimeSpan Start, TimeSpan End) Offset { get; init; }
+
+    /// <summary>For how long something lasted, which the server's clock can't tell across a change of the clocks.</summary>
+    public DateTime StartedUtc => StartedAt - Offset.Start;
+
     /// <summary>When it ended if it ran without a pause; the pauses aren't recorded.</summary>
-    public DateTime EndedAt => StartedAt.AddSeconds(Seconds);
+    public DateTime EndedUtc => StartedUtc.AddSeconds(Seconds);
+
+    public DateTime EndedAt => EndedUtc + Offset.End;
 }
 
 /// <param name="Id">Of grouped apexes, the first one's.</param>

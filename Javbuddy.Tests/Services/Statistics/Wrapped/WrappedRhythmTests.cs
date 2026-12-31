@@ -1,3 +1,4 @@
+using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Statistics.Wrapped;
 using static Javbuddy.Tests.TestSupport.WrappedSamples;
 
@@ -29,6 +30,16 @@ public class WrappedRhythmTests
     }
 
     [Fact]
+    public void Time_ComparesThe28thOfFebruary_InALeapYear()
+    {
+        var input = new WrappedInput(
+            2028, new DateTime(2028, 2, 29), [Play("AAA-001", At(2, 28, year: 2028), 1500)],
+            [Play("AAA-002", At(1, 2, year: 2027), 500), Play("AAA-003", At(2, 28, year: 2027), 500)], new Dictionary<int, ActorStat>(), new Dictionary<int, string>());
+
+        Assert.Equal(50, WrappedRhythm.Time(input, WrappedRhythm.Sessions(input.Playbacks)).ChangePercent);
+    }
+
+    [Fact]
     public void Time_IsNotComparedWithAYearRecordedInPart()
     {
         var input = Input([Play("AAA-001", At(3, 1, year: 2024)), Play("AAA-002", At(2, 1))]);
@@ -53,10 +64,31 @@ public class WrappedRhythmTests
     [Fact]
     public void Calendar_CountsABreakThatStillGoesOn()
     {
-        var calendar = WrappedRhythm.Calendar(Input(Daily(7), end: At(3, 1, 0)))!;
+        var calendar = WrappedRhythm.Calendar(Input(Daily(7), end: At(3, 1, 0)) with { IsRunning = true })!;
 
         var pause = Assert.Single(calendar.Extras, e => e.Text == "longest break");
         Assert.Equal(new WrappedDays(At(1, 8, 0), At(2, 27, 0)), pause.Days);
+    }
+
+    [Fact]
+    public void Calendar_CountsABreakUntilTheEndOfAFinishedYear()
+    {
+        var calendar = WrappedRhythm.Calendar(Input(Daily(300)))!;
+
+        var pause = Assert.Single(calendar.Extras, e => e.Text == "longest break");
+        Assert.Equal(("65 days", new WrappedDays(At(10, 28, 0), At(12, 31, 0))), (Plain(pause.Value), pause.Days));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Calendar_CountsABreakAtTheStart_OnlyIfTheHistoryIsOlder(bool older)
+    {
+        var plays = Enumerable.Range(0, 275).Select(i => Play("AAA-001", At(4, 1).AddDays(i)));
+
+        var calendar = WrappedRhythm.Calendar(Input(older ? [Play("OLD-001", At(12, 1, year: 2024)), .. plays] : plays))!;
+
+        Assert.Equal(older ? [new WrappedDays(At(1, 1, 0), At(3, 31, 0))] : [], calendar.Extras.Where(e => e.Text == "longest break").Select(e => e.Days!));
     }
 
     [Fact]

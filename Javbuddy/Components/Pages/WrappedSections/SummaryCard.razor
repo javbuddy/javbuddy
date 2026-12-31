@@ -102,7 +102,7 @@
         yield return Recap.Viewer is { } viewer
             ? new Tile("viewer", ViewerCard.NameOf(viewer.Main.Type), "viewer type", 2) { Class = ViewerCard.ClassOf(viewer.Main.Type) }
             : null;
-        yield return Recap.Clips is { Parts.Count: > 0 } clips ? Counted("clips", clips.Parts.Sum(p => p.Plays), "clip", "played") : null;
+        yield return Recap.Clips is { Parts.Count: > 0 } ? Counted("clips", Recap.Time.ClipPlays, "clip", "played") : null;
         yield return Recap.Library is { Added.Count: > 0 } library ? Counted("library", library.Added.Count, "movie", "added") : null;
         yield return Recap.Records is { } records ? new Tile("records", records[0].Value, records[0].Text) : null;
         yield return Recap.Discoveries is { } discoveries ? new Tile("discoveries", $"{discoveries.Count:N0}", discoveries.Count == 1 ? "new actor" : "new actors") : null;

@@ -60,7 +60,7 @@ public sealed partial class LibraryStatisticsService(
 
     public Task<WatchedStatistics> GetWatchedAsync(CancellationToken ct = default) => GetAsync(cache.Watched, ComputeWatchedAsync, ct);
 
-    private Task<T> GetAsync<T>(LibraryStatisticsCache.Entry<T> entry, Func<AppDbContext, CancellationToken, Task<T>> compute, CancellationToken ct) where T : class =>
+    private Task<T> GetAsync<T>(LibraryStatisticsCache.Entry<T> entry, Func<AppDbContext, CancellationToken, Task<T>> compute, CancellationToken ct) where T : class? =>
         entry.GetOrComputeAsync(async () =>
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);

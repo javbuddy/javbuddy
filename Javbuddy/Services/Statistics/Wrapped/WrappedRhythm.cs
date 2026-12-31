@@ -17,13 +17,13 @@ public static class WrappedRhythm
     public static IReadOnlyList<Session> Sessions(IEnumerable<WrappedPlayback> playbacks)
     {
         var sessions = new List<Session>();
-        var end = DateTime.MinValue;
+        WrappedPlayback? last = null;
         foreach (var playback in playbacks)
         {
-            if (sessions.Count > 0 && playback.StartedAt - end < SessionGap) sessions[^1] = sessions[^1] with { Seconds = sessions[^1].Seconds + playback.Seconds };
+            if (last is not null && playback.StartedUtc - last.EndedUtc < SessionGap) sessions[^1] = sessions[^1] with { Seconds = sessions[^1].Seconds + playback.Seconds };
             else sessions.Add(new Session(playback.StartedAt, playback.EndedAt, playback.Seconds));
-            if (playback.EndedAt > end) end = playback.EndedAt;
-            sessions[^1] = sessions[^1] with { EndedAt = end };
+            if (last is null || playback.EndedUtc > last.EndedUtc) last = playback;
+            sessions[^1] = sessions[^1] with { EndedAt = last.EndedAt };
         }
         return sessions;
     }
@@ -56,7 +56,9 @@ public static class WrappedRhythm
     private static int? Change(WrappedInput input)
     {
         if (!input.HasPreviousYear) return null;
-        var before = input.PreviousYear.Where(p => p.StartedAt < input.End.AddYears(-1)).Sum(p => p.Seconds);
+        // From the last day, as the day after 28 February isn't the same one in every year.
+        var end = input.End.AddDays(-1).AddYears(-1).AddDays(1);
+        var before = input.PreviousYear.Where(p => p.StartedAt < end).Sum(p => p.Seconds);
         return before <= 0 ? null : (int)Math.Round((input.Seconds / before - 1) * 100);
     }
 
@@ -72,7 +74,9 @@ public static class WrappedRhythm
         var bestMonth = Array.IndexOf(months, months.Max());
         var busiest = Array.IndexOf(days, days.Max());
 
-        int streak = 1, longestStreak = 1, streakStart = active[0], longestBreak = 0, breakStart = 0;
+        int streak = 1, longestStreak = 1, streakStart = active[0], breakStart = 0;
+        // The year can begin with a break. When the history begins in it, nothing is known of the days before.
+        var longestBreak = input.Earlier.Count > 0 ? active[0] : 0;
         for (var i = 1; i < active.Count; i++)
         {
             var gap = active[i] - active[i - 1] - 1;
@@ -80,8 +84,8 @@ public static class WrappedRhythm
             if (streak > longestStreak) (longestStreak, streakStart) = (streak, active[i] - streak + 1);
             if (gap > longestBreak) (longestBreak, breakStart) = (gap, active[i - 1] + 1);
         }
-        // The break still going on counts, too.
-        var goingOn = (input.End - DateOf(active[^1])).Days - 2;
+        // So does the break at the end, without a day that isn't over yet.
+        var goingOn = (input.End - DateOf(active[^1])).Days - (input.IsRunning ? 2 : 1);
         if (goingOn > longestBreak) (longestBreak, breakStart) = (goingOn, active[^1] + 1);
 
         var week = active.GroupBy(d => WeekOf(DateOf(d))).Select(g => (Start: g.Key, Seconds: g.Sum(d => days[d]))).MaxBy(w => w.Seconds);

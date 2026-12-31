@@ -134,6 +134,38 @@ public sealed class WrappedServiceTests : IDisposable
         Assert.Equal(leader.Id, Assert.Single(clips.Parts[1].Top).Id);
     }
 
+    [Fact]
+    public async Task Clips_CountThePlaysOfADeletedOne()
+    {
+        var movie = await factory.AddAsync(Local("AAA-001"));
+        var scene = await factory.AddAsync(new Scene { MovieId = movie.Id, StartSeconds = 0, EndSeconds = 100 });
+        await factory.AddRangeAsync([.. Enumerable.Range(1, 10).Select(day => new MoviePlayback
+        {
+            MovieId = movie.Id,
+            MovieCode = movie.Code,
+            Kind = PlaybackKind.Scene,
+            SceneId = day > 6 ? scene.Id : null,
+            ClipSeconds = 20,
+            SecondsPlayed = 20,
+            StartedAt = At(1, day),
+        })]);
+
+        var recap = (await service.GetWrappedAsync(2025))!;
+
+        Assert.Equal((10, 10, 4), (recap.Time.ClipPlays, recap.Clips!.Parts.Single().Plays, recap.Clips.Parts.Single().Top.Single().Plays));
+    }
+
+    /// <summary>In the night to 30 March 2025 the clocks went from 02:00 to 03:00.</summary>
+    [Fact]
+    public async Task ASession_IsOneAcrossAChangeOfTheClocks()
+    {
+        time.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"));
+        static MoviePlayback Of(int hour, int minute) => new() { MovieCode = "AAA-001", MovieSeconds = 3600, SecondsPlayed = 3600, StartedAt = new DateTime(2025, 3, 30, hour, minute, 0, DateTimeKind.Utc) };
+        await factory.AddRangeAsync(Of(0, 10), Of(1, 20));
+
+        Assert.Equal(7200, (await service.GetWrappedAsync(2025))!.Time.LongestSessionSeconds);
+    }
+
     [Theory]
     [InlineData(1, true)]
     [InlineData(6, false)]
@@ -142,7 +174,7 @@ public sealed class WrappedServiceTests : IDisposable
         var movies = Enumerable.Range(1, 10).Select(i => Local($"AAA-{i:000}", At(firstMonth, 1, 10))).ToList();
         movies[0].IsFavorite = true;
         movies[0].FavoritedAt = At(8, 1);
-        await factory.AddRangeAsync([.. movies, Local("OLD-001", At(1, 1, year: 2020)), Play(movies[1], At(firstMonth, 2)), new MovieFileDeletion { Code = "GONE-001", FreedBytes = 5L << 30, DeletedAt = At(9, 1) }]);
+        await factory.AddRangeAsync([.. movies, Local("OLD-001", At(1, 1, year: 2020)), Play(movies[1], At(firstMonth, 2)), new MovieFileDeletion { Code = "GONE-001", FreedBytes = 5L << 30, DeletedAt = At(9, 1) }, new MovieFileDeletion { Code = "GONE-002", FreedBytes = 3L << 30, DeletedAt = At(9, 1, year: 2024) }]);
 
         var library = (await service.GetWrappedAsync(2025))!.Library!;
 
@@ -150,7 +182,21 @@ public sealed class WrappedServiceTests : IDisposable
         Assert.Equal(movies[1].Code, Assert.Single(library.Added, a => a.FirstWatched is not null).Code);
         Assert.Equal(known, library.Facts.Any(f => (f.Value, f.Text) == ("9", "not watched yet")));
         Assert.Contains(library.Facts, f => f.Text == "new favorite movie" && f.Added!.Single() == movies[0].Id);
-        Assert.Contains(library.Facts, f => Plain(f.Value) == "5 GB" || f.Text == "freed by deleting and trimming");
+        Assert.Contains(library.Facts, f => (Plain(f.Value), f.Text) == ("5 GB", "freed by deleting and trimming"));
+    }
+
+    /// <summary>A deletion doesn't say when its movie was added: before the year, or in it.</summary>
+    [Theory]
+    [InlineData(2024, true)]
+    [InlineData(2025, false)]
+    public async Task Library_TellsHowItGrew_UnlessMoviesWereDeletedSince(int deleted, bool known)
+    {
+        var old = Enumerable.Range(1, 50).Select(i => Local($"OLD-{i:000}", At(1, 1, year: 2020))).ToList();
+        await factory.AddRangeAsync([
+            .. old, .. Enumerable.Range(1, 10).Select(i => Local($"AAA-{i:000}", At(3, i))), Play(old[0], At(4, 1)),
+            new MovieFileDeletion { Code = "GONE-001", FreedBytes = 1, DeletedAt = At(6, 1, year: deleted) }]);
+
+        Assert.Equal(known ? (50, 60) : null, (await service.GetWrappedAsync(2025))!.Library!.Growth);
     }
 
     [Fact]
@@ -170,6 +216,10 @@ public sealed class WrappedServiceTests : IDisposable
         await factory.AddRangeAsync([.. actors, waited, fast]);
         await factory.AddRangeAsync([.. actors.Select(a => new MovieActor { MovieId = waited.Id, ActorId = a.Id })]);
         await factory.AddAsync(new TorrentDownload { MovieId = fast.Id, MovieCode = fast.Code, GrabbedAt = At(3, 1, 18) });
+        // Taken over: when it was grabbed isn't known.
+        var takenOver = Local("TAKEN-001", At(5, 1));
+        await factory.AddRangeAsync(takenOver, Play(takenOver, At(5, 1)));
+        await factory.AddAsync(new TorrentDownload { MovieId = takenOver.Id, MovieCode = takenOver.Code, GrabbedAt = At(5, 1, 19), AddedOutsideJavbuddy = true });
         static MoviePlayback Of(Movie movie, DateTime at) => new() { MovieId = movie.Id, MovieCode = movie.Code, MovieSeconds = 7200, StartedAt = at, SecondsPlayed = 3600 };
         await factory.AddRangeAsync(Play(Local("OLD-001"), At(6, 1, year: 2024)), Of(waited, At(6, 1)), Of(fast, At(3, 1)));
 

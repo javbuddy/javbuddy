@@ -41,7 +41,7 @@ public sealed partial class LibraryStatisticsService
 
     private (DateTime From, DateTime To) YearRange(int year) => (Utc(new DateTime(year, 1, 1)), Utc(new DateTime(year + 1, 1, 1)));
 
-    private async Task<WrappedYear> ComputeWrappedAsync(AppDbContext db, int year, CancellationToken ct)
+    private async Task<WrappedYear?> ComputeWrappedAsync(AppDbContext db, int year, CancellationToken ct)
     {
         var (from, to) = YearRange(year);
         var today = LocalNow.Date;
@@ -49,11 +49,14 @@ public sealed partial class LibraryStatisticsService
         var all = await LoadWrappedPlaybacksAsync(db, to, ct);
         var start = new DateTime(year, 1, 1);
         var playbacks = all.Where(p => p.StartedAt >= start).ToList();
+        // The history was cleared just now.
+        if (playbacks.Count == 0) return null;
         var input = new WrappedInput(
             year, running ? today.AddDays(1) : start.AddYears(1), playbacks, [.. all.Where(p => p.StartedAt < start)],
             await LoadWrappedActorsAsync(db, all, ct),
             await LoadWrappedTagsAsync(db, all, ct))
         {
+            IsRunning = running,
             Birthdays = await LoadWrappedBirthdaysAsync(db, playbacks, ct),
         };
         var sessions = WrappedRhythm.Sessions(playbacks);
@@ -139,20 +142,23 @@ public sealed partial class LibraryStatisticsService
 
         return [.. rows.Select(r =>
         {
-            var isClip = r.Kind != PlaybackKind.Movie;
+            var (startedAt, endedUtc) = (Local(r.StartedAt), r.StartedAt.AddSeconds(r.SecondsPlayed));
             var clipId = r.SceneId ?? r.HighlightId ?? (apexes.TryGetValue(r.Id, out var apexId) ? apexId : null);
             var movie = r.MovieId is { } known ? movies.GetValueOrDefault(known) : null;
             // A clip deleted before its actors were saved counts for the whole movie.
-            var whole = isClip ? clipId is null && !r.ClipDetailsKept : true;
+            var whole = r.Kind == PlaybackKind.Movie || (clipId is null && !r.ClipDetailsKept);
             return new WrappedPlayback(
-                r.Id, r.MovieId, r.Code, isClip, clipId is { } id ? new ClipReference(r.Kind, id) : null, Local(r.StartedAt), r.SecondsPlayed, r.MovieSeconds,
+                r.Id, r.MovieId, r.Code, r.Kind, clipId is { } id ? new ClipReference(r.Kind, id) : null, startedAt, r.SecondsPlayed, r.MovieSeconds,
                 plays.Contains(r.Id), clipPlays.Contains(r.Id),
                 // What was saved with the playbacks of a deleted movie also stands in for one added again without metadata.
                 movie?.MetaStudio ?? r.MovieStudio, movie?.MetaSeries ?? r.MovieSeries, movie?.MetaDirector ?? r.MovieDirector,
                 movie?.MetaReleaseDate?.Year ?? r.MovieReleaseYear,
                 r.MovieId is null ? r.MovieIsVr : !string.IsNullOrEmpty(movie?.VrType) || (r.MovieIsVr ?? false),
                 Union(movieActors, sceneActors, highlightActors, ownActors),
-                Union(movieTags, sceneTags, highlightTags, ownTags));
+                Union(movieTags, sceneTags, highlightTags, ownTags))
+            {
+                Offset = (startedAt - r.StartedAt, Local(endedUtc) - endedUtc),
+            };
 
             IReadOnlySet<int> Union(Dictionary<int, HashSet<int>> movies, Dictionary<int, HashSet<int>> scenes, Dictionary<int, HashSet<int>> highlights, Dictionary<int, HashSet<int>> own)
             {
@@ -213,7 +219,7 @@ public sealed partial class LibraryStatisticsService
         var apexes = await db.MovieApexes.CountAsync(a => a.CreatedAt >= from && a.CreatedAt < to, ct);
         var marked = scenes + highlights + apexes;
         var parts = top.Select(t => new WrappedClipPart(
-                t.Kind, input.Playbacks.Count(p => p.IsClipPlay && p.Clip?.Kind == t.Kind), [.. t.Clips.Select(c => Named(c.Playback, c.Plays)).OfType<WrappedClip>()]))
+                t.Kind, input.Playbacks.Count(p => p.IsClipPlay && p.Kind == t.Kind), [.. t.Clips.Select(c => Named(c.Playback, c.Plays)).OfType<WrappedClip>()]))
             .Where(p => p.Top.Count > 0);
         return new WrappedClips([.. parts], WrappedInput.Best(
         [
@@ -244,7 +250,7 @@ public sealed partial class LibraryStatisticsService
             .ToList();
         var ids = first.Select(p => p.MovieId!.Value).ToList();
         var arrived = await db.Movies.Where(m => ids.Contains(m.Id) && m.FileAddedAt != null).ToDictionaryAsync(m => m.Id, m => m.FileAddedAt!.Value, ct);
-        var grabbed = await db.TorrentDownloads.Where(d => ids.Contains(d.MovieId))
+        var grabbed = await Grabs(db).Where(d => ids.Contains(d.MovieId))
             .GroupBy(d => d.MovieId)
             .Select(g => new { MovieId = g.Key, At = g.Min(d => d.GrabbedAt) })
             .ToDictionaryAsync(d => d.MovieId, d => d.At, ct);
@@ -258,7 +264,7 @@ public sealed partial class LibraryStatisticsService
             .FirstOrDefault();
         var fastest = first
             .Where(p => grabbed.ContainsKey(p.MovieId!.Value))
-            .Select(p => (Play: p, After: p.StartedAt - Local(grabbed[p.MovieId!.Value])))
+            .Select(p => (Play: p, After: p.StartedUtc - grabbed[p.MovieId!.Value]))
             .Where(p => p.After > TimeSpan.Zero && p.After < TimeSpan.FromDays(1))
             .OrderBy(p => p.After)
             .FirstOrDefault();
@@ -291,9 +297,10 @@ public sealed partial class LibraryStatisticsService
         var favorites = local.Where(m => m.IsFavorite && m.FavoritedAt >= from && m.FavoritedAt < to);
         var unplayed = await favorites.CountAsync(m => !plays.Any(p => p.MovieId == m.Id), ct);
         var downloaded = await db.TorrentDownloads.Where(d => d.CompletedAt >= from && d.CompletedAt < to).SumAsync(d => d.Size ?? 0, ct);
-        // Those deleted since then are missing here, except for the ones whose files Javbuddy deleted.
-        var before = await local.CountAsync(m => m.FileAddedAt == null || m.FileAddedAt < from, ct) + await db.MovieFileDeletions.CountAsync(d => d.DeletedAt >= from, ct);
-        var after = await local.CountAsync(m => m.FileAddedAt == null || m.FileAddedAt < to, ct) + await db.MovieFileDeletions.CountAsync(d => d.DeletedAt >= to, ct);
+        // Of a movie deleted since then nobody knows when it was added, so not how many there were either.
+        var growthIsKnown = !await db.MovieFileDeletions.AnyAsync(d => d.DeletedAt >= from, ct);
+        var before = await local.CountAsync(m => m.FileAddedAt == null || m.FileAddedAt < from, ct);
+        var after = await local.CountAsync(m => m.FileAddedAt == null || m.FileAddedAt < to, ct);
         var busiest = added.GroupBy(m => Local(m.FileAddedAt).Date).Select(g => (Day: g.Key, Count: g.Count())).MaxBy(d => d.Count);
         var studio = added.Where(m => !string.IsNullOrWhiteSpace(m.MetaStudio)).GroupBy(m => m.MetaStudio!)
             .Select(g => (Name: g.Key, Count: g.Count())).OrderByDescending(s => s.Count).ThenBy(s => s.Name, StringComparer.Ordinal).FirstOrDefault();
@@ -315,7 +322,7 @@ public sealed partial class LibraryStatisticsService
 
         return new WrappedLibrary(
             [.. added.Select(m => new WrappedAdded(m.Id, m.Code, Local(m.FileAddedAt), firstPlays.TryGetValue(m.Id, out var first) ? first : null))],
-            before >= 50 && after - before >= before * 0.1 ? (before, after) : null,
+            growthIsKnown && before >= 50 && after - before >= before * 0.1 ? (before, after) : null,
             [.. facts.OfType<WrappedFact>()],
             WrappedInput.Best(
                 !input.CoversYear || typical == 0 ? null : new WrappedExtra(WrappedText.Span(TimeSpan.FromDays(typical)), "typically from added to first play", 30 / typical),

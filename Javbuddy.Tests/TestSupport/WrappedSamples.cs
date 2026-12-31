@@ -15,10 +15,10 @@ internal static class WrappedSamples
 
     /// <summary>An hour of a movie, which counts as a play.</summary>
     public static WrappedPlayback Play(string code, DateTime at, double seconds = 3600, int[]? actors = null, int[]? tags = null) =>
-        new(Interlocked.Increment(ref nextId), 1, code, false, null, at, seconds, 7200, true, false, null, null, null, null, null, (actors ?? []).ToHashSet(), (tags ?? []).ToHashSet());
+        new(Interlocked.Increment(ref nextId), 1, code, PlaybackKind.Movie, null, at, seconds, 7200, true, false, null, null, null, null, null, (actors ?? []).ToHashSet(), (tags ?? []).ToHashSet());
 
     public static WrappedPlayback Clip(string code, DateTime at, int clip = 1, double seconds = 60, PlaybackKind kind = PlaybackKind.Scene, int[]? actors = null) =>
-        Play(code, at, seconds, actors) with { IsClip = true, Clip = new ClipReference(kind, clip), IsPlay = false, IsClipPlay = true };
+        Play(code, at, seconds, actors) with { Kind = kind, Clip = new ClipReference(kind, clip), IsPlay = false, IsClipPlay = true };
 
     /// <summary>Those of <see cref="Year"/> and what was before it, with actors 1 to 30 and the tags 1 to 9.</summary>
     public static WrappedInput Input(IEnumerable<WrappedPlayback> playbacks, DateTime? end = null)
