@@ -7,7 +7,7 @@
 @if (Rows.Count > 1)
 {
     <div class="wr-summary-covers">
-        @foreach (var (index, movie) in (Recap.Movies?.Top ?? Recap.Covers).Take(3).Index())
+        @foreach (var (index, movie) in (Recap.Movies?.Top.Select(t => t.Movie) ?? Recap.Covers).Take(3).Index())
         {
             <WrappedCover @key="movie.Code" Movie="movie" Tone="index" />
         }
@@ -35,7 +35,7 @@ else
     [
         .. new (string, string?)[]
         {
-            ("Top movie", Recap.Movies?.Top[0].Code),
+            ("Top movie", Recap.Movies?.Top[0].Movie.Code),
             ("Top actor", Recap.Actors?.Top[0].Name),
             ("Top tag", Recap.Taste?.Tags[0].Name),
             ("Best month", Recap.Calendar is { } calendar && calendar.ActiveMonths >= WrappedLimits.MonthsWatched ? WrappedText.Month(calendar.BestMonth) : null),

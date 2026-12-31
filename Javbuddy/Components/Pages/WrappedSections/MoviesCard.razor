@@ -1,39 +1,89 @@
 @using Javbuddy.Services.Statistics.Wrapped
-@inherits WrappedCard
+@inherits EntranceCard
 
-<div class="wr-first-movie">
-    <WrappedCover Movie="First" Width="@(Tall ? 196 : 329)" Large="true" />
-    @if (Tall)
-    {
-        <span class="wr-huge wr-hi" aria-hidden="true">1</span>
-    }
-</div>
-<div class="wr-movies-title">
-    <h2>@(First.Plays > 1 ? $"{First.Code} pulled you back {First.Plays} times" : "You never watched the same movie twice")</h2>
-    @if (!Tall)
-    {
-        @foreach (var extra in Movies.Extras)
+<div @ref="Pictures" class="wr-top-movies @Entrance">
+    <div class="wr-first-movie @Look(First)" @onpointerenter="e => Point(e, First)" @onpointerleave="() => pointed = null">
+        <WrappedCover Movie="First.Movie" Width="@(Tall ? 196 : 329)" Large Preloaded />
+        @if (Tall)
         {
-            <p><b class="wr-hi">@extra.Value</b> @extra.Text</p>
+            <div class="wr-first-side">
+                @foreach (var extra in Movies.Extras)
+                {
+                    <p><b class="wr-hi">@extra.Value</b>@foreach (var word in extra.Text.Split(' ')) {@(" ")@Whole(word)}</p>
+                }
+                <span class="wr-huge wr-hi" aria-hidden="true">1</span>
+            </div>
         }
-    }
-</div>
-<div class="wr-next-movies">
-    @foreach (var (index, movie) in Movies.Top.Skip(1).Index())
-    {
-        <div>
-            <WrappedCover @key="movie.Code" Movie="movie" Tone="index + 1" />
-            <p><b>@(index + 2)</b><span>@WrappedText.Count(movie.Plays, "play")</span></p>
+    </div>
+    <div class="wr-movies-title">
+        @if (First.Movie.Plays > 1)
+        {
+            <h2>You played @Whole(First.Movie.Code) @First.Movie.Plays times</h2>
+        }
+        else
+        {
+            <h2>You never watched the same movie twice</h2>
+        }
+        @if (!Tall)
+        {
+            @foreach (var extra in Movies.Extras)
+            {
+                <p><b class="wr-hi">@extra.Value</b>@foreach (var word in extra.Text.Split(' ')) {@(" ")@Whole(word)}</p>
+            }
+        }
+    </div>
+    <div class="wr-movie-when">
+        <p><b>@Shown.Movie.Code</b> @When(Shown)</p>
+        <div class="wr-year-strip" aria-hidden="true">
+            @for (var month = 1; month <= 12; month++)
+            {
+                <span style="left:@Place(new DateTime(Recap.Year, month, 1))">@WrappedText.ShortMonth(month)[..(Tall ? 1 : 3)]</span>
+            }
+            @foreach (var day in Shown.PlayedOn)
+            {
+                <i @key="day" style="left:@Place(day)"></i>
+            }
         </div>
-    }
+    </div>
+    <div class="wr-next-movies" @onpointerleave="() => pointed = null">
+        @foreach (var (index, top) in Movies.Top.Skip(1).Index())
+        {
+            <div @key="top.Movie.Code" class="@Look(top)" style="--wr-turn:@(Movies.Top.Count - 2 - index)" @onpointerenter="e => Point(e, top)">
+                <WrappedCover Movie="top.Movie" Tone="index + 1" Preloaded />
+                <button type="button" class="wr-movie-pick" aria-pressed="@(top == picked ? "true" : "false")" title="When you played it" @onclick="() => picked = picked == top ? null : top">
+                    <b>@(index + 2)</b><span><b>@top.Movie.Code</b><span class="wr-dim">@WrappedText.Count(top.Movie.Plays, "play")</span></span>
+                </button>
+            </div>
+        }
+    </div>
 </div>
-@if (Tall && Movies.Extras.Count > 0)
-{
-    <div class="wr-rule"><WrappedFacts Facts="Movies.Extras" Columns="1" /></div>
-}
 
 @code {
+    // Whose days are shown: the movie under the mouse, or else the one clicked or tapped, or else the first.
+    private WrappedTopMovie? pointed;
+    private WrappedTopMovie? picked;
+
     private WrappedMovies Movies => Recap.Movies!;
 
-    private WrappedMovie First => Movies.Top[0];
+    private WrappedTopMovie First => Movies.Top[0];
+
+    private WrappedTopMovie Shown => pointed ?? picked ?? First;
+
+    private string? Look(WrappedTopMovie movie) => (pointed ?? picked) is { } chosen && chosen != movie ? "wr-movie-off" : null;
+
+    // A finger enters with every tap, which picks already.
+    private void Point(PointerEventArgs e, WrappedTopMovie movie)
+    {
+        if (e.PointerType == "mouse") pointed = movie;
+    }
+
+    private string Place(DateTime day) => Percent((day.DayOfYear - 0.5) / (DateTime.IsLeapYear(Recap.Year) ? 366 : 365));
+
+    // A code would break at its hyphen.
+    private static RenderFragment Whole(string word) => @<span class="wr-whole">@word</span>;
+
+    private string When(WrappedTopMovie top) => top.PlayedOn is [var only]
+        ? $"on {WrappedText.Day(only)}, {Hours(top.Seconds)} in total"
+        : Tall ? $"first {WrappedText.Day(top.PlayedOn[0])}, last {WrappedText.Day(top.PlayedOn[^1])}, {Hours(top.Seconds)} in total"
+        : $"first on {WrappedText.Day(top.PlayedOn[0])}, last on {WrappedText.Day(top.PlayedOn[^1])}, {Hours(top.Seconds)} in total";
 }

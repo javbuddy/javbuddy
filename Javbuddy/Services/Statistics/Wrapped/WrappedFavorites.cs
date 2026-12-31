@@ -35,10 +35,10 @@ public static class WrappedFavorites
     public static WrappedMovies? Movies(WrappedInput input)
     {
         var movies = WrappedInput.ByMovie(input.Playbacks)
-            .Select(g => (Movie: WrappedInput.Movie(g), Seconds: g.Sum(p => p.Seconds)))
+            .Select(g => new WrappedTopMovie(
+                WrappedInput.Movie(g), g.Sum(p => p.Seconds), [.. g.Where(p => p.IsPlay).Select(p => p.StartedAt.Date).Distinct().Order()]))
             .Where(m => m.Movie.Plays > 0)
             .OrderByDescending(m => m.Movie.Plays).ThenByDescending(m => m.Seconds)
-            .Select(m => m.Movie)
             .ToList();
         if (movies.Count < WrappedLimits.MoviesPlayed) return null;
 

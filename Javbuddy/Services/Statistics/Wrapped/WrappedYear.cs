@@ -61,7 +61,11 @@ public sealed record WrappedClock(IReadOnlyList<double> Hours, IReadOnlyList<dou
 public sealed record WrappedMonth(int Month, double Seconds, WrappedMovie? Movie, double MovieSeconds, ActorStat? Actor);
 
 /// <param name="Top">By plays.</param>
-public sealed record WrappedMovies(IReadOnlyList<WrappedMovie> Top, IReadOnlyList<WrappedFact> Extras);
+public sealed record WrappedMovies(IReadOnlyList<WrappedTopMovie> Top, IReadOnlyList<WrappedFact> Extras);
+
+/// <param name="Seconds">Its clips included.</param>
+/// <param name="PlayedOn">The days with a play of it, in order.</param>
+public sealed record WrappedTopMovie(WrappedMovie Movie, double Seconds, IReadOnlyList<DateTime> PlayedOn);
 
 /// <param name="Top">By the seconds watched.</param>
 public sealed record WrappedActors(IReadOnlyList<ActorStat> Top, IReadOnlyList<WrappedFact> Extras);
