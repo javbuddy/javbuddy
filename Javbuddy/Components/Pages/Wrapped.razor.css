@@ -856,27 +856,26 @@
 /* Library: the added movies, one after the other */
 .wr-card ::deep .wr-growing { display: contents; }
 .wr-wide ::deep .wr-growing h2 { font-size: 46px; white-space: nowrap; }
-.wr-tall ::deep .wr-growing h2 { font-size: 32px; }
+.wr-tall ::deep .wr-growing h2 { min-height: 67px; font-size: 32px; }
 .wr-tall ::deep .wr-growing h2.wr-long { font-size: 28px; }
 .wr-card ::deep .wr-added { position: relative; display: grid; gap: 6px; }
 .wr-wide ::deep .wr-added { position: absolute; left: 56px; top: 154px; }
-.wr-tall ::deep .wr-added { margin-top: 14px; }
 .wr-card ::deep .wr-tile { position: relative; display: block; min-width: 0; transition: opacity 0.2s; }
 .wr-card ::deep .wr-tile .wr-face-photo { height: 100%; border-radius: 2px; }
 .wr-card ::deep .wr-tile-new .wr-face-photo { filter: grayscale(1) brightness(0.42); }
 .wr-card ::deep .wr-tile > b { position: absolute; left: 0; top: 0; padding: 0 5px 1px 0; background: var(--wr-bg); font-size: 12px; line-height: 17px; }
 .wr-tall ::deep .wr-tile > b { font-size: 10px; line-height: 14px; }
 .wr-card ::deep .wr-tile-off { opacity: 0.16; }
-.wr-card ::deep .wr-tile:focus-visible { outline: 3px solid var(--wr-ink); outline-offset: 1px; }
-@media (hover: hover) {
-    .wr-card ::deep .wr-tile:hover .wr-face-photo { box-shadow: 0 0 0 3px var(--wr-hi); }
-}
-.wr-card ::deep .wr-tile-info { position: absolute; z-index: 3; padding: 8px 8px 9px; background: var(--wr-ink); color: #17181c; box-shadow: 0 14px 34px rgb(0 0 0 / 0.6); pointer-events: none; }
-.wr-card ::deep .wr-tile-info > b, .wr-card ::deep .wr-tile-info > span { display: block; font-size: 13.5px; line-height: 1.35; }
-.wr-card ::deep .wr-tile-info > b { margin-top: 6px; font-size: 16px; }
-.wr-tall ::deep .wr-tile-info > b { font-size: 13.5px; }
-.wr-tall ::deep .wr-tile-info > span { font-size: 11px; }
-.wr-card ::deep .wr-tile-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.wr-card ::deep .wr-tile:focus-visible { outline: none; }
+.wr-card ::deep .wr-added-dimmed .wr-tile { opacity: 0.3; }
+.wr-card ::deep .wr-growing .wr-tile-story { color: var(--wr-hi); }
+.wr-card ::deep .wr-tile-story span { color: var(--wr-ink); font-weight: 600; letter-spacing: 0; }
+.wr-wide ::deep .wr-tile-story span { margin-left: 8px; font-size: 27px; }
+.wr-tall ::deep .wr-tile-story span { display: block; font-size: 17px; line-height: 1.6; white-space: nowrap; }
+.wr-card ::deep .wr-grown { position: absolute; z-index: 3; aspect-ratio: 2 / 3; pointer-events: none; animation: wrapped-cover-grows 0.2s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.wr-card ::deep .wr-grown-picked { pointer-events: auto; }
+.wr-card ::deep .wr-grown > span { position: absolute; z-index: calc(9 - var(--wr-behind)); left: calc(var(--wr-behind) * 20%); bottom: 0; width: calc(100% - var(--wr-behind) * 6%); }
+.wr-card ::deep .wr-grown .wr-cover { box-shadow: 0 16px 44px rgb(0 0 0 / 0.75); }
 .wr-wide ::deep .wr-growing .wr-push { bottom: 30px; }
 .wr-wide ::deep .wr-growing .wr-facts { gap: 12px 24px; }
 .wr-tall ::deep .wr-growing .wr-facts { gap: 9px 10px; }
@@ -893,6 +892,11 @@
 .wr-card ::deep .wr-tile .wr-face-photo { animation: wrapped-movie-rises 0.35s calc(0.2s + var(--wr-turn) * var(--wr-step)) backwards ease-out; }
 .wr-card ::deep .wr-tile > b { animation: wrapped-color-shows 0.2s calc(0.4s + var(--wr-turn) * var(--wr-step)) backwards; }
 .wr-card ::deep .wr-counts::before { animation: wrapped-library-counts calc(var(--wr-tiles) * var(--wr-step) + 0.3s) 0.2s backwards linear; }
+
+/* Out of its own place on the wall: its size, not its scale, so nothing snaps at the end. */
+@keyframes wrapped-cover-grows {
+    from { left: var(--wr-left); top: var(--wr-top); width: var(--wr-width); }
+}
 
 @keyframes wrapped-library-counts {
     from { --wr-count: var(--wr-from); }
