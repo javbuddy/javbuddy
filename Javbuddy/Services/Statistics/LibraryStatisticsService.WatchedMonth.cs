@@ -29,7 +29,9 @@ public sealed record MonthMovie(string Code, string? Title, bool Deleted, int Pl
 /// <param name="Id">Of grouped apexes, the first one's.</param>
 /// <param name="StartSeconds">Where it starts to play; for an apex, its lead-in before it.</param>
 /// <param name="ThumbVersion">For the address of its screenshot, or null when there is none.</param>
-public sealed record MonthClip(PlaybackKind Kind, int Id, string Code, string Title, double StartSeconds, long? ThumbVersion, int Plays, double Seconds);
+/// <param name="PreviewVersion">The same for its preview video.</param>
+public sealed record MonthClip(
+    PlaybackKind Kind, int Id, string Code, string Title, double StartSeconds, long? ThumbVersion, int Plays, double Seconds, long? PreviewVersion = null);
 
 /// <param name="Playbacks">Latest first.</param>
 public sealed record WatchedDay(DateTime Day, double Seconds, IReadOnlyList<DayPlayback> Playbacks);
@@ -72,7 +74,7 @@ public sealed partial class LibraryStatisticsService
             .Where(g => names.ContainsKey(g.Key))
             .ToDictionary(g => g.Key, g => new MonthClip(
                 g.Key.Kind, g.Key.Id, g.First().Code, names[g.Key].Title, names[g.Key].StartSeconds, names[g.Key].ThumbVersion,
-                g.Count(r => clipPlays.Contains(r.Id)), g.Sum(r => r.SecondsPlayed)));
+                g.Count(r => clipPlays.Contains(r.Id)), g.Sum(r => r.SecondsPlayed), names[g.Key].PreviewVersion));
 
         return new WatchedMonthDetails(
             month,

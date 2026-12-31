@@ -4,11 +4,13 @@
 @using Javbuddy.Services.Statistics
 @using Javbuddy.Services.Statistics.Wrapped
 @inject ILibraryStatisticsService StatisticsService
+@implements IAsyncDisposable
+@inject IJSRuntime JS
 @inject ILogger<WrappedDay> Logger
 
 @* What was watched on one day, in the place of the calendar's facts. Read when a day is picked: the recap itself only has
    the time of each day. *@
-<section class="wr-picked" aria-label="@Title">
+<section @ref="section" class="wr-picked" aria-label="@Title">
     <div class="wr-picked-head">
         <b>@(Tall ? $"{Title[..3]}, {WrappedText.Day(Day)}" : Title)</b>
         <span class="wr-dim">@Services.Playback.WatchTimeFormat.Format(Seconds)@(items.Count > 0 ? $", {items.Count} watched" : null)</span>
@@ -36,6 +38,11 @@
                             {
                                 <img class="wr-cover-image" src="@($"/{clip.Kind.ToString().ToLowerInvariant()}-image/{clip.Id}/thumb?v={version}")" alt="" decoding="async" onerror="this.style.visibility='hidden'" />
                             }
+                            @if (clip.PreviewVersion is { } previewVersion)
+                            {
+                                @* The browser puts the video in while the mouse is over the clip (ClipCard.razor.js). *@
+                                <span class="scene-preview-live" data-preview-src="@($"/{clip.Kind.ToString().ToLowerInvariant()}-image/{clip.Id}/preview?v={previewVersion}")"></span>
+                            }
                         </a>
                     }
                     else
@@ -51,6 +58,8 @@
 </section>
 
 @code {
+    private readonly JsModule clipCardModule = new("./Components/Shared/ClipCard.razor.js");
+    private ElementReference section;
     private WatchedMonthDetails? month;
     private List<DayPlayback> items = [];
     private bool loadFailed;
@@ -92,6 +101,21 @@
             loadFailed = true;
         }
     }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            await clipCardModule.BindAsync(JS, "bindHoverPreviews", () => [section, ".wr-still"]);
+        }
+        catch (JSException ex)
+        {
+            Logger.LogWarning(ex, "The previews of a day's clips won't play");
+        }
+    }
+
+    public ValueTask DisposeAsync() => clipCardModule.DisposeAsync();
 
     // A clip opened several times is one, from the first time on.
     private List<DayPlayback> ItemsOf(WatchedMonthDetails details) =>
