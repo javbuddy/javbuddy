@@ -88,7 +88,7 @@ export async function picturesReady(container, longest) {
     });
     // One that takes longer keeps its own place covered until it is there, and the others go ahead.
     ready.forEach((loaded, i) => {
-        const place = pictures[i].closest('.wr-cover, .wr-avatar, .wr-face-photo, .wr-issue');
+        const place = pictures[i].closest('.wr-cover, .wr-avatar, .wr-face-photo, .wr-issue, .wr-sum-photo');
         place?.classList.add('wr-late');
         loaded.then(() => place?.classList.remove('wr-late'));
     });

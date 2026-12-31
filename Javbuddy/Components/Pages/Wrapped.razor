@@ -24,7 +24,9 @@
         {
             <article class="wr-card @(tall.Value ? "wr-tall" : "wr-wide") @(turned ? "wr-turned" : null)" @key="Card">
                 <CascadingValue Value="EventCallback.Factory.Create<PlayerClip>(this, clip => playing = clip)">
-                    <DynamicComponent Type="Card.Content" Parameters="@(new Dictionary<string, object> { [nameof(WrappedCard.Recap)] = recap, [nameof(WrappedCard.Tall)] = tall.Value })" />
+                    <CascadingValue Value="EventCallback.Factory.Create<string>(this, ShowAsync)">
+                        <DynamicComponent Type="Card.Content" Parameters="@(new Dictionary<string, object> { [nameof(WrappedCard.Recap)] = recap, [nameof(WrappedCard.Tall)] = tall.Value })" />
+                    </CascadingValue>
                 </CascadingValue>
                 <span class="wr-brand">@Brand(recap.Until, tall.Value)</span>
             </article>
@@ -189,6 +191,15 @@
         turned = true;
         saveError = null;
         await jsModule.InvokeVoidAsync(JS, "showInAddress", () => [cards[index].Name]);
+    }
+
+    // From a card. The button pressed there goes away with it, and the keys only work with the focus in the story.
+    private async Task ShowAsync(string name)
+    {
+        var card = cards.Index().FirstOrDefault(c => c.Item.Name == name);
+        if (card.Item is null) return;
+        await storyRef.FocusAsync(preventScroll: true);
+        await GoToAsync(card.Index);
     }
 
     private void Close() => Navigation.NavigateTo("/system/statistics?view=watched");

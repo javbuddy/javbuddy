@@ -44,20 +44,21 @@
     .wr-waiting.wr-wide { display: none; }
 }
 
-/* A card's colors. */
-.wr-theme-opening, .wr-theme-summary { --wr-bg: #ff5a36; --wr-ink: #1c0a05; --wr-hi: #fff1e6; --wr-dim: #5a1c0c; }
-.wr-theme-time { --wr-bg: #ffd23f; --wr-ink: #1d1600; --wr-hi: #d6322b; --wr-dim: #6b5300; }
-.wr-theme-calendar { --wr-bg: #1b2fc4; --wr-ink: #f2f4ff; --wr-hi: #ffd23f; --wr-dim: #c3cbff; }
-.wr-theme-clock { --wr-bg: #141a3c; --wr-ink: #f4ecd8; --wr-hi: #ff7a45; --wr-dim: #b9b6c9; }
-.wr-theme-months { --wr-bg: #e3ecf5; --wr-ink: #0c1c2e; --wr-hi: #d6322b; --wr-dim: #4c6076; }
-.wr-theme-movies { --wr-bg: #e8e1d3; --wr-ink: #1a1712; --wr-hi: #b8324f; --wr-dim: #645c4c; }
-.wr-theme-actors { --wr-bg: #0d5c46; --wr-ink: #eafff4; --wr-hi: #b7f36b; --wr-dim: #a8d8c4; }
-.wr-theme-clips { --wr-bg: #f7b5cd; --wr-ink: #2a0714; --wr-hi: #c2185b; --wr-dim: #7a3350; }
-.wr-theme-taste { --wr-bg: #ff8c42; --wr-ink: #1f0d00; --wr-hi: #fff3d6; --wr-dim: #6b3200; }
-.wr-theme-discoveries { --wr-bg: #ece4dc; --wr-ink: #1c1315; --wr-hi: #b3263a; --wr-dim: #6d5a56; }
-.wr-theme-library { --wr-bg: #17181c; --wr-ink: #f3f1ec; --wr-hi: #ffb547; --wr-dim: #aeb0b8; }
-.wr-theme-records { --wr-bg: #1b0d14; --wr-ink: #ffeedd; --wr-hi: #ffb547; --wr-dim: #dca9a4; }
-.wr-theme-viewer { --wr-bg: #0c0c0e; --wr-ink: #fff6e0; --wr-hi: #ffd23f; --wr-dim: #a9a392; }
+/* A card's colors, which its tile on the last card has too. */
+.wr-theme-opening { --wr-bg: #ff5a36; --wr-ink: #1c0a05; --wr-hi: #fff1e6; --wr-dim: #5a1c0c; }
+.wr-theme-time, .wr-card ::deep .wr-theme-time { --wr-bg: #ffd23f; --wr-ink: #1d1600; --wr-hi: #d6322b; --wr-dim: #6b5300; }
+.wr-theme-calendar, .wr-card ::deep .wr-theme-calendar { --wr-bg: #1b2fc4; --wr-ink: #f2f4ff; --wr-hi: #ffd23f; --wr-dim: #c3cbff; }
+.wr-theme-clock, .wr-card ::deep .wr-theme-clock { --wr-bg: #141a3c; --wr-ink: #f4ecd8; --wr-hi: #ff7a45; --wr-dim: #b9b6c9; }
+.wr-theme-months, .wr-card ::deep .wr-theme-months { --wr-bg: #e3ecf5; --wr-ink: #0c1c2e; --wr-hi: #d6322b; --wr-dim: #4c6076; }
+.wr-theme-movies, .wr-card ::deep .wr-theme-movies { --wr-bg: #e8e1d3; --wr-ink: #1a1712; --wr-hi: #b8324f; --wr-dim: #645c4c; }
+.wr-theme-actors, .wr-card ::deep .wr-theme-actors { --wr-bg: #0d5c46; --wr-ink: #eafff4; --wr-hi: #b7f36b; --wr-dim: #a8d8c4; }
+.wr-theme-clips, .wr-card ::deep .wr-theme-clips { --wr-bg: #f7b5cd; --wr-ink: #2a0714; --wr-hi: #c2185b; --wr-dim: #7a3350; }
+.wr-theme-taste, .wr-card ::deep .wr-theme-taste { --wr-bg: #ff8c42; --wr-ink: #1f0d00; --wr-hi: #fff3d6; --wr-dim: #6b3200; }
+.wr-theme-discoveries, .wr-card ::deep .wr-theme-discoveries { --wr-bg: #ece4dc; --wr-ink: #1c1315; --wr-hi: #b3263a; --wr-dim: #6d5a56; }
+.wr-theme-library, .wr-card ::deep .wr-theme-library { --wr-bg: #17181c; --wr-ink: #f3f1ec; --wr-hi: #ffb547; --wr-dim: #aeb0b8; }
+.wr-theme-records, .wr-card ::deep .wr-theme-records { --wr-bg: #1b0d14; --wr-ink: #ffeedd; --wr-hi: #ffb547; --wr-dim: #dca9a4; }
+.wr-theme-viewer, .wr-card ::deep .wr-theme-viewer { --wr-bg: #0c0c0e; --wr-ink: #fff6e0; --wr-hi: #ffd23f; --wr-dim: #a9a392; }
+.wr-theme-summary { --wr-bg: #121114; --wr-ink: #fdeee4; --wr-hi: #ff5a36; --wr-dim: #b5aaa6; }
 
 /* The controls */
 .wr-chrome {
@@ -251,9 +252,6 @@
 .wr-tall ::deep .wr-fact b.wr-long { font-size: 18px; line-height: 1.4; }
 .wr-tall ::deep .wr-fact span { font-size: 13px; }
 
-.wr-card ::deep .wr-row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--wr-ink) 22%, transparent); }
-.wr-tall ::deep .wr-row { padding: 8px 0; }
-.wr-card ::deep .wr-row > :last-child { margin-left: auto; text-align: right; }
 
 /* A poster, a photo and a clip's screenshot: the picture lies over a colored tile that says what it is. */
 .wr-card ::deep .wr-cover,
@@ -1012,16 +1010,70 @@
     to { stroke-dasharray: 1 2; stroke-dashoffset: 0; }
 }
 
-/* Summary */
+/* Summary: a tile for each card, in its colors */
+.wr-card ::deep .wr-summary { display: contents; }
+.wr-card ::deep .wr-sum-tiles { position: absolute; display: grid; grid-auto-rows: minmax(0, 1fr); }
+.wr-wide ::deep .wr-sum-tiles { left: 56px; top: 88px; width: 1008px; height: 500px; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.wr-tall ::deep .wr-sum-tiles { left: 24px; top: 80px; width: 342px; height: 672px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+/* Few of them don't grow to the whole height. */
+.wr-wide ::deep .wr-sum-rows-1 { height: 244px; }
+.wr-tall ::deep .wr-sum-rows-1 { height: 150px; }
+.wr-tall ::deep .wr-sum-rows-2 { height: 310px; }
+.wr-tall ::deep .wr-sum-rows-3 { height: 470px; }
+.wr-card ::deep .wr-sum-tile { position: relative; display: flex; align-items: flex-end; min-width: 0; margin: 0; border: 0; background: var(--wr-bg); color: var(--wr-ink); font: inherit; line-height: 1.3; text-align: left; cursor: pointer; }
+.wr-wide ::deep .wr-sum-tile { padding: 14px 15px; border-radius: 10px; }
+.wr-tall ::deep .wr-sum-tile { padding: 9px 10px; border-radius: 8px; }
+.wr-card ::deep .wr-sum-tile:focus-visible { outline: 3px solid #fdeee4; outline-offset: 3px; }
+/* These two and the viewer type are nearly as dark as this card. */
+.wr-card ::deep .wr-sum-tile.wr-theme-library { background: #33353d; }
+.wr-card ::deep .wr-sum-tile.wr-theme-records { background: #5b1220; }
+.wr-card ::deep .wr-sum-tile.wr-theme-viewer { background: #1f1e24; color: var(--wr-hi); }
+/* The longest word fits: a letter is about 0.6 times as wide as the text is high. */
+.wr-card ::deep .wr-sum-text { position: relative; flex: 1; min-width: 0; container-type: inline-size; }
+.wr-card ::deep .wr-sum-text > * { display: block; }
+.wr-card ::deep .wr-sum-text > b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin-bottom: -0.15em; padding-bottom: 0.15em; font-size: min(var(--wr-size), calc(165cqw / var(--wr-letters))); font-weight: 800; letter-spacing: -0.03em; line-height: 1.12; }
+.wr-wide ::deep .wr-sum-tile { --wr-size: 29px; font-size: 14px; }
+.wr-tall ::deep .wr-sum-tile { --wr-size: 19px; font-size: 11px; }
+.wr-wide ::deep .wr-sum-large { --wr-size: 72px; font-size: 17px; }
+.wr-tall ::deep .wr-sum-large { --wr-size: 46px; font-size: 13px; }
+.wr-card ::deep .wr-sum-counts { font-variant-numeric: tabular-nums; }
+.wr-card ::deep .wr-sum-counts::before { --wr-count: var(--wr-to); counter-reset: hours var(--wr-count); content: counter(hours); }
+.wr-card ::deep .wr-sum-tile.wr-theme-movies { align-items: center; gap: 14px; }
+.wr-wide ::deep .wr-theme-movies .wr-cover { width: auto; height: 100%; }
+.wr-tall ::deep .wr-theme-movies .wr-cover { width: 114px; }
+.wr-tall ::deep .wr-sum-tile.wr-theme-movies { gap: 9px; }
+.wr-card ::deep .wr-sum-photo { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; display: grid; place-items: center; padding-bottom: 45%; font-size: 40px; font-weight: 800; }
+.wr-card ::deep .wr-sum-photo::after { content: ''; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, #07382b 78%); }
+.wr-card ::deep .wr-sum-tile svg { position: absolute; fill: none; stroke: var(--wr-hi); stroke-width: 5; stroke-linejoin: round; }
+.wr-wide ::deep .wr-sum-tile svg { right: 16px; top: 16px; width: 104px; height: 104px; }
+.wr-tall ::deep .wr-sum-tile svg { right: 10px; top: 10px; width: 56px; height: 56px; }
+.wr-card ::deep .wr-sum-again { position: absolute; display: flex; align-items: center; justify-content: center; gap: 7px; height: 36px; margin: 0; padding: 0; border: 0; border-radius: 99px; background: color-mix(in srgb, var(--wr-ink) 14%, transparent); color: var(--wr-ink); font: inherit; font-size: 14px; font-weight: 700; line-height: 1; cursor: pointer; transition: background-color 0.15s; }
+.wr-wide ::deep .wr-sum-again { right: 148px; top: 38px; padding: 0 15px 0 12px; }
+/* Beside the button that is there. */
+.wr-theme-summary .wr-tall .wr-brand { font-size: 14px; }
+.wr-tall ::deep .wr-sum-again { right: 116px; top: 31px; width: 36px; }
+.wr-card ::deep .wr-sum-again svg { width: 17px; height: 17px; }
+.wr-card ::deep .wr-sum-again:focus-visible { outline: 2px solid var(--wr-ink); outline-offset: 2px; }
+/* A color on top dims the others: their text would move a little if they faded themselves. */
+.wr-card ::deep .wr-sum-tile::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: transparent; transition: background-color 0.2s; }
+@media (hover: hover) {
+    .wr-card ::deep .wr-sum-tiles:has(.wr-sum-tile:hover) .wr-sum-tile:not(:hover)::after { background: rgb(18 17 20 / 0.5); }
+    .wr-card ::deep .wr-sum-again:hover { background: var(--wr-ink); color: var(--wr-bg); }
+}
+
+.wr-card ::deep .wr-sum-tile { animation: wrapped-movie-rises 0.45s calc(0.1s + var(--wr-turn) * 0.1s) backwards cubic-bezier(0.2, 0.8, 0.3, 1); }
+.wr-card ::deep .wr-sum-tile:has(.wr-late) { animation-play-state: paused; }
+.wr-card ::deep .wr-sum-counts::before { animation: wrapped-sum-counts 1.3s 0.2s backwards ease-out; }
+
+@keyframes wrapped-sum-counts {
+    from { --wr-count: 0; }
+}
+
 .wr-wide ::deep .wr-summary-year { position: absolute; left: 48px; top: 100px; font-size: 210px; line-height: 0.8; letter-spacing: -0.055em; }
 .wr-tall ::deep .wr-summary-year { margin: 12px 0 0 -6px; font-size: 158px; line-height: 0.8; letter-spacing: -0.055em; }
 .wr-card ::deep .wr-summary-hours { font-weight: 800; letter-spacing: -0.04em; line-height: 1; white-space: nowrap; }
 .wr-wide ::deep .wr-summary-hours { position: absolute; left: 660px; top: 92px; font-size: 84px; }
 .wr-tall ::deep .wr-summary-hours { margin-top: 24px; font-size: 52px; }
-.wr-card ::deep .wr-summary-covers { display: grid; }
-.wr-wide ::deep .wr-summary-covers { position: absolute; left: 56px; bottom: 44px; grid-template-columns: repeat(3, 170px); gap: 16px; }
-.wr-tall ::deep .wr-summary-covers { grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 22px; }
-.wr-wide ::deep .wr-summary-rows { left: 660px; }
 .wr-wide ::deep .wr-summary-early { right: auto; width: 560px; font-size: 26px; }
 .wr-tall ::deep .wr-summary-early { font-size: 20px; }
 

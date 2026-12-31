@@ -1,0 +1,32 @@
+@using Javbuddy.Services.Statistics.Wrapped
+
+@* A viewer type as a line drawing. Each line has a length of 1, which draws all of them at the same pace. *@
+<svg viewBox="0 0 200 200" aria-hidden="true">
+    @foreach (var line in Lines(Type))
+    {
+        <path pathLength="1" d="@line" />
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public ViewerType Type { get; set; }
+
+    private static string[] Lines(ViewerType type) => type switch
+    {
+        ViewerType.NightOwl => ["M128 22a80 80 0 1 0 48 118A66 66 0 0 1 128 22z", "M150 60l5 12 12 5-12 5-5 12-5-12-12-5 12-5z", "M176 102l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"],
+        // A week of days, the last two the longest.
+        ViewerType.Weekender =>
+        [
+            "M10 182v-46h18v46z", "M37 182v-56h18v56z", "M64 182v-64h18v64z", "M91 182v-52h18v52z", "M118 182v-60h18v60z", "M145 182V20h18v162z", "M172 182V20h18v162z",
+        ],
+        ViewerType.Rewatcher => ["M100 14a86 86 0 1 1-74 42", "M100 46a54 54 0 1 1-46 26", "M100 78a22 22 0 1 1-19 11"],
+        ViewerType.Explorer => ["M100 14a86 86 0 1 1 0 172a86 86 0 1 1 0-172z", "M146 54 116 116 54 146 84 84z", "M100 94a6 6 0 1 1 0 12a6 6 0 1 1 0-12z"],
+        ViewerType.ClipLooper => ["M100 100C70 55 14 55 14 100s56 45 86 0 86-45 86 0-56 45-86 0z"],
+        ViewerType.LoyalFan => ["M100 178C20 118 14 76 26 52c16-32 58-28 74 6 16-34 58-38 74-6 12 24 6 66-74 126z"],
+        ViewerType.Marathoner =>
+        [
+            "M66 42h68a58 58 0 0 1 0 116H66a58 58 0 0 1 0-116z", "M66 61h68a39 39 0 0 1 0 78H66a39 39 0 0 1 0-78z", "M66 80h68a20 20 0 0 1 0 40H66a20 20 0 0 1 0-40z",
+        ],
+        _ => ["M16 16h76v76H16z", "M146 16a38 38 0 1 1 0 76a38 38 0 1 1 0-76z", "M16 184 54 108 92 184z", "M108 184v-76h76a76 76 0 0 1-76 76z"],
+    };
+}
