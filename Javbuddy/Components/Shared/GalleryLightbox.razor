@@ -8,13 +8,7 @@
 <div class="gallery-lightbox" tabindex="0" role="dialog" aria-modal="true" aria-label="@(Title is null ? $"{ItemName} viewer" : null)" aria-labelledby="@(Title is null ? null : titleId)" data-modal-root data-zoom-container @ref="lightboxRef" @onclick="CloseAsync" @ontouchstart="OnAnyTouchStart" @ontouchmove:preventDefault="true" @onwheel:preventDefault="true">
     <InertBackground Root="() => lightboxRef" />
     <div class="gallery-topbar" @onclick:stopPropagation="true">
-        <div class="gallery-progress">
-            @for (var i = 0; i < ProgressSegmentCount; i++)
-            {
-                var idx = i;
-                <button type="button" class="gallery-progress-segment @(idx <= CurrentProgressSegment ? "is-seen" : "") @(idx == CurrentProgressSegment ? "is-current" : "")" @onclick="() => GoToAsync(ProgressSegmentStartIndex(idx))" aria-label="@ProgressSegmentLabel(idx)"></button>
-            }
-        </div>
+        <StoryProgress Count="ProgressSegmentCount" Current="CurrentProgressSegment" Label="ProgressSegmentLabel" OnSelect="segment => GoToAsync(ProgressSegmentStartIndex(segment))" />
         <div class="gallery-topbar-row">
             <div id="@titleId" class="gallery-title-area @(Title is null ? null : "has-title")">
                 @if (Title is not null)

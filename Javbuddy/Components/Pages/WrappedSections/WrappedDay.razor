@@ -1,0 +1,283 @@
+@using System.Globalization
+@using Javbuddy.Components.Pages.MoviesSections
+@using Javbuddy.Models
+@using Javbuddy.Services.Playback
+@using Javbuddy.Services.SceneMedia
+@using Javbuddy.Services.Statistics
+@using Javbuddy.Services.Statistics.Wrapped
+@inject ILibraryStatisticsService StatisticsService
+@implements IAsyncDisposable
+@inject ISceneMediaService SceneMedia
+@inject IHighlightMediaService HighlightMedia
+@inject IApexMediaService ApexMedia
+@inject SceneMediaQueue SceneMediaQueue
+@inject IJSRuntime JS
+@inject ILogger<WrappedDay> Logger
+
+@* What was watched on one day, in the place of the calendar's facts. Read when a day is picked: the recap itself only has
+   the time of each day. *@
+<section @ref="section" class="wr-picked @(shown is null ? "wr-picked-waits" : null)" aria-label="@Title">
+    <div class="wr-picked-head">
+        <b>@(Tall ? $"{Title[..3]}, {WrappedText.Day(Shown)}" : Title)</b>
+        <span class="wr-dim">@Services.Playback.WatchTimeFormat.Format(shownSeconds)@(items.Count > 0 ? $", {items.Count} watched" : null)</span>
+        <span class="wr-picked-buttons" data-not-saved>
+            <button type="button" class="wr-round" title="Previous day" aria-label="Previous day watched" disabled="@(Previous is null)" @onclick="() => GoToAsync(Previous)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg></button>
+            <button type="button" class="wr-round" title="Next day" aria-label="Next day watched" disabled="@(Next is null)" @onclick="() => GoToAsync(Next)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></button>
+            <button type="button" class="wr-round" title="Back to the numbers" aria-label="Back to the numbers" @onclick="() => OnPick.InvokeAsync(null)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg></button>
+        </span>
+    </div>
+    @if (loadFailed)
+    {
+        <p role="alert">Couldn't load this day.</p>
+    }
+    else
+    {
+        @* By the day, so that the next one starts from its first. *@
+        <div class="wr-picked-list" @key="Shown" aria-busy="@(shown == Day ? null : "true")">
+            @foreach (var (index, item) in items.Index())
+            {
+                <div class="wr-picked-item" @key="(item.Code, item.Kind, item.Clip?.Id)">
+                    @if (item.Clip is { } clip)
+                    {
+                        <a class="wr-still wr-tone-@(index % 5) @(IsGenerating(clip) ? "wr-still-waits" : null)" href="@PlayerClip.EditUrlFor(KindOf(clip), clip.Id, clip.Code, clip.StartSeconds)" aria-label="@($"{clip.Code}, {clip.Title}")">
+                            <span class="wr-cover-code">@clip.Title</span>
+                            @if (ThumbUrl(clip) is { } thumb)
+                            {
+                                <img class="wr-cover-image" src="@thumb" alt="" decoding="sync" onerror="this.style.visibility='hidden'" />
+                            }
+                            else if (IsGenerating(clip))
+                            {
+                                <ScenePreviewPlaceholder Generating="true" />
+                            }
+                            @if (clip.PreviewVersion is { } previewVersion)
+                            {
+                                @* The browser puts the video in while the mouse is over the clip (ClipCard.razor.js). *@
+                                <span class="scene-preview-live" data-preview-src="@($"/{clip.Kind.ToString().ToLowerInvariant()}-image/{clip.Id}/preview?v={previewVersion}")"></span>
+                            }
+                        </a>
+                    }
+                    else
+                    {
+                        <WrappedCover Movie="new WrappedMovie(item.Code, item.Deleted)" Tone="index" Preloaded />
+                    }
+                    <b>@item.Code</b>
+                    <span class="wr-dim">@item.StartedAt.ToString("HH:mm", CultureInfo.InvariantCulture), @WrappedText.Duration(item.Seconds)</span>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private readonly JsModule clipCardModule = new("./Components/Shared/ClipCard.razor.js");
+    private readonly JsModule jsModule = new("./Components/Pages/WrappedSections/WrappedDay.razor.js");
+    private ElementReference section;
+    private WatchedMonthDetails? month;
+    private List<DayPlayback> items = [];
+    private bool monthOutdated;
+    private bool refreshing;
+    private bool refreshAgain;
+    private bool loadFailed;
+    private bool disposed;
+
+    // What is on screen, which follows the picked day once that can be drawn; null before the first.
+    private DateTime? shown;
+    private double shownSeconds;
+    private DateTime? requested;
+
+    private static readonly TimeSpan LongestPreload = TimeSpan.FromMilliseconds(600);
+
+    private DateTime Shown => shown ?? Day;
+
+    [Parameter, EditorRequired] public DateTime Day { get; set; }
+
+    [Parameter, EditorRequired] public double Seconds { get; set; }
+
+    [Parameter] public bool Tall { get; set; }
+
+    /// <summary>The day before with something watched, or null.</summary>
+    [Parameter] public DateTime? Previous { get; set; }
+
+    [Parameter] public DateTime? Next { get; set; }
+
+    /// <summary>Another day, or null to close.</summary>
+    [Parameter] public EventCallback<DateTime?> OnPick { get; set; }
+
+    private string Title => $"{Shown.DayOfWeek}, {Shown.Day} {WrappedText.Month(Shown.Month)}";
+
+    // Clicked fast, the button is pressed once more before it is disabled at the last day.
+    private Task GoToAsync(DateTime? day) => day is null ? Task.CompletedTask : OnPick.InvokeAsync(day);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Day == requested) return;
+        requested = Day;
+        await ShowAsync(reload: false);
+        await QueueMissingMediaAsync();
+    }
+
+    // The day shown before stays until everything of the new one can be drawn, so that nothing flashes in between.
+    private async Task ShowAsync(bool reload)
+    {
+        var (wanted, seconds) = (Day, Seconds);
+        List<DayPlayback> next = [];
+        var failed = false;
+        try
+        {
+            if (reload || monthOutdated || month?.Month != new DateTime(wanted.Year, wanted.Month, 1))
+            {
+                monthOutdated = false;
+                var loaded = await StatisticsService.GetWatchedMonthAsync(wanted);
+                // Another day may have been picked meanwhile.
+                if (disposed || wanted != Day)
+                {
+                    monthOutdated = true;
+                    return;
+                }
+                month = loaded;
+            }
+            next = ItemsOf(month, wanted);
+            await PreloadAsync(next);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading what was watched on {Day} failed", wanted);
+            failed = true;
+        }
+        if (disposed || wanted != Day) return;
+        (shown, shownSeconds, items, loadFailed) = (wanted, seconds, next, failed);
+    }
+
+    private async Task PreloadAsync(List<DayPlayback> next)
+    {
+        var addresses = next
+            .Select(i => i.Clip is { } clip ? ThumbUrl(clip) : i.Deleted ? null : MoviePosterText.ThumbUrl(i.Code, null))
+            .OfType<string>()
+            .Distinct()
+            .ToArray();
+        if (addresses.Length == 0) return;
+        try
+        {
+            await jsModule.InvokeVoidAsync(JS, "preload", () => [addresses, LongestPreload.TotalMilliseconds]);
+        }
+        catch (JSException ex)
+        {
+            Logger.LogWarning(ex, "Loading a day's pictures ahead failed");
+        }
+    }
+
+    private static string? ThumbUrl(MonthClip clip) =>
+        clip.ThumbVersion is { } version ? $"/{clip.Kind.ToString().ToLowerInvariant()}-image/{clip.Id}/thumb?v={version}" : null;
+
+    protected override void OnInitialized() => SceneMediaQueue.Generated += OnMediaGenerated;
+
+    // Asking for a picture that isn't there queues it, and only it: not those of the movie's other clips.
+    private async Task QueueMissingMediaAsync()
+    {
+        var made = false;
+        try
+        {
+            foreach (var clip in items.Select(i => i.Clip).OfType<MonthClip>().Where(c => c.HasLocalVideo).ToList())
+            {
+                if (disposed) return;
+                var serves = ServesVariant(clip.Kind);
+                var missing = clip.ThumbVersion is null && serves(SceneMediaService.VariantThumb) ? SceneMediaService.VariantThumb
+                    : clip.PreviewVersion is null && serves(SceneMediaService.VariantPreview) ? SceneMediaService.VariantPreview
+                    : null;
+                if (missing is null) continue;
+                var path = await (clip.Kind switch
+                {
+                    PlaybackKind.Highlight => HighlightMedia.GetFilePathAsync(clip.Id, missing),
+                    PlaybackKind.Apex => ApexMedia.GetFilePathAsync(clip.Id, missing),
+                    _ => SceneMedia.GetFilePathAsync(clip.Id, missing),
+                });
+                made |= path is not null;
+            }
+            // Made while the day was still loading, so nothing tells it any more.
+            if (made && !disposed) await ShowAsync(reload: true);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Queueing the pictures of a day's clips failed");
+        }
+    }
+
+    private Func<string, bool> ServesVariant(PlaybackKind kind) => kind switch
+    {
+        PlaybackKind.Highlight => HighlightMedia.ServesVariant,
+        PlaybackKind.Apex => ApexMedia.ServesVariant,
+        _ => SceneMedia.ServesVariant,
+    };
+
+    private bool IsGenerating(MonthClip clip) => clip is { ThumbVersion: null, HasLocalVideo: true } && ServesVariant(clip.Kind)(SceneMediaService.VariantThumb);
+
+    private void OnMediaGenerated(int movieId)
+    {
+        if (disposed) return;
+        // The component's state is read on the circuit, not on the generation thread.
+        UiGuard.Dispatch(InvokeAsync, async () =>
+        {
+            if (disposed) return;
+            if (!items.Any(i => i.Clip?.MovieId == movieId))
+            {
+                // It may be of a day left before its pictures were there.
+                monthOutdated = true;
+                return;
+            }
+            // They come faster than a refresh takes.
+            refreshAgain = true;
+            if (refreshing) return;
+            refreshing = true;
+            try
+            {
+                while (refreshAgain && !disposed)
+                {
+                    refreshAgain = false;
+                    await ShowAsync(reload: true);
+                    StateHasChanged();
+                }
+            }
+            finally
+            {
+                refreshing = false;
+            }
+        }, Logger, "Refreshing a day's clips after media was generated");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            await clipCardModule.BindAsync(JS, "bindHoverPreviews", () => [section, ".wr-still"]);
+        }
+        catch (JSException ex)
+        {
+            Logger.LogWarning(ex, "The previews of a day's clips won't play");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        SceneMediaQueue.Generated -= OnMediaGenerated;
+        await clipCardModule.DisposeAsync();
+        await jsModule.DisposeAsync("release");
+    }
+
+    // A clip opened several times is one, from the first time on.
+    private List<DayPlayback> ItemsOf(WatchedMonthDetails details, DateTime day) =>
+    [
+        .. (details.Days.FirstOrDefault(d => d.Day == day)?.Playbacks ?? [])
+            .GroupBy(p => (p.Code, p.Kind, p.Clip?.Id))
+            .Select(g => g.MinBy(p => p.StartedAt)! with { Seconds = g.Sum(p => p.Seconds) })
+            .OrderBy(p => p.StartedAt),
+    ];
+
+    private static PlayerClipKind KindOf(MonthClip clip) => clip.Kind switch
+    {
+        PlaybackKind.Highlight => PlayerClipKind.Highlight,
+        PlaybackKind.Apex => PlayerClipKind.Apex,
+        _ => PlayerClipKind.Scene,
+    };
+}

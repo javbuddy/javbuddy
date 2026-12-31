@@ -1,0 +1,102 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@implements IDisposable
+@inject TimeProvider TimeProvider
+
+@* What stands in for the recap of a year that hasn't begun: a crystal ball that guesses from the latest recap. *@
+<div class="wr-future">
+    <button type="button" class="wr-ball" aria-label="Look into the crystal ball" title="Look again" @onclick="LookAgain">
+        <span class="wr-ball-glass" aria-hidden="true"><i></i><i></i><i></i></span>
+        <svg viewBox="0 0 400 450" aria-hidden="true">
+            <path pathLength="1" d="M200 356a172 172 0 1 1 .1 0z" />
+            <path class="wr-ball-shine" pathLength="1" d="M84 112a140 140 0 0 1 60-52" />
+            <path pathLength="1" d="M96 334c-22 14-30 40-34 74h276c-4-34-12-60-34-74" />
+            <path pathLength="1" d="M40 408h320v26H40z" />
+        </svg>
+    </button>
+    @* It changes by itself until the ball is clicked, and is read out only from then on. *@
+    <p class="wr-vision" aria-live="@(asked ? "polite" : "off")"><span @key="look">@visions[look % visions.Count]</span></p>
+    <div class="wr-future-text">
+        <h2>@Year hasn't happened yet</h2>
+        <p>The crystal ball can only guess.<br />@Wait</p>
+        @if (Latest is not null)
+        {
+            <a class="wr-other-year" href="@($"/system/wrapped/{Latest.Year}")">Watch @Latest.Year instead</a>
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly TimeSpan Pause = TimeSpan.FromSeconds(4.2);
+
+    private readonly CancellationTokenSource cts = new();
+    private IReadOnlyList<string> visions = [];
+    private int look;
+    private bool asked;
+
+    [Parameter, EditorRequired] public int Year { get; set; }
+
+    /// <summary>The recap it guesses from; null while it loads, and when there is none.</summary>
+    [Parameter] public WrappedYear? Latest { get; set; }
+
+    private string Wait
+    {
+        get
+        {
+            if (Year > DateTime.MaxValue.Year) return "It can't see that far.";
+            var wait = new DateTime(Year, 1, 1) - TimeProvider.GetLocalNow().Date;
+            return wait.TotalDays <= 1 ? "It starts tomorrow." : $"It starts in {WrappedText.Span(wait)}.";
+        }
+    }
+
+    protected override void OnParametersSet() => visions = [.. Guesses()];
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) _ = ChangeAsync();
+    }
+
+    private IEnumerable<string> Guesses()
+    {
+        yield return "Hmm, it is all a bit foggy";
+        if (Latest?.Movies is { Top: [var movie, ..] }) yield return $"I see you watching {movie.Movie.Code.Replace('-', '\u2011')} again";
+        if (Latest?.Clock is { } clock) yield return $"I see a movie {WrappedText.Hour(clock.Hours.Index().MaxBy(h => h.Item).Index)}";
+        if (Latest?.Actors is { Top: [var actor, ..] }) yield return $"I see {actor.Actor.Name}. No surprise there";
+        if (Latest?.Viewer is { } viewer)
+        {
+            var type = $"{ViewerCard.Article(viewer.Main.Type)} {ViewerCard.Lower(viewer.Main.Type)}";
+            yield return $"Once {type}, always {type}";
+        }
+        if (Latest?.Taste is { Tags: [var tag, ..] }) yield return $"I see {tag.Name}. Quite a lot of it";
+        yield return $"Ask me again in {Year}";
+    }
+
+    private async Task ChangeAsync()
+    {
+        using var timer = new PeriodicTimer(Pause, TimeProvider);
+        try
+        {
+            while (!asked && await timer.WaitForNextTickAsync(cts.Token))
+            {
+                if (asked) return;
+                look++;
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+    }
+
+    private void LookAgain()
+    {
+        asked = true;
+        look++;
+    }
+
+    public void Dispose()
+    {
+        cts.Cancel();
+        cts.Dispose();
+    }
+}

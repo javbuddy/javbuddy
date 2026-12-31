@@ -1,0 +1,29 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inject TimeProvider TimeProvider
+
+@* The way to the yearly recaps: the latest one, or in January the one of the year that ended, and links to the others. *@
+@if (Years is null)
+{
+    <div class="wrapped-banner-slot"><Skeleton Block="true" Height="3.75rem" /></div>
+}
+else if (WrappedSeason.Featured(Years, Now) is { } featured)
+{
+    <section class="wrapped-banner" aria-label="Wrapped">
+        <span class="wrapped-banner-year">@featured</span>
+        <span class="wrapped-banner-text">@(featured == Now.Year ? "Your year so far, as a story." : "Your year, as a story.")</span>
+        <span class="wrapped-banner-links">
+            @foreach (var year in Years.Where(y => y != featured))
+            {
+                <a @key="year" class="wrapped-banner-other" href="@($"/system/wrapped/{year}")" aria-label="@($"Open Wrapped {year}")">@year</a>
+            }
+            <a class="wrapped-banner-open" href="@($"/system/wrapped/{featured}")">Open Wrapped <span aria-hidden="true">→</span></a>
+        </span>
+    </section>
+}
+
+@code {
+    /// <summary>Those with a recap, latest first; null while they load.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<int>? Years { get; set; }
+
+    private DateTime Now => TimeProvider.GetLocalNow().DateTime;
+}

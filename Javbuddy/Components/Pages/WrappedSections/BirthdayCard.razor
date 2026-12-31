@@ -1,0 +1,62 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits EntranceCard
+
+<div @ref="Pictures" class="wr-birthday @(isOut ? "wr-candle-out" : null) @Entrance">
+    <div class="wr-candle-glow" aria-hidden="true"></div>
+    <button type="button" class="wr-candle" aria-label="@(isOut ? "Light the candle" : "Blow out the candle")" title="@(isOut ? "Light it" : "Blow it out")" @onclick="() => isOut = !isOut">
+        <svg viewBox="0 0 170 470" aria-hidden="true">
+            <path class="wr-smoke" pathLength="1" d="M85 122c-14-20 14-34 0-56s12-32 2-60" />
+            <g class="wr-flame"><g><path d="M85 20c22 34 34 54 34 74a34 34 0 0 1-68 0c0-20 12-40 34-74z" /><path d="M85 62c10 16 16 26 16 36a16 16 0 0 1-32 0c0-10 6-20 16-36z" /></g></g>
+            @* The wick, the candle, a drop that ran down and the dish. *@
+            <path class="wr-candle-line" pathLength="1" d="M85 146V112" />
+            <path class="wr-candle-line" pathLength="1" d="M58 430V160c0-10 8-14 14-10s8 10 14 8 6-14 14-12 12 8 12 14v270" />
+            <path class="wr-candle-line" pathLength="1" d="M66 156c2 22 0 40 2 56s12 14 12 0-2-34 0-52" />
+            <path class="wr-candle-line" pathLength="1" d="M18 430h134c0 18-24 28-67 28s-67-10-67-28z" />
+        </svg>
+    </button>
+    @* All of them are there from the start, so the next one's pictures are too. *@
+    @foreach (var birthday in Birthdays.Watched)
+    {
+        <div @key="birthday.Actor.Id" class="wr-party @(birthday == shown ? null : "wr-together-off")">
+            <div class="wr-lit"><WrappedAvatar Actor="birthday.Actor" Size="@(Tall ? 186 : 250)" Preloaded /></div>
+            <div class="wr-party-text">
+                <b class="wr-hi">@birthday.Day.Day @WrappedText.Month(birthday.Day.Month)</b>
+                <h2 class="@(birthday.Actor.Name.Length > 16 ? "wr-long" : null)">@(birthday.Age is { } age ? $"{birthday.Actor.Name} turned\u00a0{age}" : $"{birthday.Actor.Name}'s birthday")</h2>
+                <p>You watched @(birthday.MovieCount == 1 ? "one" : $"{birthday.MovieCount:N0}") of their movies, for @(Hours(birthday.Seconds).Replace(' ', '\u00a0')).</p>
+                <div class="wr-party-movies">
+                    @foreach (var (index, movie) in birthday.Movies.Index())
+                    {
+                        <div @key="movie.Movie.Code" style="--wr-turn:@index"><WrappedCover Movie="movie.Movie" Tone="index" Preloaded /><span>@movie.StartedAt.ToString("HH:mm")</span></div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    @if (Birthdays.Watched.Count > 1)
+    {
+        <div class="wr-candles">
+            @foreach (var birthday in Birthdays.Watched)
+            {
+                <button @key="birthday.Actor.Id" type="button" aria-pressed="@(birthday == shown ? "true" : "false")" @onclick="() => Show(birthday)">
+                    <svg viewBox="0 0 16 44" aria-hidden="true"><path d="M8 1c4 6 5 8 5 10a5 5 0 0 1-10 0c0-2 1-4 5-10z" /><path d="M4 43V22h8v21zM8 22v-4" /></svg>
+                    <span>@birthday.Actor.Name</span>
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private WrappedBirthday? shown;
+    private bool isOut;
+
+    private WrappedBirthdays Birthdays => Recap.Birthdays!;
+
+    protected override void OnParametersSet() => shown ??= Birthdays.Watched[0];
+
+    private void Show(WrappedBirthday birthday)
+    {
+        shown = birthday;
+        isOut = false;
+    }
+}

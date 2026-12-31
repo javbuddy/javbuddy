@@ -1,0 +1,60 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits EntranceCard
+
+<div @ref="Pictures" class="wr-top-actors @Entrance @(Actors.Extras.Count > 2 ? "wr-many-facts" : null)">
+    <h2 class="@(First.Actor.Name.Length > 16 ? "wr-long" : null)">You spent @(Hours(First.Actor.Value).Replace(' ', '\u00a0')) watching @First.Actor.Name</h2>
+    @if (Tall)
+    {
+        <div class="wr-first-actor @Look(First)" @onpointerenter="e => Point(e, First.Together)" @onpointerleave="() => pointed = null">
+            <WrappedAvatar Actor="First.Actor" Size="160" Preloaded />
+        </div>
+    }
+    <WrappedFacts Facts="Actors.Extras" Columns="@(Tall ? 1 : Math.Max(2, Actors.Extras.Count))" Picked="Actors.Extras.FirstOrDefault(f => f.Together == picked && picked is not null)"
+                  OnPick="fact => Pick(fact.Together)" OnPoint="fact => pointed = fact?.Together" />
+    <div class="wr-actors" @onpointerleave="() => pointed = null">
+        @foreach (var (index, top) in Actors.Top.Index().Skip(Tall ? 1 : 0))
+        {
+            <div @key="top.Actor.Id" class="@Look(top)" style="--wr-turn:@(Actors.Top.Count - 1 - index);--wr-share:@Percent(top.Actor.Value / First.Actor.Value)" @onpointerenter="e => Point(e, top.Together)">
+                <WrappedAvatar Actor="top.Actor" Size="@(Tall ? 40 : Size(top))" Tone="index" Preloaded />
+                <button type="button" class="wr-actor-pick" aria-pressed="@(top.Together == picked ? "true" : "false")" title="What you watched" @onclick="() => Pick(top.Together)">
+                    <b>@top.Actor.Name</b><span class="wr-dim">@Hours(top.Actor.Value)</span>
+                </button>
+            </div>
+        }
+    </div>
+    <WrappedTogetherMovies All="Actors.Top.Select(t => t.Together).Concat(Actors.Extras.Select(e => e.Together).OfType<WrappedTogether>())" Shown="Shown" />
+</div>
+
+@code {
+    // Whose movies are shown: those of the actor or the fact under the mouse, or else of the one clicked or tapped, or else of
+    // the first actor.
+    private WrappedTogether? pointed;
+    private WrappedTogether? picked;
+
+    private WrappedActors Actors => Recap.Actors!;
+
+    private WrappedTopActor First => Actors.Top[0];
+
+    private WrappedTogether Shown => pointed ?? picked ?? First.Together;
+
+    private string? Look(WrappedTopActor actor) =>
+        (pointed ?? picked) is { } chosen && chosen != actor.Together && Actors.Top.Any(t => t.Together == chosen) ? "wr-actor-off" : null;
+
+    // A finger enters with every tap, which picks already.
+    private void Point(PointerEventArgs e, WrappedTogether together)
+    {
+        if (e.PointerType == "mouse") pointed = together;
+    }
+
+    private void Pick(WrappedTogether? together) => picked = picked == together ? null : together;
+
+    // The area of a circle stands for the hours. All of them fit beside each other, and under the movies.
+    private int Size(WrappedTopActor actor)
+    {
+        const double Room = 900, Largest = 195, Smallest = 100;
+        var largest = Math.Min(Largest, Room / Actors.Top.Sum(Share));
+        return (int)Math.Max(Smallest, largest * Share(actor));
+
+        double Share(WrappedTopActor a) => Math.Sqrt(a.Actor.Value / First.Actor.Value);
+    }
+}

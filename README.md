@@ -31,6 +31,7 @@ Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr:
 - **Missing** lists every tracked movie you don't own yet and, if you turn on the regular search, which ones have a release to grab.
 - **Tags**: a tag library with replacement and ignore rules, and a review rail for tags that appear for the first time.
 - **Statistics** (`/system/statistics`): library overview in tabs, with its growth over time, scene coverage, resolution, codec, subtitle and release year breakdowns, movies added per month, the space taken by extra versions and freed by removing scenes or deleting movies, the biggest movies, average file size and bitrate, grabs per month and indexer, the actors' ages, heights and cup sizes, average scene and highlight lengths, where apexes fall and the movies with the most, tags that appear together, the movies, clips and actors watched most in Javbuddy's own players, what was watched in each month and the movies never watched (recording can be turned off), and top studios, labels, series, directors, actors and tags.
+- **Wrapped** (`/system/wrapped/<year>`): your year of watching as a full-screen story of cards, opened from the Watched tab of Statistics. Each card can be saved as an image.
 
 ### Playback, scenes & highlights
 - A built-in browser player streams straight from your library files, so you don't need a media server to watch.

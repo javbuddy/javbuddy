@@ -1,0 +1,106 @@
+@using Javbuddy.Components.Pages.MovieDetailSections
+@using Javbuddy.Components.Pages.MoviesSections
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits EntranceCard
+
+<div @ref="Pictures" class="wr-magazine @Entrance" style="--wr-faces:@Faces.Count;--wr-columns:@Columns;--wr-face:@Px(FaceHeight)">
+    <div class="wr-issue wr-tone-1">
+        @if (CoverPicture is { } picture)
+        {
+            <a class="wr-issue-photo" href="@ActorLink(Star)" tabindex="-1" aria-hidden="true">
+                <img class="wr-cover-image" src="@picture" data-least="@SmallestPhoto" data-instead="@(picture == Poster ? null : Poster)" alt="" decoding="sync" onerror="this.style.visibility='hidden'" />
+            </a>
+        }
+        <h2>New Faces</h2>
+        <p class="wr-issue-date"><span>Your @Recap.Year</span><span>@Found.Count new actors</span></p>
+        <div class="wr-lines">
+            <div class="wr-line wr-line-star"><b>@Hours(Star.Actor.Value)</b><span>watching this year's breakout star</span></div>
+            @foreach (var story in Found.Movies)
+            {
+                @if (story.Movie.Deleted)
+                {
+                    <div class="wr-line">@Line(story)</div>
+                }
+                else
+                {
+                    <a class="wr-line" href="@($"/movies/{Uri.EscapeDataString(story.Movie.Code)}")">@Line(story)</a>
+                }
+            }
+        </div>
+        <a class="wr-star-name" href="@ActorLink(Star)" style="font-size:@Px(StarSize)">@Star.Actor.Name</a>
+        <i class="wr-barcode"></i>
+    </div>
+    <div class="wr-inside">
+        @if (!Tall)
+        {
+            <p class="wr-inside-title">@Found.Count new faces</p>
+            <p class="wr-dim">@(Found.Count > Found.Top.Count ? $"The {Found.Top.Count} of them you watched longest." : "Everyone you watched for the first time this year.")</p>
+        }
+        <div class="wr-faces" @onpointerleave="() => pointed = null">
+            @foreach (var (index, face) in Faces.Index())
+            {
+                @* Without a mouse to point with, the first tap only picks: see tapsTwice in Wrapped.razor.js. *@
+                <a @key="face.Actor.Id" class="wr-face @(face == picked ? "wr-face-on" : null)" href="@ActorLink(face)" data-taps-twice style="--wr-turn:@index" title="@face.Actor.Name"
+                   @onpointerenter="e => Point(e, face)" @onfocus="() => (pointed, picked) = (null, face)" @onclick="() => picked = face">
+                    <span class="wr-face-photo wr-tone-@(index % 5)">
+                        @ActorMatching.Initials(face.Actor.Name)
+                        @if (face.Actor.ImageVersion is not null)
+                        {
+                            <img class="wr-cover-image" src="@(FaceHeight > 100 ? Photo(face) : MovieDetailText.ActorThumbUrl(face.Actor.Id, face.Actor.ImageVersion))" alt="" decoding="sync" onerror="this.style.visibility='hidden'" />
+                        }
+                    </span>
+                    <b>@face.Actor.Name</b><span class="wr-face-date">@WrappedText.Day(face.FirstWatched)</span>
+                </a>
+            }
+        </div>
+        <WrappedTogetherMovies All="Found.Top.Select(a => a.Together)" Shown="(pointed ?? picked ?? Star).Together" Link="together => ActorLink(Found.Top.First(a => a.Together == together))" />
+    </div>
+</div>
+
+@code {
+    // In pixels, for the cover to look sharp enough.
+    private const int SmallestPhoto = 360;
+
+    // Whose movies are shown: those of the actor under the mouse, or else of the one tapped or focused, or else of the star.
+    private WrappedNewActor? pointed;
+    private WrappedNewActor? picked;
+
+    private WrappedDiscoveries Found => Recap.Discoveries!;
+
+    private WrappedNewActor Star => Found.Top[0];
+
+    // In the order they were discovered in.
+    private List<WrappedNewActor> Faces => [.. Found.Top.Skip(1).OrderBy(a => a.FirstWatched)];
+
+    private int Columns => Faces.Count switch { <= 4 => 4, <= 10 => 5, _ => 8 };
+
+    // The fewer there are, the larger they can be.
+    private int FaceHeight => ((Faces.Count + Columns - 1) / Columns, Tall) switch { (1, false) => 240, (2, false) => 120, (_, false) => 62, (1, true) => 110, (2, true) => 68, _ => 39 };
+
+    private string? Poster => Star.Together.Movies.FirstOrDefault(m => !m.Deleted) is { } movie ? $"/image-cache/{Uri.EscapeDataString(movie.Code)}/poster/full" : null;
+
+    private string? CoverPicture => Star.Actor.ImageVersion is null ? Poster : Photo(Star);
+
+    // A long name is as small as it needs to be to fit.
+    private double StarSize
+    {
+        get
+        {
+            const double LetterWidth = 0.56;
+            var (largest, room) = Tall ? (39, 270) : (50, 336);
+            return Math.Clamp(room / (LetterWidth * Star.Actor.Name.Length), 16, largest);
+        }
+    }
+
+    private static string Photo(WrappedNewActor actor) => $"/actor-image/{actor.Actor.Id}/full?v={actor.Actor.ImageVersion}";
+
+    private static string ActorLink(WrappedNewActor actor) => $"/actors/{Uri.EscapeDataString(actor.Actor.Name)}";
+
+    // A finger enters with every tap, which picks already.
+    private void Point(PointerEventArgs e, WrappedNewActor face)
+    {
+        if (e.PointerType == "mouse") pointed = face;
+    }
+
+    private static RenderFragment Line(WrappedStory story) => @<text><b>@story.Title</b><span>@story.Text.Replace('-', '\u2011')</span></text>;
+}

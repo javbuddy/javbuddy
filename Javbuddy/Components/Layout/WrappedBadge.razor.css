@@ -1,0 +1,24 @@
+/* In the colors of the recap's first card. */
+.wrapped-badge {
+    flex-shrink: 0;
+    margin-left: auto;
+    margin-right: 1.4rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 10px;
+    background-color: #ff5a36;
+    color: #1c0a05;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.3;
+    text-decoration: none;
+}
+
+a.wrapped-badge:hover {
+    background-color: #ff7a5c;
+}
+
+@media (min-width: 641px) {
+    :root[data-sidebar-collapsed="true"] .wrapped-badge {
+        display: none;
+    }
+}

@@ -175,6 +175,7 @@ var deoVr = Service<IDeoVrService>();
 LibraryStatisticsService Statistics() => new(factory, folders, movieScenes, movieHighlights, Service<IMovieApexService>(), new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System);
 var clipMovie = (await detail.GetByIdAsync(clipMovieId))!;
 var byAdded = new MovieGridSort("added", true, 0);
+var thisYear = TimeProvider.System.GetLocalNow().Year;
 
 // What pressing "Play all" costs: every clip's id, and the first block of clips.
 async Task StartPlaylistAsync(ClipKind kind)
@@ -252,6 +253,10 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Statistics: actors", () => Statistics().GetActorsAsync()),
     ("Statistics: scenes", () => Statistics().GetScenesAsync()),
     ("Statistics: watched", () => Statistics().GetWatchedAsync()),
+    // Both, as this year's is short in January, and last year's has the history before it only then.
+    ("Statistics: recap of this year", () => Statistics().GetWrappedAsync(thisYear)),
+    ("Statistics: recap of last year", () => Statistics().GetWrappedAsync(thisYear - 1)),
+    ("Statistics: years with a recap", () => Statistics().GetWrappedYearsAsync()),
     ("Task: actor names for matching", async () => { await using var db = CreateContext(); await ActorMatching.LoadActorLookupsAsync(db); }),
     ("Task: every movie's main file (trickplay)", async () => { await using var db = CreateContext(); await TrickplayMainFiles.LoadAllWithLocalVideoAsync(db); }),
     ("Task: missing highlight trickplay, 500 movies", () => highlightTrickplay.EnsureQueuedForMoviesAsync(batchOfMovies)),

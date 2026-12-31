@@ -28,6 +28,9 @@ internal static class DemoData
 
     public static readonly DateTime Today = DateTime.UtcNow.Date;
 
+    /// <summary>The last year that is over, so its recap is whole whenever the pictures are taken.</summary>
+    public static readonly int RecapYear = Today.Year - 1;
+
     public static readonly DemoStudio Velvet = new("VLVO", "Velvet Orbit", 14);
     public static readonly DemoStudio Paper = new("PCRN", "Paper Crane", 318);
     public static readonly DemoStudio North = new("NRTL", "Northlight", 238);

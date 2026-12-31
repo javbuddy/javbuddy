@@ -1,0 +1,54 @@
+@using Javbuddy.Services.Statistics.Wrapped
+
+<svg viewBox="0 0 200 100" aria-hidden="true">
+    @switch (What)
+    {
+        case WrappedComparison.Shinkansen:
+            <path d="M4 74h150q36 0 42-14-26-30-74-30H4z" fill="#fff" />
+            <path d="M4 62h192l-4 6H4z" fill="#1d4e89" />
+            <path d="M134 38h16q14 4 22 12h-38zM14 40h14v12H14zM38 40h14v12H38zM62 40h14v12H62zM86 40h14v12H86z" fill="#1d1600" />
+            <path d="M0 80h200" stroke="#1d1600" stroke-width="4" />
+            break;
+        case WrappedComparison.Titanic:
+            <path d="M14 54h168l-22 32H40z" fill="#1d1600" />
+            <path d="M48 40h100v14H48z" fill="#fff" />
+            <path d="M58 12h13v28H58zM82 12h13v28H82zM106 12h13v28h-13zM130 12h13v28h-13z" fill="#d6322b" />
+            <path d="M0 90q12-9 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0" fill="none" stroke="#1d4e89" stroke-width="5" />
+            break;
+        case WrappedComparison.Sleep:
+            <path d="M136 6a44 44 0 1 0 38 66A38 38 0 0 1 136 6z" fill="#1d1600" />
+            <path d="M18 74h16L18 92h16M40 46h20L40 68h20M66 12h26L66 40h26" fill="none" stroke="#d6322b" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" />
+            break;
+        case WrappedComparison.Fuji:
+            <circle cx="146" cy="34" r="24" fill="#d6322b" />
+            <path d="M8 92 78 16q12-7 24 0l74 76z" fill="#1d4e89" />
+            <path d="M76.5 15.5q13.5-8 27 0l22.5 24-15-5-9 11-12-10-11 11-9-10-15 4z" fill="#fff" />
+            <path d="M0 92h200" stroke="#1d1600" stroke-width="4" />
+            break;
+        case WrappedComparison.SpaceStation:
+            <circle cx="100" cy="52" r="34" fill="#1d4e89" />
+            <path d="M80 34q16-12 26 0t-6 14-18 8-10-8zM104 62q14-8 20 2t-14 16z" fill="#2e6f40" />
+            <path d="M58 72C10 88-2 74 36 52M142 32c48-16 60-2 22 20-26 15-64 24-106 20" fill="none" stroke="#1d1600" stroke-width="3" stroke-dasharray="1 7" stroke-linecap="round" />
+            <g transform="rotate(-18 160 22)"><path d="M152 17h16v10h-16z" fill="#1d1600" /><path d="M126 14h22v16h-22zM172 14h22v16h-22z" fill="#d6322b" /></g>
+            break;
+        case WrappedComparison.EiffelTower:
+            <path d="M98 2h4l3 26q4 34 31 62h-18q-6-16-18-16T82 90H64q27-28 31-62z" fill="#1d1600" />
+            <path d="M88 34h24v5H88zM78 62h44v6H78z" fill="#d6322b" />
+            <path d="m100 42 5 18H95z" fill="#ffd23f" />
+            <path d="M20 92h160" stroke="#2e6f40" stroke-width="6" />
+            break;
+        case WrappedComparison.Moon:
+            <circle cx="150" cy="44" r="40" fill="#fff" />
+            <g fill="#e2d6b8"><circle cx="138" cy="30" r="9" /><circle cx="164" cy="50" r="12" /><circle cx="138" cy="62" r="6" /></g>
+            <g transform="rotate(62 56 62)"><path d="M56 22q17 18 13 52H43q-4-34 13-52z" fill="#d6322b" /><path d="M43 58 30 82l14-6zM69 58l13 24-14-6zM48 76h16l-8 24z" fill="#1d1600" /><circle cx="56" cy="50" r="6" fill="#fff" /></g>
+            break;
+        case WrappedComparison.Egg:
+            <path d="M100 4c20 0 34 30 34 48H66c0-18 14-48 34-48z" fill="#fff" />
+            <path d="M60 50h80q-2 24-28 28v8h16v8H72v-8h16v-8Q62 74 60 50z" fill="#d6322b" />
+            break;
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public WrappedComparison What { get; set; }
+}

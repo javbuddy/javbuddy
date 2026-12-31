@@ -1,0 +1,82 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits EntranceCard
+
+<div @ref="Pictures" class="wr-viewer @ClassOf(Viewer.Main.Type) @Entrance">
+    <p class="wr-viewer-you">You are @Article(Viewer.Main.Type)</p>
+    <h2 class="wr-hi">@NameOf(Viewer.Main.Type)</h2>
+    <div class="wr-viewer-why">
+        <p>@((pointed ?? picked) is { } close ? $"{NameOf(close.Type)}: {Why(close)}" : Why(Viewer.Main))</p>
+        @if (Viewer.Before is { } before)
+        {
+            <p class="wr-dim">@(before == Viewer.Main.Type ? $"The same as in {Recap.Year - 1}." : $"In {Recap.Year - 1} you were {Article(before)} {Lower(before)}.")</p>
+        }
+    </div>
+    <ViewerDrawing Type="Viewer.Main.Type" />
+    <div class="wr-viewer-movies">
+        @foreach (var (index, movie) in Viewer.Movies.Index())
+        {
+            <div @key="movie.Movie.Code" style="--wr-turn:@index">
+                <WrappedCover Movie="movie.Movie" Tone="index" Width="@(Tall ? 56 : 92)" Preloaded />
+                <span>@movie.Text</span>
+            </div>
+        }
+    </div>
+    @if (Viewer.Others.Count > 0)
+    {
+        <p class="wr-viewer-others">
+            You are also a bit of @Article(Viewer.Others[0].Type)
+            @foreach (var other in Viewer.Others.Take(Tall ? 2 : 3))
+            {
+                @(" ")
+                <button @key="other.Type" type="button" aria-pressed="@(picked == other ? "true" : "false")" @onpointerenter="e => Point(e, other)" @onpointerleave="() => pointed = null"
+                        @onclick="() => picked = picked == other ? null : other">@Lower(other.Type)</button>
+            }
+        </p>
+    }
+</div>
+
+@code {
+    private WrappedViewerType? pointed;
+    private WrappedViewerType? picked;
+
+    private WrappedViewer Viewer => Recap.Viewer!;
+
+    internal static string Article(ViewerType type) => type is ViewerType.AllRounder or ViewerType.Explorer ? "an" : "a";
+
+    /// <summary>"Night owl".</summary>
+    internal static string NameOf(ViewerType type) => type switch
+    {
+        ViewerType.NightOwl => "Night owl",
+        ViewerType.ClipLooper => "Clip looper",
+        ViewerType.LoyalFan => "Loyal fan",
+        ViewerType.AllRounder => "All-rounder",
+        _ => type.ToString(),
+    };
+
+    /// <summary>Gives it the type's color.</summary>
+    internal static string ClassOf(ViewerType type) => $"wr-viewer-{type.ToString().ToLowerInvariant()}";
+
+    internal static string Lower(ViewerType type) => NameOf(type).ToLowerInvariant();
+
+    private static string Why(WrappedViewerType viewer)
+    {
+        var share = WrappedText.Percent(viewer.Share);
+        return viewer.Type switch
+        {
+            ViewerType.NightOwl => $"{share} of your time ran between 22:00 and 04:00.",
+            ViewerType.Weekender => $"{share} of your time was on Saturdays and Sundays.",
+            ViewerType.Rewatcher => $"{share} of your plays were movies you had played before.",
+            ViewerType.Explorer => $"{share} of your plays were movies you had never played.",
+            ViewerType.ClipLooper => $"{share} of your time was in clips.",
+            ViewerType.LoyalFan => $"{viewer.Actor} was in {share} of your time.",
+            ViewerType.Marathoner => $"You sat down for {WrappedText.Duration(viewer.Share)} at a time.",
+            _ => "A bit of everything: no habit stood out.",
+        };
+    }
+
+    // A finger enters with every tap, which picks already.
+    private void Point(PointerEventArgs e, WrappedViewerType other)
+    {
+        if (e.PointerType == "mouse") pointed = other;
+    }
+}

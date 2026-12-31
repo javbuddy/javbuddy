@@ -1,0 +1,123 @@
+@using Javbuddy.Components.Pages.MovieDetailSections
+@using Javbuddy.Services.Statistics
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits EntranceCard
+
+<div @ref="Pictures" class="wr-summary @Entrance">
+    @if (tiles.Count > 2)
+    {
+        <div class="wr-sum-tiles wr-sum-rows-@rows">
+            @foreach (var (index, tile) in tiles.Index())
+            {
+                var place = places[index];
+                <button @key="tile.Card" type="button" class="wr-sum-tile wr-theme-@tile.Card @tile.Class" aria-label="@($"{tile.Value}, {tile.Label}")" title="@($"Go to {WrappedCardInfo.TitleOf(tile.Card)}")"
+                        style="--wr-turn:@index;grid-area:@(place.Row + 1) / @(place.Column + 1) / span @place.Rows / span @place.Columns" @onclick="() => OnShow.InvokeAsync(tile.Card)">
+                    @if (tile.Card == "movies")
+                    {
+                        <WrappedCover Movie="Recap.Movies!.Top[0].Movie" Large Linked="false" Preloaded />
+                    }
+                    else if (tile.Card == "actors")
+                    {
+                        <span class="wr-sum-photo">
+                            @ActorMatching.Initials(TopActor.Name)
+                            @if (TopActor.ImageVersion is not null)
+                            {
+                                <img class="wr-cover-image" src="@($"/actor-image/{TopActor.Id}/full?v={TopActor.ImageVersion}")" alt="" decoding="sync" onerror="this.style.visibility='hidden'" />
+                            }
+                        </span>
+                    }
+                    else if (tile.Card == "viewer")
+                    {
+                        <ViewerDrawing Type="Recap.Viewer!.Main.Type" />
+                    }
+                    <span class="wr-sum-text">
+                        @if (tile.CountTo is { } count)
+                        {
+                            <b class="wr-sum-counts" style="--wr-letters:@tile.Letters;--wr-to:@count"></b>
+                        }
+                        else
+                        {
+                            <b style="--wr-letters:@tile.Letters">@tile.Value</b>
+                        }
+                        <span>@tile.Label</span>
+                    </span>
+                </button>
+            }
+        </div>
+        <button type="button" class="wr-sum-again" data-not-saved aria-label="Watch again" title="Watch again" @onclick="@(() => OnShow.InvokeAsync("opening"))">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7L3 5.8M3 2.6v3.2h3.2" /></svg>
+            @if (!Tall)
+            {
+                <span>Watch again</span>
+            }
+        </button>
+    }
+    else
+    {
+        var (value, unit) = WrappedText.Total(Recap.Time.Seconds);
+        <h2 class="wr-huge wr-summary-year">@Recap.Year</h2>
+        <p class="wr-summary-hours">@value @unit</p>
+        <p class="wr-push wr-summary-early">
+            @if (Recap.Since is { } since)
+            {
+                @:Recording started on @(since.Day) @WrappedText.Month(since.Month).
+            }
+            @(Recap.Until is null ? "There isn't more to tell about this year." : "Come back when there is more to tell.")
+        </p>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<Tile> tiles = [];
+    private IReadOnlyList<SummaryPlace> places = [];
+    private int rows;
+
+    /// <summary>Shows the card with this name.</summary>
+    [CascadingParameter] public EventCallback<string> OnShow { get; set; }
+
+    private ActorStat TopActor => Recap.Actors!.Top[0].Actor;
+
+    protected override void OnParametersSet()
+    {
+        tiles = [.. AllTiles().OfType<Tile>()];
+        (rows, places) = SummaryTiles.Arrange([.. tiles.Select(t => (t.Columns, t.Rows))], Tall ? 3 : 6);
+    }
+
+    // In the order they are laid out and come in. One without enough data is null.
+    private IEnumerable<Tile?> AllTiles()
+    {
+        var (value, unit) = WrappedText.Total(Recap.Time.Seconds);
+        yield return new Tile("time", value, $"{unit} watched", 2)
+        {
+            Class = "wr-sum-large",
+            // The browser counts without separators.
+            CountTo = int.TryParse(value, out var count) ? count : null,
+        };
+        yield return Recap.Calendar is { StreakDays: > 1 and var days } ? new Tile("calendar", WrappedText.Count(days, "day"), "longest streak") : null;
+        yield return Recap.Movies is { } movies ? new Tile("movies", movies.Top[0].Movie.Code, $"top movie, {WrappedText.Count(movies.Top[0].Movie.Plays, "play")}", 2, 2) : null;
+        yield return Recap.Actors is not null ? new Tile("actors", TopActor.Name, "top actor", 1, 2) : null;
+        yield return Recap.Months is { } months ? new Tile("months", WrappedText.Month(months.MaxBy(m => m.Seconds)!.Month), "best month") : null;
+        yield return Recap.Clock is { } clock ? new Tile("clock", $"{clock.Hours.Index().MaxBy(h => h.Item).Index}:00", "usual hour") : null;
+        yield return Recap.Taste is { } taste ? new Tile("taste", taste.Tags[0].Name, "top tag") : null;
+        yield return Recap.Viewer is { } viewer
+            ? new Tile("viewer", ViewerCard.NameOf(viewer.Main.Type), "viewer type", 2) { Class = ViewerCard.ClassOf(viewer.Main.Type) }
+            : null;
+        yield return Recap.Clips is { Parts.Count: > 0 } ? Counted("clips", Recap.Time.ClipPlays, "clip", "played") : null;
+        yield return Recap.Library is { Added.Count: > 0 } library ? Counted("library", library.Added.Count, "movie", "added") : null;
+        yield return Recap.Records is { } records ? new Tile("records", records[0].Value, records[0].Text) : null;
+        yield return Recap.Discoveries is { } discoveries ? new Tile("discoveries", $"{discoveries.Count:N0}", discoveries.Count == 1 ? "new actor" : "new actors") : null;
+    }
+
+    private static Tile Counted(string card, int count, string noun, string done) => new(card, $"{count:N0}", $"{noun}{(count == 1 ? "" : "s")} {done}");
+
+    /// <param name="Card">The one it opens, and whose colors it has.</param>
+    private sealed record Tile(string Card, string Value, string Label, int Columns = 1, int Rows = 1)
+    {
+        public string? Class { get; init; }
+
+        public int? CountTo { get; init; }
+
+        /// <summary>Of the longest word, which the text is made small enough for.</summary>
+        public int Letters => Value.Split(' ').Max(word => word.Length);
+    }
+}

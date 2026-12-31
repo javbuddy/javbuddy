@@ -1,0 +1,31 @@
+.gallery-progress {
+    display: flex;
+    gap: 4px;
+}
+
+.gallery-progress-segment {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 3px;
+    padding: 0;
+    border: none;
+    border-radius: 2px;
+    background-color: var(--story-progress-rest, rgba(255, 255, 255, 0.3));
+    cursor: pointer;
+}
+
+    .gallery-progress-segment:hover {
+        background-color: var(--story-progress-seen, rgba(255, 255, 255, 0.55));
+    }
+
+    .gallery-progress-segment.is-seen {
+        background-color: var(--story-progress-seen, rgba(255, 255, 255, 0.9));
+    }
+
+    .gallery-progress-segment.is-seen:hover {
+        background-color: var(--story-progress-seen, #ffffff);
+    }
+
+    .gallery-progress-segment.is-current {
+        background-color: var(--story-progress-current, var(--jb-accent));
+    }

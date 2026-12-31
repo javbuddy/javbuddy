@@ -1,0 +1,21 @@
+@* The segmented bar over a story or image viewer: one button per segment, filled up to the current one. The host sets its
+   colors with --story-progress-rest, --story-progress-seen and --story-progress-current. *@
+<div class="gallery-progress">
+    @for (var i = 0; i < Count; i++)
+    {
+        var index = i;
+        <button type="button" class="gallery-progress-segment @(index <= Current ? "is-seen" : "") @(index == Current ? "is-current" : "")" @onclick="() => OnSelect.InvokeAsync(index)" aria-label="@Label(index)" aria-current="@(index == Current ? "step" : null)"></button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int Count { get; set; }
+
+    /// <summary>Zero-based.</summary>
+    [Parameter, EditorRequired] public int Current { get; set; }
+
+    /// <summary>What a segment's button is called, by its index.</summary>
+    [Parameter, EditorRequired] public Func<int, string> Label { get; set; } = default!;
+
+    [Parameter] public EventCallback<int> OnSelect { get; set; }
+}

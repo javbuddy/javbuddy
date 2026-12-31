@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **Javbuddy Wrapped: your year as a story.** A full-screen story of up to 15 cards about what you watched in a year: the hours, the days and times of day, your top movies, actors, clips and tags, actors you discovered, what you added, your records, and which type of viewer you are. If you watched an actor on their birthday, that gets a card, too. Move with the arrow keys, a tap or a swipe. It fits wide and tall screens, and a button saves the card you see as an image. Open it from the banner on **System > Statistics > Watched**: the current year at any time, and every past year with something in the watch history. A card shows only once there is enough to tell. From 15 December through January a badge in the sidebar points it out until you open it. (#586)
+
 ### Fixed
 
 - **The colours of a hover preview no longer jump while it plays.** With some graphics cards, Chrome on Windows kept switching how it drew the preview of a scene, highlight or apex, and one of the two ways showed slightly wrong colours. Existing previews are fine and aren't made again.

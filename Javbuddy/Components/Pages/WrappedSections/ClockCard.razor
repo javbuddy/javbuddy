@@ -1,0 +1,84 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits WrappedCard
+
+<div class="wr-dial">
+    <svg viewBox="-150 -138 262 262" class="@(picked is null ? null : "wr-has-picked")" role="img" aria-label="Time watched by hour of the day">
+        <line class="wr-hand" x1="0" y1="0" x2="0" y2="-128" />
+        @for (var hour = 0; hour < 24; hour++)
+        {
+            var (x, y) = Direction(hour);
+            var end = 58 + Clock.Hours[hour] / Clock.Hours.Max() * 76;
+            var own = hour;
+            <g class="wr-hour @(hour == picked ? "wr-picked-hour" : null)" style="--wr-turn:@hour" @onclick="() => picked = picked == own ? null : own">
+                <path d="@Wedge(hour, end + (Tall ? 20 : 8))" />
+                <line x1="@N(x * 54)" y1="@N(y * 54)" x2="@N(x * end)" y2="@N(y * end)" class="@(hour == TopHour ? "wr-top" : null)" />
+                @((MarkupString)$"<text class=\"wr-hour-text\" y=\"-2\">{(Clock.Hours[hour] > 0 ? Hours(Clock.Hours[hour]) : "Nothing")}</text><text class=\"wr-hour-text wr-hour-span\" y=\"14\">{hour}:00 to {(hour + 1) % 24}:00</text>")
+            </g>
+        }
+        @foreach (var hour in new[] { 0, 6, 12, 18 })
+        {
+            var (x, y) = Direction(hour);
+            @((MarkupString)$"<text class=\"wr-hour-number\" x=\"{N(x * 39)}\" y=\"{N(y * 39 + 4)}\">{hour}</text>")
+        }
+    </svg>
+</div>
+<div class="wr-clock-side">
+    <h2>Mostly @WrappedText.Hour(TopHour)</h2>
+    <div class="wr-weekdays" aria-hidden="true">
+        @foreach (var weekday in Weekdays)
+        {
+            <div class="@(weekday == pickedWeekday ? "wr-weekday-on" : null)" data-tip="@Hours(Clock.Weekdays[(int)weekday])" @onclick="() => pickedWeekday = pickedWeekday == weekday ? null : weekday">
+                <i class="@(weekday == TopWeekday ? "wr-top" : null)" style="height:@Px(Clock.Weekdays[(int)weekday] / Clock.Weekdays.Max() * (Tall ? 66 : 110))"></i>
+                <span>@weekday.ToString()[..3]</span>
+            </div>
+        }
+    </div>
+    @* What the drawings show. The saved image has no style that would hide it. *@
+    <ul class="visually-hidden" data-not-saved>
+        @foreach (var (hour, seconds) in Clock.Hours.Index().Where(h => h.Item > 0))
+        {
+            <li>@hour:00 to @((hour + 1) % 24):00: @Hours(seconds)</li>
+        }
+        @foreach (var weekday in Weekdays)
+        {
+            <li>@weekday: @Hours(Clock.Weekdays[(int)weekday])</li>
+        }
+    </ul>
+    <div class="wr-push"><WrappedFacts Facts="Facts" /></div>
+</div>
+
+@code {
+    private static readonly DayOfWeek[] Weekdays =
+        [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday];
+
+    // Stays in view after a tap or click; the one under the pointer shows by itself.
+    private int? picked;
+    private DayOfWeek? pickedWeekday;
+
+    private WrappedClock Clock => Recap.Clock!;
+
+    private int TopHour => Clock.Hours.Index().MaxBy(h => h.Item).Index;
+
+    private DayOfWeek TopWeekday => Weekdays.MaxBy(d => Clock.Weekdays[(int)d]);
+
+    private IEnumerable<WrappedFact> Facts =>
+    [
+        new WrappedFact(WrappedText.Percent(Clock.NightShare), "between 22:00 and 04:00"),
+        new WrappedFact($"{TopWeekday}", $"favorite weekday, {Hours(Clock.Weekdays[(int)TopWeekday])}"),
+        .. Clock.Extras,
+    ];
+
+    // Midnight is on top.
+    private static (double X, double Y) Direction(double hour) => (Math.Sin(hour / 12.0 * Math.PI), -Math.Cos(hour / 12.0 * Math.PI));
+
+    // Where an hour is hit: a little around its bar, which is thin. A finger gets more than a mouse.
+    private string Wedge(int hour, double outer)
+    {
+        var inner = Tall ? 40 : 50;
+        var (fromX, fromY) = Direction(hour - 0.5);
+        var (toX, toY) = Direction(hour + 0.5);
+        return $"M{N(fromX * inner)} {N(fromY * inner)}L{N(fromX * outer)} {N(fromY * outer)}L{N(toX * outer)} {N(toY * outer)}L{N(toX * inner)} {N(toY * inner)}z";
+    }
+
+    private static string N(double value) => FormattableString.Invariant($"{value:0.##}");
+}

@@ -29,7 +29,11 @@ public sealed record MonthMovie(string Code, string? Title, bool Deleted, int Pl
 /// <param name="Id">Of grouped apexes, the first one's.</param>
 /// <param name="StartSeconds">Where it starts to play; for an apex, its lead-in before it.</param>
 /// <param name="ThumbVersion">For the address of its screenshot, or null when there is none.</param>
-public sealed record MonthClip(PlaybackKind Kind, int Id, string Code, string Title, double StartSeconds, long? ThumbVersion, int Plays, double Seconds);
+/// <param name="PreviewVersion">The same for its preview video.</param>
+/// <param name="HasLocalVideo">Its movie has a video in the library, to make those from.</param>
+public sealed record MonthClip(
+    PlaybackKind Kind, int Id, int MovieId, string Code, string Title, double StartSeconds, long? ThumbVersion, long? PreviewVersion, bool HasLocalVideo,
+    int Plays, double Seconds);
 
 /// <param name="Playbacks">Latest first.</param>
 public sealed record WatchedDay(DateTime Day, double Seconds, IReadOnlyList<DayPlayback> Playbacks);
@@ -57,6 +61,7 @@ public sealed partial class LibraryStatisticsService
                 p.MovieId,
                 Code = p.MovieCode,
                 Title = p.Movie != null ? p.Movie.MetaTitle ?? p.Movie.Title : p.MovieTitle,
+                HasLocalVideo = p.Movie != null && p.Movie.LocalFileSizeBytes != null,
                 p.Kind,
                 // The leader of grouped apexes, whose card stands for them all.
                 ClipId = p.SceneId ?? p.HighlightId ?? p.Apexes.OrderBy(a => a.Apex.GroupLeaderId != null).ThenBy(a => a.ApexId).Select(a => (int?)a.ApexId).FirstOrDefault(),
@@ -71,7 +76,8 @@ public sealed partial class LibraryStatisticsService
         var clips = clipsPlayed
             .Where(g => names.ContainsKey(g.Key))
             .ToDictionary(g => g.Key, g => new MonthClip(
-                g.Key.Kind, g.Key.Id, g.First().Code, names[g.Key].Title, names[g.Key].StartSeconds, names[g.Key].ThumbVersion,
+                g.Key.Kind, g.Key.Id, g.Key.MovieId, g.First().Code, names[g.Key].Title, names[g.Key].StartSeconds, names[g.Key].ThumbVersion,
+                names[g.Key].PreviewVersion, g.First().HasLocalVideo,
                 g.Count(r => clipPlays.Contains(r.Id)), g.Sum(r => r.SecondsPlayed)));
 
         return new WatchedMonthDetails(

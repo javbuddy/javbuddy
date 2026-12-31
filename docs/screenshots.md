@@ -220,6 +220,30 @@ The library in numbers and charts, on six tabs; most names and bars lead to the 
 
 ![Statistics, Watched](assets/statistics-watched-dark.png)
 
+## Wrapped
+
+A year of watching as a full-screen story, opened from the Watched tab of Statistics. Every card can be saved as an image.
+
+![Wrapped, the first card](assets/wrapped-opening.png)
+
+There are up to 15 cards. These are the days you watched, what each month was about, your top actors, your top tags as a cocktail, the actors you discovered, and the movies you added.
+
+| | |
+| --- | --- |
+| ![Wrapped, calendar](assets/wrapped-calendar.png) | ![Wrapped, month by month](assets/wrapped-months.png) |
+| ![Wrapped, top actors](assets/wrapped-actors.png) | ![Wrapped, top tags](assets/wrapped-taste.png) |
+| ![Wrapped, new actors](assets/wrapped-discoveries.png) | ![Wrapped, added movies](assets/wrapped-library.png) |
+
+The last card has it all at a glance.
+
+![Wrapped, summary](assets/wrapped-summary.png)
+
+On a phone the cards are tall. Here are the most played movies, an actor watched on their birthday, and the most played clips.
+
+| | | |
+| --- | --- | --- |
+| ![Wrapped on a phone, top movies](assets/wrapped-phone-movies.png) | ![Wrapped on a phone, a birthday](assets/wrapped-phone-birthday.png) | ![Wrapped on a phone, top clips](assets/wrapped-phone-clips.png) |
+
 ## Tasks
 
 Scheduled background jobs with run-now and history.

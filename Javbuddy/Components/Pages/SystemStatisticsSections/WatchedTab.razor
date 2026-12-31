@@ -5,6 +5,9 @@
 @inject NavigationManager Navigation
 
 <StatisticsPanel TStats="WatchedStatistics" Load="StatisticsService.GetWatchedAsync">
+    <Banner Context="stats">
+        <WrappedBanner Years="@stats?.WrappedYears" />
+    </Banner>
     <Tiles Context="stats">
         <StatTile Value="@(stats is null ? null : WatchTimeFormat.Format(stats.Seconds))">Watched</StatTile>
         <StatTile Value="@(stats is null ? null : WatchTimeFormat.Format(stats.ClipSeconds))">In clips</StatTile>

@@ -1,0 +1,40 @@
+@using Javbuddy.Services.Statistics.Wrapped
+
+<div class="wr-facts" style="@($"grid-template-columns:repeat({Columns},minmax(0,1fr))")">
+    @First
+    @foreach (var fact in Facts)
+    {
+        if (OnPick.HasDelegate && (fact.Days is not null || fact.Together is not null || fact.Added is not null))
+        {
+            <button type="button" class="wr-fact" aria-pressed="@(fact == Picked ? "true" : "false")" @onclick="() => OnPick.InvokeAsync(fact)"
+                    @onpointerenter="e => PointAsync(e, fact)" @onpointerleave="e => PointAsync(e, null)">@Body(fact)</button>
+        }
+        else
+        {
+            <div class="wr-fact">@Body(fact)</div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<WrappedFact> Facts { get; set; } = [];
+
+    /// <summary>What stands before them, such as one drawn in another way.</summary>
+    [Parameter] public RenderFragment? First { get; set; }
+
+    [Parameter] public int Columns { get; set; } = 2;
+
+    /// <summary>A click or tap on a fact. Without it, and for a fact that has nothing to show, it is only text.</summary>
+    [Parameter] public EventCallback<WrappedFact> OnPick { get; set; }
+
+    /// <summary>The one under the mouse, or null when it leaves.</summary>
+    [Parameter] public EventCallback<WrappedFact?> OnPoint { get; set; }
+
+    [Parameter] public WrappedFact? Picked { get; set; }
+
+    // A finger enters and leaves with every tap, which picks already.
+    private Task PointAsync(PointerEventArgs e, WrappedFact? fact) => e.PointerType == "mouse" ? OnPoint.InvokeAsync(fact) : Task.CompletedTask;
+
+    private static RenderFragment Body(WrappedFact fact) =>
+        @<text>@if (fact.Label is not null) { <span class="wr-fact-label">@fact.Label</span> }@if (fact.Meaning is not null) { <span class="wr-fact-meaning">@fact.Meaning</span> }<b class="@(fact.Value.Length > 14 ? "wr-long" : null)">@fact.Value</b><span>@fact.Text</span></text>;
+}

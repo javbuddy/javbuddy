@@ -57,27 +57,30 @@ public sealed partial class LibraryStatisticsService
         foreach (var r in await folderResolver.GetRootPathsAsync(ct))
             rootCounts.TryAdd(r, (0, 0));
 
-        // A movie without a file saves nothing, like a deleted one (whose rows went with it).
-        var removals = await db.CompletedSceneRemovals.AsNoTracking()
-            .Where(r => r.Movie.LocalFileSizeBytes != null)
-            .Select(r => new { r.Movie.Code, r.Movie.MediaDurationSeconds, Removal = r })
-            .ToListAsync(ct);
         var since = MonthStat.Since(LocalNow);
-        var sceneRemovals = SceneRemovalSavings.Compute(
-            removals.GroupBy(r => r.Removal.MovieId).Select(g => new TrimmedMovie(g.First().Code, g.First().MediaDurationSeconds, [.. g.Select(r => r.Removal)])),
-            since,
-            timeProvider.LocalTimeZone,
-            TopCount);
-
         return new StorageStatistics(
             [.. rootCounts.OrderByDescending(kv => kv.Value.Bytes).ThenBy(kv => kv.Key, StringComparer.Ordinal)
                 .Select(kv => new StatRow(kv.Key, kv.Value.Count, kv.Value.Bytes))],
-            sceneRemovals,
+            await ComputeSceneRemovalsAsync(db, since, ct),
             await ComputeDeletionsAsync(db, since, ct),
             await ComputeSpaceHogsAsync(db, ct),
             await ComputeFileAveragesAsync(db, ct),
             await ComputeGrabbedPerMonthAsync(db, since, ct),
             await ComputeGrabsPerIndexerAsync(db, ct));
+    }
+
+    private async Task<SceneRemovalSavings> ComputeSceneRemovalsAsync(AppDbContext db, DateTime since, CancellationToken ct)
+    {
+        // A movie without a file saves nothing, like a deleted one (whose rows went with it).
+        var removals = await db.CompletedSceneRemovals.AsNoTracking()
+            .Where(r => r.Movie.LocalFileSizeBytes != null)
+            .Select(r => new { r.Movie.Code, r.Movie.MediaDurationSeconds, Removal = r })
+            .ToListAsync(ct);
+        return SceneRemovalSavings.Compute(
+            removals.GroupBy(r => r.Removal.MovieId).Select(g => new TrimmedMovie(g.First().Code, g.First().MediaDurationSeconds, [.. g.Select(r => r.Removal)])),
+            since,
+            timeProvider.LocalTimeZone,
+            TopCount);
     }
 
     private async Task<DeletionSavings> ComputeDeletionsAsync(AppDbContext db, DateTime since, CancellationToken ct)
