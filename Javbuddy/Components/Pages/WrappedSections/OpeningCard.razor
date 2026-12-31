@@ -3,11 +3,13 @@
 @if (Recap.Covers.Count > 0)
 {
     <div class="wr-wall">
-        @for (var i = 0; i < (Tall ? 20 : 48); i++)
+        @for (var i = 0; i < (Tall ? 40 : 54); i++)
         {
             @* Each row starts further on, so a short list doesn't stand in columns. *@
-            <WrappedCover Movie="@Recap.Covers[(i * 3 + i / (Tall ? 4 : 8)) % Recap.Covers.Count]" Tone="i * 3 + i / 4" Linked="false" />
+            <WrappedCover Movie="@Recap.Covers[(i * 3 + i / (Tall ? 8 : 9)) % Recap.Covers.Count]" Tone="i * 3 + i / 4" Linked="false" />
         }
     </div>
+    @* The covers run out into the card's color where the words are. *@
+    <div class="wr-wall-fade"></div>
 }
 <OpeningTitle Year="Recap.Year" SoFar="Recap.Until is not null" />

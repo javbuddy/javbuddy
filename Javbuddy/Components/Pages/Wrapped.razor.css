@@ -272,38 +272,49 @@
 .wr-card ::deep .wr-tone-3 { background: linear-gradient(160deg, #bd8336, #7a3b12 55%, #4d240a); }
 .wr-card ::deep .wr-tone-4 { background: linear-gradient(160deg, #8e60a8, #3c2f80 55%, #261d55); }
 
-/* Opening: the wall of covers goes on past the card's edges, and its other parts cover it there. */
+/* Opening: the wall of covers goes on past the card's edges, for windows of another shape. */
 .wr-card ::deep .wr-wall { position: absolute; display: grid; }
-.wr-wide ::deep .wr-wall { left: 580px; top: -90px; width: 1210px; grid-template-columns: repeat(8, 1fr); gap: 10px; transform: rotate(-8deg); transform-origin: 300px 460px; }
-.wr-tall ::deep .wr-wall { left: -30px; top: -30px; width: 450px; grid-template-columns: repeat(4, 1fr); gap: 8px; transform: rotate(-7deg); }
-.wr-card ::deep .wr-opening-top { position: absolute; left: -2000px; right: -2000px; top: -2000px; height: 2084px; background: var(--wr-bg); }
-.wr-tall ::deep .wr-opening-top { height: 2078px; }
-.wr-card ::deep .wr-opening-title { position: absolute; left: -2000px; bottom: -2000px; background: var(--wr-bg); }
-.wr-wide ::deep .wr-opening-title { padding: 34px 60px 2052px 2056px; font-size: 30px; }
-.wr-tall ::deep .wr-opening-title { right: -2000px; padding: 26px 2024px 2044px; font-size: 20px; }
-.wr-wide ::deep .wr-opening-title h2 { margin-top: 26px; font-size: 300px; line-height: 0.8; letter-spacing: -0.055em; }
-.wr-tall ::deep .wr-opening-title h2 { margin: 18px 0 0 -6px; font-size: 158px; line-height: 0.8; letter-spacing: -0.055em; }
+.wr-wide ::deep .wr-wall { left: 330px; top: -150px; width: 1415px; grid-template-columns: repeat(9, 1fr); gap: 10px; transform: rotate(-8deg); transform-origin: 470px 691px; }
+.wr-tall ::deep .wr-wall { left: -259px; top: 10px; width: 908px; grid-template-columns: repeat(8, 1fr); gap: 8px; transform: rotate(-7deg); }
+.wr-card ::deep .wr-wall-fade { position: absolute; inset: -2000px; }
+.wr-wide ::deep .wr-wall-fade { background: linear-gradient(var(--wr-bg) 2068px, transparent 2150px), linear-gradient(90deg, var(--wr-bg) 2425px, color-mix(in srgb, var(--wr-bg) 90%, transparent) 2582px, transparent 2874px); }
+.wr-tall ::deep .wr-wall-fade { background: linear-gradient(var(--wr-bg) 2063px, transparent 2150px, transparent 2310px, var(--wr-bg) 2535px); }
+.wr-card ::deep .wr-opening-title { position: absolute; }
+.wr-wide ::deep .wr-opening-title { left: 56px; bottom: 52px; font-size: 30px; }
+.wr-tall ::deep .wr-opening-title { left: 24px; bottom: 44px; font-size: 20px; }
+.wr-wide ::deep .wr-opening-title h2 { margin: 26px 0 0 -14px; font-size: 300px; line-height: 0.8; letter-spacing: -0.055em; }
+.wr-tall ::deep .wr-opening-title h2 { margin: 18px 0 0 -8px; font-size: 158px; line-height: 0.8; letter-spacing: -0.055em; }
 
 /* Time */
-.wr-wide ::deep .wr-time { position: absolute; left: 56px; top: 92px; bottom: 44px; display: flex; flex-direction: column; width: 500px; }
-.wr-wide ::deep .wr-time h2 { font-size: 40px; }
-.wr-tall ::deep .wr-time h2 { font-size: 28px; }
-.wr-wide ::deep .wr-time-total { margin: 28px 0 0 -12px; font-size: 300px; white-space: nowrap; }
-.wr-tall ::deep .wr-time-total { margin: 22px 0 0 -8px; font-size: 190px; white-space: nowrap; }
-.wr-wide ::deep .wr-time-total.wr-long { margin-top: 60px; font-size: 200px; }
-.wr-tall ::deep .wr-time-total.wr-long { font-size: 140px; }
-.wr-card ::deep .wr-time-unit { font-weight: 800; }
-.wr-wide ::deep .wr-time-unit { margin: auto 0 10px; font-size: 32px; }
-.wr-tall ::deep .wr-time-unit { margin: 22px 0 12px; font-size: 34px; letter-spacing: -0.03em; }
-.wr-card ::deep .wr-split { display: flex; gap: 4px; height: 34px; }
-.wr-tall ::deep .wr-split { height: 28px; }
-.wr-card ::deep .wr-split i { background: var(--wr-hi); }
-.wr-card ::deep .wr-split i + i { background: var(--wr-ink); }
-.wr-card ::deep .wr-split-text { display: flex; justify-content: space-between; margin-top: 6px; color: var(--wr-dim); font-size: 17px; }
-.wr-tall ::deep .wr-split-text { font-size: 14px; }
-.wr-wide ::deep .wr-time-facts, .wr-wide ::deep .wr-taste-facts { left: 630px; top: 98px; }
-.wr-wide ::deep .wr-taste-facts { left: 610px; top: 172px; }
-.wr-wide ::deep .wr-time-facts .wr-facts, .wr-wide ::deep .wr-taste-facts .wr-facts { row-gap: 40px; }
+.wr-card ::deep .wr-time { display: flex; letter-spacing: -0.03em; line-height: 1; white-space: nowrap; }
+.wr-wide ::deep .wr-time { align-items: flex-end; gap: 22px; padding-top: 12px; font-size: 40px; }
+.wr-tall ::deep .wr-time { flex-direction: column; gap: 16px; padding-top: 6px; font-size: 28px; }
+.wr-card ::deep .wr-time .wr-huge { margin-left: -7px; font-size: 150px; }
+.wr-wide ::deep .wr-instead { position: absolute; left: 56px; right: 56px; top: 252px; }
+.wr-tall ::deep .wr-instead { margin-top: 34px; }
+.wr-card ::deep .wr-instead-one { display: flex; animation: wrapped-instead-in 0.45s ease-out; }
+.wr-wide ::deep .wr-instead-one { align-items: center; justify-content: space-between; gap: 40px; min-height: 212px; }
+.wr-tall ::deep .wr-instead-one { flex-direction: column; gap: 20px; }
+.wr-card ::deep .wr-instead p { font-weight: 800; letter-spacing: -0.03em; line-height: 1.06; }
+.wr-wide ::deep .wr-instead p { width: 560px; font-size: 50px; }
+.wr-tall ::deep .wr-instead p { font-size: 32px; }
+.wr-card ::deep .wr-instead b { font-weight: inherit; white-space: nowrap; }
+.wr-card ::deep .wr-instead svg { flex: none; width: 400px; }
+.wr-tall ::deep .wr-instead svg { width: 250px; }
+.wr-card ::deep .wr-or { position: absolute; border: 0; border-radius: 99px; background: var(--wr-ink); color: var(--wr-bg); font-weight: 700; }
+.wr-wide ::deep .wr-or { left: 56px; bottom: 90px; padding: 11px 24px; font-size: 20px; }
+.wr-tall ::deep .wr-or { left: 24px; bottom: 124px; padding: 11px 20px; font-size: 17px; }
+@media (hover: hover) { .wr-card ::deep .wr-or:hover { background: var(--wr-hi); color: #fff; } }
+.wr-card ::deep .wr-or:focus-visible { outline: 3px solid var(--wr-hi); outline-offset: 3px; }
+.wr-card ::deep .wr-time-facts { position: absolute; display: flex; flex-wrap: wrap; color: var(--wr-dim); line-height: 1.3; }
+.wr-wide ::deep .wr-time-facts { left: 56px; right: 56px; bottom: 30px; gap: 2px 26px; font-size: 17px; }
+.wr-tall ::deep .wr-time-facts { left: 24px; right: 24px; bottom: 28px; gap: 4px 18px; font-size: 14px; }
+.wr-card ::deep .wr-time-facts b { color: var(--wr-ink); }
+
+@keyframes wrapped-instead-in {
+    from { opacity: 0; transform: scale(0.6) rotate(-6deg); }
+    60% { opacity: 1; transform: scale(1.04) rotate(1deg); }
+}
 
 /* Calendar */
 .wr-card ::deep .wr-days { display: grid; color: var(--wr-dim); }
@@ -390,6 +401,8 @@
 .wr-tall ::deep .wr-clip-text b { font-size: 44px; }
 
 /* Taste */
+.wr-wide ::deep .wr-taste-facts { left: 610px; top: 172px; }
+.wr-wide ::deep .wr-taste-facts .wr-facts { row-gap: 40px; }
 .wr-wide ::deep .wr-tags { position: absolute; left: 56px; top: 172px; display: grid; gap: 12px; width: 500px; }
 .wr-tall ::deep .wr-tags { display: grid; gap: 6px; margin-top: 20px; }
 .wr-card ::deep .wr-tag { display: flex; align-items: center; gap: 12px; }
@@ -467,5 +480,5 @@
 
 @media (prefers-reduced-motion: reduce) {
     .wr-story { transition: none; }
-    .wr-card.wr-turned, .wr-card:not(.wr-turned) ::deep .wr-wall, .wr-card ::deep .wr-days i { animation: none; }
+    .wr-card.wr-turned, .wr-card:not(.wr-turned) ::deep .wr-wall, .wr-card ::deep .wr-days i, .wr-card ::deep .wr-instead-one { animation: none; }
 }

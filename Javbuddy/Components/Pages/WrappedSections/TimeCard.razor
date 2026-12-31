@@ -2,30 +2,45 @@
 @inherits WrappedCard
 
 @{ var (value, unit) = WrappedText.Total(Time.Seconds); }
-<div class="wr-time">
-    <h2>You watched for</h2>
-    <p class="wr-huge wr-time-total @(value.Length > 3 ? "wr-long" : null)">@value</p>
-    <p class="wr-time-unit">@unit</p>
-    @if (Time.ClipSeconds > 0)
-    {
-        <div class="wr-split" aria-hidden="true">
-            <i style="flex-grow:@FormattableString.Invariant($"{Time.Seconds - Time.ClipSeconds:0}")"></i>
-            <i style="flex-grow:@FormattableString.Invariant($"{Time.ClipSeconds:0}")"></i>
+<h2 class="wr-time">
+    <span class="wr-huge">@value</span>
+    <span>@unit@(comparisons.Count > 0 ? ". You could have" : "")</span>
+</h2>
+@if (comparisons.Count > 0)
+{
+    var (what, times) = comparisons[shown];
+    <div class="wr-instead" aria-live="polite">
+        <div class="wr-instead-one" @key="what">
+            <p>@WrappedComparisons.Text(what) <b class="wr-hi">@times.ToString("N0") times</b></p>
+            <ComparisonPicture What="what" />
         </div>
-        <p class="wr-split-text"><span>@Hours(Time.Seconds - Time.ClipSeconds) movies</span><span>@Hours(Time.ClipSeconds) clips</span></p>
+    </div>
+    @if (comparisons.Count > 1)
+    {
+        <button type="button" class="wr-or" aria-label="Or something else" @onclick="() => shown = (shown + 1) % comparisons.Count">Or …</button>
     }
-</div>
-<div class="wr-push wr-time-facts"><WrappedFacts Facts="Facts" /></div>
+}
+<p class="wr-time-facts">
+    @foreach (var fact in Facts)
+    {
+        <span><b>@fact.Value</b> @fact.Text</span>
+    }
+</p>
 
 @code {
+    private IReadOnlyList<(WrappedComparison What, int Times)> comparisons = [];
+    private int shown;
+
     private WrappedTime Time => Recap.Time;
+
+    protected override void OnInitialized() => comparisons = WrappedComparisons.For(Time.Seconds);
 
     private IEnumerable<WrappedFact> Facts =>
     [
-        .. Time.ChangePercent is { } change ? [new WrappedFact($"{(change < 0 ? "−" : "+")}{Math.Abs(change):N0}%", Recap.Until is null ? $"on {Recap.Year - 1}" : $"on the same days of {Recap.Year - 1}")] : Array.Empty<WrappedFact>(),
         new WrappedFact(WrappedText.Duration(Time.LongestSessionSeconds), "longest session"),
         new WrappedFact($"{Time.Plays:N0}", Time.Plays == 1 ? "movie play" : "movie plays"),
         .. Time.ClipPlays > 0 ? [new WrappedFact($"{Time.ClipPlays:N0}", Time.ClipPlays == 1 ? "clip play" : "clip plays")] : Array.Empty<WrappedFact>(),
-        .. Time.Extras,
+        .. Time.ChangePercent is { } change ? [new WrappedFact($"{(change < 0 ? "−" : "+")}{Math.Abs(change):N0}%", Recap.Until is null ? $"on {Recap.Year - 1}" : $"on the same days of {Recap.Year - 1}")] : Array.Empty<WrappedFact>(),
+        .. Time.Extras.Take(Tall ? 1 : 2),
     ];
 }
