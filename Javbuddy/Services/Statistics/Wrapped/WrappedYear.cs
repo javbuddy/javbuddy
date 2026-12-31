@@ -31,7 +31,8 @@ public sealed record WrappedMovie(string Code, bool Deleted, int Plays = 0);
 
 /// <summary>A number with what it says, such as "10 days" and "longest break".</summary>
 /// <param name="Days">Those it is about, which the calendar lights up.</param>
-public sealed record WrappedFact(string Value, string Text, WrappedDays? Days = null);
+/// <param name="Together">The movies it is about, which the Actors card shows.</param>
+public sealed record WrappedFact(string Value, string Text, WrappedDays? Days = null, WrappedTogether? Together = null);
 
 /// <summary>Days of the year, the last one included.</summary>
 /// <param name="Watched">Only those with something watched.</param>
@@ -39,7 +40,7 @@ public sealed record WrappedDays(DateTime From, DateTime To, bool Watched = fals
 
 /// <summary>A fact that shows only when it is worth telling.</summary>
 /// <param name="Score">How far it is above the least it needs: below 1 it is left out, and the highest ones show.</param>
-public sealed record WrappedExtra(string Value, string Text, double Score, WrappedDays? Days = null);
+public sealed record WrappedExtra(string Value, string Text, double Score, WrappedDays? Days = null, WrappedTogether? Together = null);
 
 /// <param name="ChangePercent">Against the same days of the year before; null when the history doesn't cover those.</param>
 public sealed record WrappedTime(
@@ -68,7 +69,15 @@ public sealed record WrappedMovies(IReadOnlyList<WrappedTopMovie> Top, IReadOnly
 public sealed record WrappedTopMovie(WrappedMovie Movie, double Seconds, IReadOnlyList<DateTime> PlayedOn);
 
 /// <param name="Top">By the seconds watched.</param>
-public sealed record WrappedActors(IReadOnlyList<ActorStat> Top, IReadOnlyList<WrappedFact> Extras);
+public sealed record WrappedActors(IReadOnlyList<WrappedTopActor> Top, IReadOnlyList<WrappedFact> Extras);
+
+/// <param name="Actor">With the seconds watched as its value.</param>
+public sealed record WrappedTopActor(ActorStat Actor, WrappedTogether Together);
+
+/// <summary>What was watched with one or more actors in it.</summary>
+/// <param name="MostSeconds">Of the movie watched longest.</param>
+/// <param name="Movies">The ones watched longest, the first of <paramref name="MovieCount"/>.</param>
+public sealed record WrappedTogether(string Who, int MovieCount, double MostSeconds, IReadOnlyList<WrappedMovie> Movies);
 
 /// <summary>The scene, highlight and apex played most; null for a kind that wasn't.</summary>
 public sealed record WrappedClips(WrappedClip? Scene, WrappedClip? Highlight, WrappedClip? Apex, IReadOnlyList<WrappedFact> Extras);

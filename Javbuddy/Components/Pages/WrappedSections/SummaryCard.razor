@@ -36,7 +36,7 @@ else
         .. new (string, string?)[]
         {
             ("Top movie", Recap.Movies?.Top[0].Movie.Code),
-            ("Top actor", Recap.Actors?.Top[0].Name),
+            ("Top actor", Recap.Actors?.Top[0].Actor.Name),
             ("Top tag", Recap.Taste?.Tags[0].Name),
             ("Best month", Recap.Calendar is { } calendar && calendar.ActiveMonths >= WrappedLimits.MonthsWatched ? WrappedText.Month(calendar.BestMonth) : null),
             ("Longest streak", Recap.Calendar is { StreakDays: > 1 and var days } ? WrappedText.Count(days, "day") : null),

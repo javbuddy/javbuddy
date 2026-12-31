@@ -3,7 +3,7 @@
 <div class="wr-facts" style="@($"grid-template-columns:repeat({Columns},minmax(0,1fr))")">
     @foreach (var fact in Facts)
     {
-        if (OnPick.HasDelegate)
+        if (OnPick.HasDelegate && (fact.Days is not null || fact.Together is not null))
         {
             <button type="button" class="wr-fact" aria-pressed="@(fact == Picked ? "true" : "false")" @onclick="() => OnPick.InvokeAsync(fact)"
                     @onpointerenter="e => PointAsync(e, fact)" @onpointerleave="e => PointAsync(e, null)">@Body(fact)</button>
@@ -20,7 +20,7 @@
 
     [Parameter] public int Columns { get; set; } = 2;
 
-    /// <summary>A click or tap on a fact. Without it they are only text.</summary>
+    /// <summary>A click or tap on a fact. Without it, and for a fact that has nothing to show, it is only text.</summary>
     [Parameter] public EventCallback<WrappedFact> OnPick { get; set; }
 
     /// <summary>The one under the mouse, or null when it leaves.</summary>

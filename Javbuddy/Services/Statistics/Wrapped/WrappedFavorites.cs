@@ -73,7 +73,7 @@ public static class WrappedFavorites
         var top = actors.Take(TopCount).ToList();
         var topIds = top.Select(a => a.Id).ToHashSet();
         var topShare = input.Playbacks.Where(p => p.Actors.Overlaps(topIds)).Sum(p => p.Seconds) / input.Seconds;
-        return new WrappedActors(top, WrappedInput.Best(
+        return new WrappedActors([.. top.Select(a => new WrappedTopActor(a, Together(input, a.Name, a.Id)))], WrappedInput.Best(
             Pair(input),
             Climber(input, actors),
             actors.Count <= TopCount ? null : new WrappedExtra(WrappedText.Count(actors.Count, "actor"), $"your top {top.Count} took {WrappedText.Percent(topShare)} of the time", actors.Count / 20.0)));
@@ -97,7 +97,20 @@ public static class WrappedFavorites
         }
         if (pairs.Count == 0) return null;
         var ((first, second), together) = pairs.OrderByDescending(p => p.Value.Count).ThenBy(p => p.Key).First();
-        return new WrappedExtra(WrappedText.Count(together.Count, "movie"), $"with both {input.Actors[first].Name} and {input.Actors[second].Name}", together.Count / 3.0);
+        var (firstName, secondName) = (input.Actors[first].Name, input.Actors[second].Name);
+        return new WrappedExtra(
+            WrappedText.Count(together.Count, "movie"), $"with both {firstName} and {secondName}", together.Count / 3.0,
+            Together: Together(input, $"{firstName} and {secondName}", first, second));
+    }
+
+    private static WrappedTogether Together(WrappedInput input, string who, params int[] actors)
+    {
+        const int Shown = 6;
+        var movies = WrappedInput.ByMovie(input.Playbacks.Where(p => p.Actors.IsSupersetOf(actors)))
+            .Select(g => (Movie: WrappedInput.Movie(g), Seconds: g.Sum(p => p.Seconds)))
+            .OrderByDescending(m => m.Seconds)
+            .ToList();
+        return new WrappedTogether(who, movies.Count, movies[0].Seconds, [.. movies.Take(Shown).Select(m => m.Movie)]);
     }
 
     private static WrappedExtra? Climber(WrappedInput input, IReadOnlyList<ActorStat> actors)
