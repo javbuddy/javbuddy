@@ -10,7 +10,7 @@
             var end = 58 + Clock.Hours[hour] / Clock.Hours.Max() * 76;
             var own = hour;
             <g class="wr-hour @(hour == picked ? "wr-picked-hour" : null)" style="--wr-turn:@hour" @onclick="() => picked = picked == own ? null : own">
-                <path d="@Wedge(hour)" />
+                <path d="@Wedge(hour, end + (Tall ? 20 : 8))" />
                 <line x1="@N(x * 54)" y1="@N(y * 54)" x2="@N(x * end)" y2="@N(y * end)" class="@(hour == TopHour ? "wr-top" : null)" />
                 @((MarkupString)$"<text class=\"wr-hour-text\" y=\"-2\">{(Clock.Hours[hour] > 0 ? Hours(Clock.Hours[hour]) : "Nothing")}</text><text class=\"wr-hour-text wr-hour-span\" y=\"14\">{hour}:00 to {(hour + 1) % 24}:00</text>")
             </g>
@@ -59,12 +59,13 @@
     // Midnight is on top.
     private static (double X, double Y) Direction(double hour) => (Math.Sin(hour / 12.0 * Math.PI), -Math.Cos(hour / 12.0 * Math.PI));
 
-    // An hour's part of the dial, which is easier to hit than its bar.
-    private static string Wedge(int hour)
+    // Where an hour is hit: a little around its bar, which is thin. A finger gets more than a mouse.
+    private string Wedge(int hour, double outer)
     {
+        var inner = Tall ? 40 : 50;
         var (fromX, fromY) = Direction(hour - 0.5);
         var (toX, toY) = Direction(hour + 0.5);
-        return $"M{N(fromX * 24)} {N(fromY * 24)}L{N(fromX * 146)} {N(fromY * 146)}L{N(toX * 146)} {N(toY * 146)}L{N(toX * 24)} {N(toY * 24)}z";
+        return $"M{N(fromX * inner)} {N(fromY * inner)}L{N(fromX * outer)} {N(fromY * outer)}L{N(toX * outer)} {N(toY * outer)}L{N(toX * inner)} {N(toY * inner)}z";
     }
 
     private static string N(double value) => FormattableString.Invariant($"{value:0.##}");
