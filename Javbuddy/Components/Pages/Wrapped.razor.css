@@ -585,12 +585,12 @@
 .wr-card ::deep .wr-together p { animation: wrapped-month-shows 0.3s 1.95s backwards; }
 /* After every fade has ended: the end of one would shift the upper edge of a cover that shows. */
 .wr-card ::deep .wr-together .wr-cover { animation: wrapped-movie-rises 0.45s calc(2.27s + var(--wr-turn) * 0.09s) backwards cubic-bezier(0.2, 0.8, 0.3, 1); }
-.wr-card ::deep .wr-together .wr-cover:nth-child(1) { --wr-turn: 0; }
-.wr-card ::deep .wr-together .wr-cover:nth-child(2) { --wr-turn: 1; }
-.wr-card ::deep .wr-together .wr-cover:nth-child(3) { --wr-turn: 2; }
-.wr-card ::deep .wr-together .wr-cover:nth-child(4) { --wr-turn: 3; }
-.wr-card ::deep .wr-together .wr-cover:nth-child(5) { --wr-turn: 4; }
-.wr-card ::deep .wr-together .wr-cover:nth-child(6) { --wr-turn: 5; }
+.wr-card ::deep .wr-together .wr-cover:nth-last-child(1) { --wr-turn: 0; }
+.wr-card ::deep .wr-together .wr-cover:nth-last-child(2) { --wr-turn: 1; }
+.wr-card ::deep .wr-together .wr-cover:nth-last-child(3) { --wr-turn: 2; }
+.wr-card ::deep .wr-together .wr-cover:nth-last-child(4) { --wr-turn: 3; }
+.wr-card ::deep .wr-together .wr-cover:nth-last-child(5) { --wr-turn: 4; }
+.wr-card ::deep .wr-together .wr-cover:nth-last-child(6) { --wr-turn: 5; }
 
 @keyframes wrapped-actor-hours {
     from { background-size: 0 3px; }
