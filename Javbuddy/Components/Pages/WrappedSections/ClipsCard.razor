@@ -16,7 +16,7 @@
     {
         <section class="wr-clip-part" @key="part.Kind" style="--wr-turn:@index">
             <p class="wr-clip-kind">
-                <b>
+                <b class="wr-kind-@OneOf(part.Kind)">
                     @NameOf(part.Kind)
                     @if (part.Kind == PlaybackKind.Highlight)
                     {
