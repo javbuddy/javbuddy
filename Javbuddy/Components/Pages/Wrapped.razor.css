@@ -191,6 +191,10 @@
     from { opacity: 0; }
 }
 
+@keyframes wrapped-day-in {
+    from { opacity: 0; transform: scale(0.2); }
+}
+
 @keyframes wrapped-card-in {
     from { opacity: 0; transform: translateY(8px); }
 }
@@ -307,6 +311,7 @@
 .wr-tall ::deep .wr-days { grid-template-columns: 28px repeat(31, 1fr); gap: 2px; align-items: center; margin-top: 24px; font-size: 12px; }
 .wr-tall ::deep .wr-days i { height: 23px; }
 .wr-card ::deep .wr-days i { background: var(--wr-hi); }
+.wr-card ::deep .wr-days i { animation: wrapped-day-in 0.35s calc(0.1s + var(--wr-turn) * 16ms) backwards ease-out; }
 .wr-card ::deep .wr-days .wr-day-ahead { opacity: 0.05; }
 .wr-card ::deep .wr-days .wr-day-none { opacity: 0.13; }
 .wr-card ::deep .wr-days .wr-day-1 { opacity: 0.4; }
@@ -462,5 +467,5 @@
 
 @media (prefers-reduced-motion: reduce) {
     .wr-story { transition: none; }
-    .wr-card.wr-turned, .wr-card:not(.wr-turned) ::deep .wr-wall { animation: none; }
+    .wr-card.wr-turned, .wr-card:not(.wr-turned) ::deep .wr-wall, .wr-card ::deep .wr-days i { animation: none; }
 }

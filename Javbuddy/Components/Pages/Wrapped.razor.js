@@ -82,8 +82,6 @@ export async function save(stage, fileName) {
     const root = stage.cloneNode(false);
     root.style.cssText = `position:relative;left:0;top:0;transform:none;overflow:hidden;width:${width}px;height:${height}px;background:var(--wr-bg)`;
     const copy = card.cloneNode(true);
-    copy.classList.add('wr-turned');
-    copy.style.animation = 'none';
     root.append(copy);
     const pictures = new Map();
     await Promise.all([...copy.querySelectorAll('img')].map(async (image, i) => {
@@ -97,7 +95,8 @@ export async function save(stage, fileName) {
     }));
 
     const style = document.createElement('style');
-    style.textContent = cardStyles();
+    // As it stands once everything has moved in.
+    style.textContent = `${cardStyles()}\n* { animation: none !important; }`;
     root.prepend(style);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}" viewBox="0 0 ${width} ${height}">`
         + `<foreignObject width="${width}" height="${height}">${new XMLSerializer().serializeToString(root)}</foreignObject></svg>`;

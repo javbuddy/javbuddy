@@ -22,7 +22,9 @@
     {
         var day = new DateTime(Recap.Year, 1, 1).AddDays(i);
         var place = Tall ? $"grid-row:{day.Month};grid-column:{day.Day + 1}" : $"grid-row:{(i + FirstWeekday) % 7 + 2};grid-column:{(i + FirstWeekday) / 7 + 1}";
-        <i class="@Level(Calendar.Days[i], day)" style="@place"></i>
+        // The days come in as a wave: from the first week to the last, or on the tall card from the top left corner.
+        var turn = Tall ? day.Day + day.Month * 2 : (i + FirstWeekday) / 7 + (i + FirstWeekday) % 7 / 2;
+        <i class="@Level(Calendar.Days[i], day)" style="@place;--wr-turn:@turn"></i>
     }
 </div>
 <div class="wr-push"><WrappedFacts Facts="Facts" Columns="@(Tall ? 2 : Facts.Count)" /></div>
