@@ -602,8 +602,13 @@
 .wr-tall ::deep .wr-clips { gap: 12px; margin-top: 14px; }
 .wr-card ::deep .wr-clip-kind { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 7px; line-height: 1.3; }
 .wr-card ::deep .wr-clip-kind span { font-size: 15px; }
+.wr-card ::deep .wr-clip-kind b { display: flex; align-items: center; gap: 7px; }
+.wr-card ::deep .wr-clip-kind svg { flex: none; width: auto; color: var(--wr-hi); }
 .wr-tall ::deep .wr-clip-kind { margin-bottom: 4px; line-height: 20px; }
 .wr-tall ::deep .wr-clip-kind span { font-size: 12px; }
+.wr-tall ::deep .wr-clip-kind b { gap: 5px; }
+.wr-tall ::deep .wr-clip-kind svg { height: 14px; }
+.wr-tall ::deep .wr-clip-kind svg[viewBox='0 0 10 10'] { height: 11px; }
 .wr-card ::deep .wr-clips .wr-still { display: block; height: 180px; padding: 0; border: 0; font: inherit; text-align: left; cursor: pointer; }
 .wr-tall ::deep .wr-clips .wr-still { height: 104px; }
 .wr-card ::deep .wr-clips .wr-clips-next .wr-still { height: 78px; }

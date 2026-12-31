@@ -15,7 +15,20 @@
     @foreach (var (index, part) in Clips.Parts.Index())
     {
         <section class="wr-clip-part" @key="part.Kind" style="--wr-turn:@index">
-            <p class="wr-clip-kind"><b>@NameOf(part.Kind)</b><span class="wr-dim">@WrappedText.Count(part.Plays, "play")</span></p>
+            <p class="wr-clip-kind">
+                <b>
+                    @NameOf(part.Kind)
+                    @if (part.Kind == PlaybackKind.Highlight)
+                    {
+                        <SparkleIcon Size="18" />
+                    }
+                    else if (part.Kind == PlaybackKind.Apex)
+                    {
+                        <ApexIcon Size="14" />
+                    }
+                </b>
+                <span class="wr-dim">@WrappedText.Count(part.Plays, "play")</span>
+            </p>
             @Still(part.Top[0], index, true)
             <p class="wr-clip-text">
                 @* The number is drawn by the style, which counts up to it. *@
