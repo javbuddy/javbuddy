@@ -295,7 +295,7 @@ public sealed partial class LibraryStatisticsService
         var freed = await FreedInYearAsync(db, input.Start, ct);
         WrappedFact?[] facts =
         [
-            waiting.Count == 0 ? null : new WrappedFact($"{waiting.Count:N0}", "not watched yet", Added: waiting),
+            !input.CoversYear || waiting.Count == 0 ? null : new WrappedFact($"{waiting.Count:N0}", "not watched yet", Added: waiting),
             favoriteMovies == 0 ? null : new WrappedFact(
                 $"{favoriteMovies:N0}", favoriteMovies == 1 ? "new favorite movie" : "new favorite movies",
                 // They may all be older ones.
@@ -309,15 +309,16 @@ public sealed partial class LibraryStatisticsService
             before >= 50 && after - before >= before * 0.1 ? (before, after) : null,
             [.. facts.OfType<WrappedFact>()],
             WrappedInput.Best(
-                typical == 0 ? null : new WrappedExtra(WrappedText.Span(TimeSpan.FromDays(typical)), "typically from added to first play", 30 / typical),
-                new WrappedExtra(WrappedText.Count(unplayed, "favorite"), "marked this year, not played yet", unplayed),
+                !input.CoversYear || typical == 0 ? null : new WrappedExtra(WrappedText.Span(TimeSpan.FromDays(typical)), "typically from added to first play", 30 / typical),
+                !input.CoversYear ? null : new WrappedExtra(WrappedText.Count(unplayed, "favorite"), "marked this year, not played yet", unplayed),
                 new WrappedExtra(ByteSizeFormatter.Format(downloaded), "downloaded", downloaded / (250.0 * 1024 * 1024 * 1024)),
                 new WrappedExtra(
                     WrappedText.Count(busiest.Count, "movie"), $"arrived on {WrappedText.Day(busiest.Day)}", busiest.Count / 5.0,
                     Added: added.Where(m => Local(m.FileAddedAt).Date == busiest.Day).Select(m => m.Id).ToHashSet()),
                 studio.Name is null ? null : new WrappedExtra(
                     WrappedText.Count(studio.Count, "movie"), $"added from {studio.Name}", studio.Count / 5.0,
-                    Added: added.Where(m => m.MetaStudio == studio.Name).Select(m => m.Id).ToHashSet())));
+                    Added: added.Where(m => m.MetaStudio == studio.Name).Select(m => m.Id).ToHashSet())),
+            input.CoversYear);
     }
 
     private async Task<long> FreedInYearAsync(AppDbContext db, DateTime january, CancellationToken ct)

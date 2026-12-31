@@ -10,13 +10,13 @@
     }
     else
     {
-        <h2 class="@(Library.Added.Count >= 100 ? "wr-long" : null)">You added @Library.Added.Count.ToString("N0") movies and watched @(Watched == Library.Added.Count ? "all" : Watched == 0 ? "none" : Watched.ToString("N0"))</h2>
+        <h2 class="@(Library.Added.Count >= 100 ? "wr-long" : null)">You added @Library.Added.Count.ToString("N0") movies@(Library.WatchedKnown ? $" and watched {(Watched == Library.Added.Count ? "all" : Watched == 0 ? "none" : Watched.ToString("N0"))}" : null)</h2>
     }
     <div class="wr-added" style="margin-top:@Px(Lead);grid-template-columns:repeat(@Columns,@Px(TileWidth));grid-auto-rows:@Px(TileHeight)" @onpointerleave="() => Choose(null, picked)">
         @foreach (var (index, tile) in Tiles.Index())
         {
             @* Without a mouse to point with, the first tap only picks: see tapsTwice in Wrapped.razor.js. *@
-            <a @key="tile[0].Id" class="wr-tile @(tile.Count(m => m.FirstWatched is not null) * 2 < tile.Length ? "wr-tile-new" : null) @Look(index)" href="@($"/movies/{Uri.EscapeDataString(tile[0].Code)}")" data-taps-twice
+            <a @key="tile[0].Id" class="wr-tile @(Library.WatchedKnown && tile.Count(m => m.FirstWatched is not null) * 2 < tile.Length ? "wr-tile-new" : null) @Look(index)" href="@($"/movies/{Uri.EscapeDataString(tile[0].Code)}")" data-taps-twice
                style="--wr-turn:@index" aria-label="@($"{tile[0].Code}, {Story(tile)}")" @onpointerenter="e => Point(e, index)" @onfocus="() => Choose(null, index)" @onblur="() => Choose(pointed, null)" @onclick="() => Choose(pointed, index)">
                 <span class="wr-face-photo wr-tone-@(index % 5)"><img class="wr-cover-image" src="@MoviePosterText.ThumbUrl(tile[0].Code, null)" alt="" decoding="sync" onerror="this.style.visibility='hidden'" /></span>
                 @if (TileWidth >= 36 && (index == 0 || Tiles[index - 1][0].AddedAt.Month != tile[0].AddedAt.Month))
@@ -115,16 +115,18 @@
 
     private void Choose(int? pointed, int? picked) => (this.pointed, this.picked) = (pointed, picked);
 
-    private static string Story(WrappedAdded[] tile)
+    private string Story(WrappedAdded[] tile)
     {
         var (from, to) = (tile[0].AddedAt.Date, tile[^1].AddedAt.Date);
+        var arrived = $"arrived {WrappedText.Day(from)}{(from == to ? null : $" to {WrappedText.Day(to)}")}";
+        if (!Library.WatchedKnown) return arrived;
         if (tile.Length > 1)
         {
             var watched = tile.Count(m => m.FirstWatched is not null);
-            return $"arrived {WrappedText.Day(from)}{(from == to ? null : $" to {WrappedText.Day(to)}")}, {(watched == tile.Length ? "all watched" : watched == 0 ? "none watched yet" : $"{watched} watched")}";
+            return $"{arrived}, {(watched == tile.Length ? "all watched" : watched == 0 ? "none watched yet" : $"{watched} watched")}";
         }
 
-        return $"arrived {WrappedText.Day(from)}, " + (tile[0].FirstWatched is not { } first ? "not watched yet" : (first.Date - from).Days switch
+        return $"{arrived}, " + (tile[0].FirstWatched is not { } first ? "not watched yet" : (first.Date - from).Days switch
         {
             // Its file was replaced later on.
             < 0 => $"first watched {WrappedText.Day(first)}{(first.Year == from.Year ? null : $" {first.Year}")}",

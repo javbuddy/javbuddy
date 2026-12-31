@@ -27,6 +27,10 @@ public sealed record WrappedInput(
     /// <summary>The history goes back far enough to call something new.</summary>
     public bool HasHistory => Since <= Start - WrappedLimits.History;
 
+    /// <summary>The history covers the year from its first days on. When it began later, what was watched before that isn't
+    /// known, and nothing can be called unwatched.</summary>
+    public bool CoversYear => Since < Start.AddDays(7);
+
     /// <summary>The year before was recorded from its beginning, give or take the first days nothing was watched on.</summary>
     public bool HasPreviousYear => Since < Start.AddYears(-1).AddDays(7);
 
