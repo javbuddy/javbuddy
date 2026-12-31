@@ -1,7 +1,7 @@
 @page "/activity/queue"
-@using System.Text.Json
 @using Javbuddy.Components.Pages.ActivityQueueSections
 @using Javbuddy.Models
+@using Javbuddy.Services.Infrastructure
 @using Javbuddy.Services.QBittorrent
 @using Javbuddy.Services.Torrents.SortQueue
 @using Javbuddy.Services.VrMerge
@@ -128,23 +128,20 @@
 
     private const int LoadingRowCount = 3;
 
-    /// <summary>The queue, handed from the prerender to the interactive render, so an in-app navigation keeps it instead
-    /// of blanking while it loads it again. The rows carry only what the page and the live poll use, and only when
-    /// small enough to hand over (a long queue loads again behind the slots instead).</summary>
+    /// <summary>The queue (a compressed <see cref="QueueFirstScreen"/>), handed from the prerender to the interactive render,
+    /// so an in-app navigation keeps it instead of blanking while it loads it again. The rows carry only what the page and
+    /// the live poll use. Compressed, because as plain JSON a few dozen rows with Japanese titles were too big to hand
+    /// over; a queue still too long (from about 100 rows) loads again behind the slots.</summary>
     [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
-    public QueueFirstScreen? PrerenderedFirstScreen { get; set; }
+    public byte[]? PrerenderedFirstScreen { get; set; }
 
     public sealed record QueueFirstScreen(string? QBittorrentUrl, List<SortQueueRow> Rows);
-
-    // Program.cs caps the circuit's start message at 128 KB, and the handed-over state reaches it encoded to about 1.8
-    // times its JSON.
-    private const int FirstScreenBudgetBytes = 40 * 1024;
 
     protected override async Task OnInitializedAsync()
     {
         ChangeNotifier.Changed += OnChangedElsewhere;
         ReadinessTracker.Changed += OnReadinessChanged;
-        if (PrerenderedFirstScreen is { } prerendered)
+        if (CompressedJson.FromHandoverBytes<QueueFirstScreen>(PrerenderedFirstScreen, Logger) is { } prerendered)
         {
             PrerenderedFirstScreen = null;
             qbittorrentUrl = prerendered.QBittorrentUrl;
@@ -163,10 +160,7 @@
             return;
         }
 
-        var screen = new QueueFirstScreen(qbittorrentUrl, [.. rows!.Select(ForPage)]);
-        PrerenderedFirstScreen = JsonSerializer.SerializeToUtf8Bytes(screen, JsonSerializerOptions.Web).Length <= FirstScreenBudgetBytes
-            ? screen
-            : null;
+        PrerenderedFirstScreen = CompressedJson.ToHandoverBytes(new QueueFirstScreen(qbittorrentUrl, [.. rows!.Select(ForPage)]));
     }
 
     // A row with only what the page shows and the live poll matches on (hash, status, progress).

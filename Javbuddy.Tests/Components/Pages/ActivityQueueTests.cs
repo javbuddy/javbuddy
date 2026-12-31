@@ -142,12 +142,38 @@ public class ActivityQueueTests : InteractiveBunitContext
 
         var cut = Render<ActivityQueue>();
 
-        var handedOver = cut.Instance.PrerenderedFirstScreen;
-        Assert.NotNull(handedOver);
+        var handedOver = CompressedJson.FromBytes<ActivityQueue.QueueFirstScreen>(cut.Instance.PrerenderedFirstScreen!)!;
         Assert.Equal("http://qbit.local:8080", handedOver.QBittorrentUrl);
         var row = Assert.Single(handedOver.Rows).Download;
         Assert.Equal(("abc", TorrentDownloadStatus.Downloading, "Downloading Release"), (row.Hash, row.Status, row.ReleaseTitle));
         Assert.Null(row.ErrorMessage);
+    }
+
+    /// <summary>A queue that isn't handed over is replaced by loading slots for a moment each time the page opens.</summary>
+    [Fact]
+    public void ALongQueueOfJapaneseTitles_IsHandedOver_AndShownWithoutLoadingItAgain()
+    {
+        const int count = 100;
+        // As varied as real titles, so that they don't compress better than those do.
+        var random = new Random(1);
+        List<SortQueueRow> rows = [.. Enumerable.Range(1, count).Select(id => new SortQueueRow(
+            new TorrentDownload { Id = id, MovieCode = $"ABCD-{id:000}", ReleaseTitle = $"ABCD-{id:000} 1080p", Hash = Guid.NewGuid().ToString("N"), Status = TorrentDownloadStatus.Seeding },
+            string.Concat(Enumerable.Range(0, 60).Select(_ => (char)random.Next(0x4E00, 0x6000))), null, null))];
+        using var factory = SetUpServices();
+        var overview = Substitute.For<ISortQueueOverviewService>();
+        overview.GetAsync(Arg.Any<CancellationToken>()).Returns(rows);
+        Services.AddSingleton(overview);
+        Interactive = false;
+        var handedOver = Render<ActivityQueue>().Instance.PrerenderedFirstScreen;
+        Assert.NotNull(handedOver);
+        overview.ClearReceivedCalls();
+
+        Interactive = true;
+        ComponentFactories.Add(() => new ActivityQueue { PrerenderedFirstScreen = handedOver });
+        var cut = Render<ActivityQueue>();
+
+        Assert.Equal(count, cut.FindAll(".queue-row").Count);
+        overview.DidNotReceiveWithAnyArgs().GetAsync(default);
     }
 
     [Fact]
