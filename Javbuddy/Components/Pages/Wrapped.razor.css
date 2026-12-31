@@ -415,8 +415,8 @@
 .wr-tall ::deep .wr-viewer { display: flex; flex: 1; flex-direction: column; }
 .wr-card ::deep .wr-viewer-name p { font-size: 30px; }
 .wr-tall ::deep .wr-viewer-name p { font-size: 20px; }
-.wr-card ::deep .wr-viewer-name h2 { margin: 14px 0 0 -8px; line-height: 0.88; letter-spacing: -0.055em; overflow-wrap: normal; }
-.wr-tall ::deep .wr-viewer-name h2 { margin: 8px 0 0 -4px; }
+.wr-card ::deep .wr-viewer-name h2 { margin: 6px 0 0 -8px; line-height: 0.98; letter-spacing: -0.055em; overflow-wrap: normal; }
+.wr-tall ::deep .wr-viewer-name h2 { margin: 2px 0 0 -4px; }
 .wr-card ::deep .wr-viewer-name span { display: block; }
 .wr-wide ::deep .wr-viewer svg { position: absolute; right: 56px; top: 110px; width: 410px; }
 .wr-tall ::deep .wr-viewer svg { width: 270px; margin: auto; }
