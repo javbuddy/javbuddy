@@ -41,12 +41,34 @@ public sealed class EnvFieldSet<TSettings> where TSettings : class, new()
         return this;
     }
 
-    /// <summary>A whole number at or above <paramref name="minimum"/>, read by <see cref="EnvConfig.GetInt"/>.</summary>
-    public EnvFieldSet<TSettings> Number(string name, string key, Func<TSettings, int> get, Action<TSettings, int> set, int minimum, string? deprecatedKey = null)
+    /// <summary>Several names, in any form <see cref="EnvConfig.GetList"/> reads, separated by commas in one string: set when there is at least one.</summary>
+    public EnvFieldSet<TSettings> List(string name, string key, Func<TSettings, List<string>> get, Action<TSettings, List<string>> set)
+    {
+        fields.Add(new Field(name, key, null,
+            (config, k) => EnvConfig.GetList(config, k, Split).Count > 0,
+            (config, k, target) => set(target, EnvConfig.GetList(config, k, Split)),
+            (source, target) => set(target, [.. get(source)])));
+        return this;
+
+        static List<string> Split(string raw) => [.. raw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
+    }
+
+    /// <summary>One of <typeparamref name="TEnum"/>'s members, read by <see cref="EnvConfig.GetEnum"/>.</summary>
+    public EnvFieldSet<TSettings> Choice<TEnum>(string name, string key, Func<TSettings, TEnum> get, Action<TSettings, TEnum> set) where TEnum : struct, Enum
+    {
+        fields.Add(new Field(name, key, null,
+            (config, k) => EnvConfig.GetEnum<TEnum>(config, k) is not null,
+            (config, k, target) => set(target, EnvConfig.GetEnum<TEnum>(config, k)!.Value),
+            (source, target) => set(target, get(source))));
+        return this;
+    }
+
+    /// <summary>A whole number from <paramref name="minimum"/> to <paramref name="maximum"/>, read by <see cref="EnvConfig.GetInt"/>.</summary>
+    public EnvFieldSet<TSettings> Number(string name, string key, Func<TSettings, int> get, Action<TSettings, int> set, int minimum, string? deprecatedKey = null, int maximum = int.MaxValue)
     {
         fields.Add(new Field(name, key, deprecatedKey,
-            (config, k) => EnvConfig.GetInt(config, k, minimum) is not null,
-            (config, k, target) => set(target, EnvConfig.GetInt(config, k, minimum)!.Value),
+            (config, k) => EnvConfig.GetInt(config, k, minimum, maximum) is not null,
+            (config, k, target) => set(target, EnvConfig.GetInt(config, k, minimum, maximum)!.Value),
             (source, target) => set(target, get(source))));
         return this;
     }

@@ -57,17 +57,30 @@ If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go
 
 A movie you add before anyone has released it can turn up on your indexers weeks later. Javbuddy can look for it: tick **Search for wanted movies regularly** under **Settings > Connections > Prowlarr**. It is off by default, because the searches count towards your indexers' limits.
 
-Every hour Javbuddy then
+Every hour, unless you change the settings below, Javbuddy then
 
-- reads the newest releases of all your indexers, in one request, and looks for every wanted movie in them;
+- reads the newest releases of your indexers, in one request, and looks for every wanted movie in them;
 - searches up to 10 wanted movies one by one, 30 seconds apart, those not searched for the longest time first. While nothing is found, a movie is searched daily for two weeks, then weekly, and monthly after about three months. One that has a release is checked weekly.
 
 A movie isn't searched on its own before its release date, nor while it is downloading. A release counts when its title has the movie's code and it has at least one seeder. When Prowlarr can't be reached, or skips all its indexers, the run stops and the movies are tried again later. Turning the search off stops a run before its next search.
+
+The settings under the checkbox change how it works:
+
+- **Check every** sets how often this happens, from every hour to once a day.
+- **Minimum seeders** is what a release needs to count as available. A new minimum counts for each movie from its next search on.
+
+Under **Advanced**:
+
+- **Movies per check** is how many movies are searched one by one, or none, to only check the newest releases.
+- **Search a movie again** sets how often that happens while nothing is found. **Less often over time** is the pace described above. A movie that has a release is checked weekly, or monthly with **Every month**.
+- **Indexers** limits the search: untick **All**, then the ones to leave out, for example one with strict limits. Only releases from the ticked ones then count as available. A search you open yourself still asks all of them.
 
 What was found shows in two places:
 
 - **Missing** has an **Available** column, and a filter for the movies you can grab now.
 - The number next to **Missing** in the sidebar counts the movies with a new release. Opening the movie or its search takes it off the count.
+
+**Search all** on **Missing** searches every released movie without a known release now, instead of a few per run. It leaves out the ones searched in the last 24 hours, so after a cancelled or interrupted run you can press it again to go on with the rest. It searches them one by one without the wait between searches, so a long list uses up your indexers' limits faster; the button first says how many movies there are. The search goes on in the background, and you can cancel it on **System > Tasks**. The regular runs wait until it is done, but it keeps checking the newest releases. One failed search doesn't end it, three in a row do. The button is there while the regular search is on.
 
 Javbuddy never grabs anything by itself, and it stores only the numbers, not the releases: opening the search asks Prowlarr again. Each run is listed on **System > Tasks** as **Wanted Release Search**, where you can also start one.
 

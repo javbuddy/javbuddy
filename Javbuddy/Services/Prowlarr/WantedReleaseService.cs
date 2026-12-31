@@ -1,6 +1,5 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
-using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +19,12 @@ public interface IWantedReleaseService
     /// <summary>Whether the search is turned on and Prowlarr is set up.</summary>
     Task<bool> IsEnabledAsync(CancellationToken ct = default);
 
+    /// <summary>How the search works; null while it is off (<see cref="IsEnabledAsync"/>).</summary>
+    Task<WantedReleaseOptions?> GetOptionsAsync(CancellationToken ct = default);
+
+    /// <summary>How many movies "Search all" on Missing would search now; null while the search is off.</summary>
+    Task<int?> CountSearchAllAsync(CancellationToken ct = default);
+
     /// <summary>How many movies have a release to grab that the user hasn't seen yet.</summary>
     Task<int> CountNewAsync(CancellationToken ct = default);
 
@@ -32,7 +37,7 @@ public interface IWantedReleaseService
     /// <summary>The user opened the movie or its search.</summary>
     Task MarkSeenAsync(int movieId, CancellationToken ct = default);
 
-    /// <summary>Stores what an answered search for the code found. Does nothing for a code that isn't a wanted movie's.</summary>
+    /// <summary>Stores what an answered search for the code found, by the same rules (indexers, seeders) whoever searched. Does nothing for a code that isn't a wanted movie's.</summary>
     Task RecordSearchAsync(string code, IReadOnlyCollection<ReleaseResourceDto> releases, CancellationToken ct = default);
 
     /// <summary>Looks for wanted movies among the indexers' newest releases and returns how many have one now that had none.
@@ -42,14 +47,10 @@ public interface IWantedReleaseService
 
 public sealed class WantedReleaseService(
     IDbContextFactory<AppDbContext> dbFactory,
-    IConfiguration configuration,
-    WantedReleaseEnabledCache enabledCache,
+    WantedReleaseOptionsCache options,
     WantedReleaseNotifier notifier,
     TimeProvider timeProvider) : IWantedReleaseService
 {
-    private readonly EffectiveSettingsResolver<ProwlarrSettings> settings = new(
-        dbFactory, configuration, ProwlarrEnvConfig.Fields, (db, ct) => db.ProwlarrSettings.ReadSingleRowAsync(ct), ProwlarrEnvConfig.HasRequiredFields);
-
     /// <summary>The wanted movies with a release to grab.</summary>
     internal static IQueryable<MovieReleaseCheck> Available(AppDbContext db) =>
         db.MovieReleaseChecks.Where(c => c.ReleaseCount > 0 && Wanted(db).Any(m => m.Id == c.MovieId));
@@ -58,8 +59,31 @@ public sealed class WantedReleaseService(
     internal static IQueryable<Movie> Wanted(AppDbContext db) =>
         db.Movies.Where(m => m.Status == MovieStatus.Missing && !MovieGridQueryService.Downloading(db).Any(d => d.MovieId == m.Id));
 
-    public Task<bool> IsEnabledAsync(CancellationToken ct = default) =>
-        enabledCache.GetOrLoadAsync(async token => await settings.ResolveAsync(token) is { SearchWantedMovies: true }, ct);
+    /// <summary>The movies to search now, those not tried for the longest time first: the due ones, or those of "Search all".</summary>
+    internal static async Task<List<(int Id, string Code)>> LoadToSearchAsync(AppDbContext db, WantedReleaseOptions options, bool all, DateTime now, CancellationToken ct)
+    {
+        var movies = await Wanted(db).Select(m => new { m.Id, m.Code, m.MetaReleaseDate }).ToListAsync(ct);
+        var checks = await db.MovieReleaseChecks.AsNoTracking().ToDictionaryAsync(c => c.MovieId, ct);
+        return [.. movies
+            .Select(m => (m.Id, m.Code, m.MetaReleaseDate, Check: checks.GetValueOrDefault(m.Id)))
+            .Where(m => all ? WantedReleaseRules.IsInSearchAll(m.MetaReleaseDate, m.Check, now) : WantedReleaseRules.IsDue(m.MetaReleaseDate, m.Check, options.Again, now))
+            // By the last try, not the last answer: a movie whose search keeps failing would otherwise always come first.
+            .OrderBy(m => m.Check?.LastTriedAt ?? m.Check?.LastSearchedAt ?? DateTime.MinValue)
+            .ThenBy(m => m.Id)
+            .Take(all ? int.MaxValue : options.SearchesPerRun)
+            .Select(m => (m.Id, m.Code))];
+    }
+
+    public async Task<bool> IsEnabledAsync(CancellationToken ct = default) => await options.GetAsync(ct) is not null;
+
+    public Task<WantedReleaseOptions?> GetOptionsAsync(CancellationToken ct = default) => options.GetAsync(ct);
+
+    public async Task<int?> CountSearchAllAsync(CancellationToken ct = default)
+    {
+        if (await options.GetAsync(ct) is not { } current) return null;
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return (await LoadToSearchAsync(db, current, all: true, timeProvider.GetUtcNow().UtcDateTime, ct)).Count;
+    }
 
     public async Task<int> CountNewAsync(CancellationToken ct = default)
     {
@@ -110,7 +134,7 @@ public sealed class WantedReleaseService(
 
     public async Task RecordSearchAsync(string code, IReadOnlyCollection<ReleaseResourceDto> releases, CancellationToken ct = default)
     {
-        if (!await IsEnabledAsync(ct)) return;
+        if (await options.GetAsync(ct) is not { } current) return;
 
         int movieId;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -119,7 +143,7 @@ public sealed class WantedReleaseService(
         }
         if (movieId == 0) return;
 
-        var matching = new WantedReleaseMatcher(releases).For(code);
+        var matching = new WantedReleaseMatcher(releases.Where(current.Covers), current.MinimumSeeders).For(code);
         var now = timeProvider.GetUtcNow().UtcDateTime;
         await UpdateAsync(movieId, check =>
         {
@@ -131,7 +155,7 @@ public sealed class WantedReleaseService(
 
     public async Task<int> RecordNewestAsync(IReadOnlyCollection<ReleaseResourceDto> releases, CancellationToken ct = default)
     {
-        if (releases.Count == 0 || !await IsEnabledAsync(ct)) return 0;
+        if (releases.Count == 0 || await options.GetAsync(ct) is not { } current) return 0;
 
         List<(int Id, string Code)> without;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -144,7 +168,7 @@ public sealed class WantedReleaseService(
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var matcher = new WantedReleaseMatcher(releases);
+        var matcher = new WantedReleaseMatcher(releases.Where(current.Covers), current.MinimumSeeders);
         var found = 0;
         foreach (var (id, code) in without)
         {

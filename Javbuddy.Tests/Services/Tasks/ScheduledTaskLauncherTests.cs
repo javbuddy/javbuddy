@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -303,6 +304,21 @@ public class ScheduledTaskLauncherTests
         await launcher.Queue("Nope").WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.True(await launcher.QueueAndWaitUntilRecordedAsync("Nope"));
+    }
+
+    [Fact]
+    public async Task QueueWantedSearchAllAsync_RunsTheSearchForAllOfThem()
+    {
+        using var factory = new TestDbContextFactory();
+        var options = TestServices.WantedReleaseOptionsCache(factory, enabled: false);
+        var search = new WantedReleaseSearchTask(factory, Substitute.For<IProwlarrClient>(), Substitute.For<IReleaseSearchService>(),
+            TestServices.WantedReleaseService(factory, options: options), options, TimeProvider.System);
+        var (launcher, runner) = CreateLauncher(factory, search);
+
+        Assert.True(await launcher.QueueWantedSearchAllAsync());
+        await runner.StopAsync(CancellationToken.None);
+
+        Assert.True(search.All);
     }
 
     [SqliteFact]

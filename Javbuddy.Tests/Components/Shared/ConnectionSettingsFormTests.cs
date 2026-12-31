@@ -54,7 +54,7 @@ public class ConnectionSettingsFormTests
         await connection.TestAsync();
 
         Assert.Empty(calls);
-        Assert.NotNull(fields.UrlError);
+        Assert.NotNull(fields.Error);
         Assert.False(connection.Saved);
         Assert.False(connection.Testing);
     }
@@ -62,8 +62,10 @@ public class ConnectionSettingsFormTests
     [Fact]
     public async Task Test_WithEveryFieldFromTheEnvironment_SavesNothing()
     {
-        var (connection, _) = await LoadedAsync(TestConfig.Of(
-            ("Prowlarr:BaseUrl", "http://env:9696"), ("Prowlarr:ExternalUrl", "http://env:9696"), ("Prowlarr:SearchWantedMovies", "false"), ("Prowlarr:ApiKey", "key")));
+        var (connection, _) = await LoadedAsync(TestConfig.Of([
+            ("Prowlarr:BaseUrl", "http://env:9696"), ("Prowlarr:ExternalUrl", "http://env:9696"), ("Prowlarr:SearchWantedMovies", "false"), ("Prowlarr:ApiKey", "key"),
+            ("Prowlarr:SearchIndexers", "Alpha"), ("Prowlarr:SearchAgain", "Weekly"),
+            .. ProwlarrEnvConfig.NumberRanges.Select(n => (n.Key, (string?)n.Minimum.ToString(System.Globalization.CultureInfo.InvariantCulture)))]));
 
         await connection.TestAsync();
 

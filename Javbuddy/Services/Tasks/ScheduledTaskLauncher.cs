@@ -40,6 +40,13 @@ public sealed class ScheduledTaskLauncher(BackgroundJobRunner jobs, ScheduledTas
         if (task is DatabaseMaintenanceTask maintenance) maintenance.Compact = true;
     });
 
+    /// <summary>Queues the search of every wanted movie without a release ("Search all" on Missing,
+    /// <see cref="WantedReleaseSearchTask.All"/>). Otherwise as <see cref="QueueAndWaitUntilRecordedAsync(string)"/>.</summary>
+    public Task<bool> QueueWantedSearchAllAsync() => QueueAndWaitUntilRecordedAsync(WantedReleaseSearchTask.TaskName, task =>
+    {
+        if (task is WantedReleaseSearchTask search) search.All = true;
+    });
+
     private async Task<bool> QueueAndWaitUntilRecordedAsync(string taskName, Action<IScheduledTask>? prepare)
     {
         var recorded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

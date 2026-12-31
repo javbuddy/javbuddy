@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231110255_AddNfoSettings";
+    public override string LastMigrationId => "20261231123322_AddWantedReleaseSearchSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2210,8 +2210,25 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ExternalUrl")
                     .HasColumnType("text");
 
+                b.Property<int>("MinimumSeeders")
+                    .HasColumnType("integer");
+
+                b.Property<string>("SearchAgain")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("SearchIndexers")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("SearchIntervalHours")
+                    .HasColumnType("integer");
+
                 b.Property<bool>("SearchWantedMovies")
                     .HasColumnType("boolean");
+
+                b.Property<int>("SearchesPerRun")
+                    .HasColumnType("integer");
 
                 b.HasKey("Id");
 

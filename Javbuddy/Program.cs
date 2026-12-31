@@ -4,6 +4,7 @@ using Javbuddy.Services.Backups;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
+using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Startup;
@@ -72,8 +73,9 @@ using (var scope = app.Services.CreateScope())
     var runner = scope.ServiceProvider.GetRequiredService<ScheduledTaskRunner>();
     await runner.CleanUpOrphanedRunsAsync(tasks);
 
-    // Seeds the backup settings the scheduler reads from memory, so it never has to query the database itself.
+    // Seeds the settings the scheduler reads from memory, so it never has to query the database itself.
     await scope.ServiceProvider.GetRequiredService<IBackupSettingsService>().GetEffectiveAsync();
+    await scope.ServiceProvider.GetRequiredService<WantedReleaseOptionsCache>().GetAsync();
 
     // An ApexPlayback__* override changed since the last run moves every apex's window; regroup by it.
     await scope.ServiceProvider.GetRequiredService<IApexPlaybackSettingsService>().RecomputeApexGroupsAsync();

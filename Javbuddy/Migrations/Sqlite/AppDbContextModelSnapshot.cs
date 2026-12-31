@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231110252_AddNfoSettings";
+    public override string LastMigrationId => "20261231123316_AddWantedReleaseSearchSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2221,7 +2221,25 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("TEXT");
 
+                b.Property<int>("MinimumSeeders")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("SearchAgain")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SearchIndexers")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("SearchIntervalHours")
+                    .HasColumnType("INTEGER");
+
                 b.Property<bool>("SearchWantedMovies")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("SearchesPerRun")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("Id");

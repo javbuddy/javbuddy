@@ -45,6 +45,7 @@ internal static class WantedReleaseTestExtensions
         services.TryAddSingleton<DatabaseMaintenanceGate>();
         services.TryAddSingleton<BackgroundJobRunner>();
         services.TryAddSingleton<ScheduledTaskLauncher>();
+        services.TryAddSingleton(TestServices.ScheduledTaskChangeNotifier());
     }
 }
 

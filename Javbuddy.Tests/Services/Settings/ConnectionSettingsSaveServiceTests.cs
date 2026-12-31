@@ -41,9 +41,9 @@ public class ConnectionSettingsServiceTests
     public async Task SaveProwlarrAsync_TurnsTheSearchForWantedMoviesOnAndOffAtOnce()
     {
         using var factory = new TestDbContextFactory();
-        var cache = new WantedReleaseEnabledCache();
-        var service = TestServices.ConnectionSettingsSaveService(factory, wantedReleasesEnabled: cache);
-        var wanted = new WantedReleaseService(factory, TestConfig.Empty, cache, TestServices.WantedReleaseNotifier(), TimeProvider.System);
+        var cache = new WantedReleaseOptionsCache(factory, TestConfig.Empty);
+        var service = TestServices.ConnectionSettingsSaveService(factory, wantedReleaseOptions: cache);
+        var wanted = new WantedReleaseService(factory, cache, TestServices.WantedReleaseNotifier(), TimeProvider.System);
         Assert.False(await wanted.IsEnabledAsync());
 
         await service.SaveProwlarrAsync(new ProwlarrSettings { BaseUrl = "http://pw.test", ApiKey = "key", SearchWantedMovies = true });
@@ -51,6 +51,31 @@ public class ConnectionSettingsServiceTests
 
         await service.SaveProwlarrAsync(new ProwlarrSettings { BaseUrl = "http://pw.test", ApiKey = "key", SearchWantedMovies = false });
         Assert.False(await wanted.IsEnabledAsync());
+    }
+
+    [Fact]
+    public async Task SaveProwlarrAsync_KeepsHowTheSearchWorks_AndTheSchedulerSeesItAtOnce()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://old.test" });
+        var cache = new WantedReleaseOptionsCache(factory, TestConfig.Empty);
+        Assert.Equal(TimeSpan.FromHours(1), cache.Interval);
+
+        await TestServices.ConnectionSettingsSaveService(factory, wantedReleaseOptions: cache).SaveProwlarrAsync(new ProwlarrSettings
+        {
+            BaseUrl = "http://pw.test",
+            ApiKey = "key",
+            SearchWantedMovies = true,
+            SearchIntervalHours = 6,
+            SearchesPerRun = 3,
+            MinimumSeeders = 4,
+            SearchIndexers = ["Alpha"],
+            SearchAgain = WantedSearchAgain.Weekly,
+        });
+
+        Assert.Equal(TimeSpan.FromHours(6), cache.Interval);
+        var options = (await new WantedReleaseOptionsCache(factory, TestConfig.Empty).GetAsync())!;
+        Assert.Equal((3, 4, "Alpha", WantedSearchAgain.Weekly), (options.SearchesPerRun, options.MinimumSeeders, Assert.Single(options.Indexers), options.Again));
     }
 
     [Fact]

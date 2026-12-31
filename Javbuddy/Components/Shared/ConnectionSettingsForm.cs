@@ -34,7 +34,7 @@ public sealed class ConnectionSettingsForm<TSettings, TResult>(
         return stored;
     }
 
-    /// <summary>Saves the editable fields. False when a URL is malformed and nothing was saved.</summary>
+    /// <summary>Saves the editable fields. False when one is wrong, such as a malformed URL, and nothing was saved.</summary>
     public async Task<bool> SaveAsync()
     {
         Saved = false;

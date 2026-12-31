@@ -13,7 +13,7 @@ public class WantedReleaseRulesTests
     [InlineData(-400, true)]
     [InlineData(1, false)]
     public void IsDue_NeverSearched_NotBeforeTheReleaseDate(int? releasedInDays, bool due) =>
-        Assert.Equal(due, WantedReleaseRules.IsDue(releasedInDays is { } days ? Now.Date.AddDays(days) : null, null, Now));
+        Assert.Equal(due, WantedReleaseRules.IsDue(releasedInDays is { } days ? Now.Date.AddDays(days) : null, null, WantedSearchAgain.LessOften, Now));
 
     [Theory]
     // Nothing found: daily for two weeks, weekly for about three months, then monthly.
@@ -35,7 +35,40 @@ public class WantedReleaseRulesTests
             NothingFoundSince = nothingForDays is { } days ? Now.AddDays(-days) : null,
         };
 
-        Assert.Equal(due, WantedReleaseRules.IsDue(null, check, Now));
+        Assert.Equal(due, WantedReleaseRules.IsDue(null, check, WantedSearchAgain.LessOften, Now));
+    }
+
+    [Theory]
+    [InlineData(WantedSearchAgain.Daily, 0, 0.9, false)]
+    [InlineData(WantedSearchAgain.Daily, 0, 1, true)]
+    [InlineData(WantedSearchAgain.Weekly, 0, 6.9, false)]
+    [InlineData(WantedSearchAgain.Weekly, 0, 7, true)]
+    [InlineData(WantedSearchAgain.Monthly, 0, 29.9, false)]
+    [InlineData(WantedSearchAgain.Monthly, 0, 30, true)]
+    // One with a release: weekly, but no more often than the others.
+    [InlineData(WantedSearchAgain.Daily, 1, 6.9, false)]
+    [InlineData(WantedSearchAgain.Monthly, 1, 29.9, false)]
+    public void IsDue_AsOftenAsSet_HoweverLongNothingIsFound(WantedSearchAgain again, int releases, double searchedDaysAgo, bool due)
+    {
+        foreach (var nothingForDays in new[] { 1, 200 })
+        {
+            var check = new MovieReleaseCheck { ReleaseCount = releases, LastSearchedAt = Now.AddDays(-searchedDaysAgo), NothingFoundSince = Now.AddDays(-nothingForDays) };
+
+            Assert.Equal(due, WantedReleaseRules.IsDue(null, check, again, Now));
+        }
+    }
+
+    [Theory]
+    [InlineData(null, null, 0, true)]
+    [InlineData(1, null, 0, false)]
+    [InlineData(-1, 23.0, 0, false)]
+    [InlineData(-1, 24.0, 0, true)]
+    [InlineData(-1, 900.0, 2, false)]
+    public void IsInSearchAll_ReleasedWithoutARelease_NotSearchedInTheLastDay(int? releasedInDays, double? searchedHoursAgo, int releases, bool expected)
+    {
+        var check = searchedHoursAgo is { } hours ? new MovieReleaseCheck { LastSearchedAt = Now.AddHours(-hours), ReleaseCount = releases } : null;
+
+        Assert.Equal(expected, WantedReleaseRules.IsInSearchAll(releasedInDays is { } days ? Now.AddDays(days) : null, check, Now));
     }
 
     [Fact]

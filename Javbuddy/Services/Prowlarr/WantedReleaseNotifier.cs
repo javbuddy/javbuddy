@@ -11,7 +11,3 @@ public sealed class WantedReleaseNotifier(ILogger<WantedReleaseNotifier> logger)
 
     public void NotifyChanged() => SafeEvent.Raise(Changed, logger, "WantedReleaseNotifier.Changed");
 }
-
-/// <summary>Whether the search for wanted movies is on (<see cref="IWantedReleaseService.IsEnabledAsync"/>), which the sidebar
-/// asks on every navigation in every open tab.</summary>
-public sealed class WantedReleaseEnabledCache : EnabledFlagCache;

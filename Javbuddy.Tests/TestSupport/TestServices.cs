@@ -223,22 +223,28 @@ public static class TestServices
         IDbContextFactory<AppDbContext> dbFactory,
         LocalLibraryRootPathsCache? rootPathsCache = null,
         LibraryFolderIndexCache? folderIndexes = null,
-        WantedReleaseEnabledCache? wantedReleasesEnabled = null) =>
+        WantedReleaseOptionsCache? wantedReleaseOptions = null) =>
         new(
             dbFactory,
             rootPathsCache ?? new LocalLibraryRootPathsCache(),
             folderIndexes ?? LibraryFolderIndexCache(),
-            wantedReleasesEnabled ?? new WantedReleaseEnabledCache(),
+            wantedReleaseOptions ?? new WantedReleaseOptionsCache(dbFactory, TestConfig.Empty),
             WantedReleaseNotifier());
 
     public static WantedReleaseNotifier WantedReleaseNotifier() => new(NullLogger<WantedReleaseNotifier>.Instance);
 
+    /// <summary>With the search for wanted movies on unless <paramref name="enabled"/> is false, and <paramref name="settings"/>
+    /// (e.g. "MinimumSeeders") set by the environment.</summary>
+    public static WantedReleaseOptionsCache WantedReleaseOptionsCache(IDbContextFactory<AppDbContext> dbFactory, bool enabled = true, params (string Name, string Value)[] settings) =>
+        new(dbFactory, TestConfig.Of([
+            ("Prowlarr:BaseUrl", "http://prowlarr.test"), ("Prowlarr:ApiKey", "key"), ("Prowlarr:SearchWantedMovies", enabled ? "true" : "false"),
+            .. settings.Select(s => ($"Prowlarr:{s.Name}", s.Value))]));
+
     /// <summary>With the search for wanted movies on unless <paramref name="enabled"/> is false.</summary>
-    public static WantedReleaseService WantedReleaseService(IDbContextFactory<AppDbContext> dbFactory, TimeProvider? timeProvider = null, bool enabled = true, WantedReleaseNotifier? notifier = null) =>
+    public static WantedReleaseService WantedReleaseService(IDbContextFactory<AppDbContext> dbFactory, TimeProvider? timeProvider = null, bool enabled = true, WantedReleaseNotifier? notifier = null, WantedReleaseOptionsCache? options = null) =>
         new(
             dbFactory,
-            TestConfig.Of(("Prowlarr:BaseUrl", "http://prowlarr.test"), ("Prowlarr:ApiKey", "key"), ("Prowlarr:SearchWantedMovies", enabled ? "true" : "false")),
-            new WantedReleaseEnabledCache(),
+            options ?? WantedReleaseOptionsCache(dbFactory, enabled),
             notifier ?? WantedReleaseNotifier(),
             timeProvider ?? TimeProvider.System);
 
