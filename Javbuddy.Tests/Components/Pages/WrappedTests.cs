@@ -161,6 +161,22 @@ public class WrappedTests : InteractiveBunitContext
         Assert.Contains("Wrapped 2025", cut.Find(".wr-brand").TextContent);
     }
 
+    [Fact]
+    public async Task AnotherYear_StartsItsCardAnew()
+    {
+        statistics.GetWrappedAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call => WrappedSamples.Recap(call.Arg<int>()) with
+        {
+            Records = [.. Enumerable.Range(1, 2).Select(i => new WrappedRecord($"{i} plays", $"record {i}", "On 1 May", [new WrappedMovie($"{call.Arg<int>()}-{i}", false)], 1, null))],
+        });
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/system/wrapped/2025?card=records");
+        var cut = await OpenAsync(2025);
+
+        cut.Render(p => p.Add(w => w.Year, 2026));
+
+        cut.WaitForAssertion(() => Assert.Contains("Wrapped 2026", cut.Find(".wr-brand").TextContent));
+        Assert.Single(cut.FindAll(".wr-feature:not(.wr-together-off)"));
+    }
+
     /// <summary>The story is gone by then, and can't take the focus.</summary>
     [Fact]
     public async Task LeavingWhileAnotherYearLoads_IsNoFailure()

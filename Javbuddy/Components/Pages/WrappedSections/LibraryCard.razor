@@ -27,7 +27,7 @@
         }
     </div>
     <div class="wr-push">
-        <WrappedFacts Facts="Facts" Columns="@(Tall ? 3 : 4)" Picked="lit" OnPick="fact => lit = lit == fact ? null : fact" OnPoint="fact => pointedFact = fact">
+        <WrappedFacts Facts="Facts" Columns="@(Tall ? 3 : 4)" Picked="lit" OnPick="Light" OnPoint="fact => pointedFact = fact">
             <First>
                 @if (Library.Growth is var (before, after))
                 {
@@ -110,7 +110,14 @@
             };
         }
 
-        return (pointedFact ?? lit)?.Added is { } added && !Tiles[index].Any(m => added.Contains(m.Id)) ? "wr-tile-off" : null;
+        return (pointedFact ?? lit)?.Added is not { } added ? null : Tiles[index].Any(m => added.Contains(m.Id)) ? "wr-tile-lit" : "wr-tile-off";
+    }
+
+    private void Light(WrappedFact fact)
+    {
+        lit = lit == fact ? null : fact;
+        // Not every browser takes the focus off a cover that was tapped.
+        Choose(null, null);
     }
 
     private void Choose(int? pointed, int? picked) => (this.pointed, this.picked) = (pointed, picked);

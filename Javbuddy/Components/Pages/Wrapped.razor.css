@@ -420,6 +420,8 @@
 .wr-card ::deep .wr-weekdays > div { position: relative; }
 .wr-card ::deep .wr-weekdays i { background: var(--wr-hi); opacity: 0.55; animation: wrapped-weekday-in 0.6s 0.2s backwards cubic-bezier(0.3, 1.4, 0.6, 1); }
 .wr-card ::deep .wr-weekdays > div:hover i { opacity: 1; }
+/* Tapped, as the tip of one pointed at. */
+.wr-card ::deep .wr-weekdays > .wr-weekday-on::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 7px); padding: 4px 10px; border-radius: 4px; background: var(--wr-ink); color: var(--wr-bg); font-size: 16px; font-weight: 700; line-height: 1.3; white-space: nowrap; transform: translateX(-50%); pointer-events: none; }
 
 @keyframes wrapped-hour-in {
     from { opacity: 0; transform: scale(0.45); }
@@ -998,7 +1000,7 @@
 .wr-card ::deep .wr-tile-far::after { background-color: rgb(23 24 28 / 0.75); }
 .wr-card ::deep .wr-tile-off::after { background-color: rgb(23 24 28 / 0.84); }
 .wr-card ::deep .wr-tile-on { box-shadow: 0 0 0 3px var(--wr-hi); }
-.wr-card ::deep .wr-tile-on .wr-face-photo { filter: none; }
+.wr-card ::deep :is(.wr-tile-on, .wr-tile-lit) .wr-face-photo { filter: none; }
 .wr-card ::deep .wr-tile:focus-visible { outline: none; }
 .wr-card ::deep .wr-growing .wr-tile-story { color: var(--wr-hi); }
 .wr-card ::deep .wr-tile-story span { color: var(--wr-ink); font-weight: 600; letter-spacing: 0; }
@@ -1052,10 +1054,11 @@
 .wr-tall ::deep .wr-record-picks { left: 24px; top: 622px; width: 342px; grid-template-columns: repeat(4, 66px); justify-content: space-between; }
 .wr-card ::deep .wr-record-pick { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .wr-wide ::deep .wr-record-pick { display: grid; grid-template-columns: 64px 1fr; gap: 14px; align-items: center; }
+.wr-tall ::deep .wr-record-pick { display: grid; grid-template-columns: 66px; align-content: start; }
 .wr-card ::deep .wr-record-pick > span:last-child { display: block; }
 .wr-card ::deep .wr-record-pick > span:last-child > * { display: block; font-size: 13px; line-height: 1.3; }
 .wr-card ::deep .wr-record-pick > span:last-child > b { font-size: 22px; white-space: nowrap; }
-.wr-tall ::deep .wr-record-pick > span:last-child > b { margin-top: 5px; font-size: 13.5px; }
+.wr-tall ::deep .wr-record-pick > span:last-child > b { margin-top: 5px; font-size: 13.5px; white-space: normal; }
 .wr-tall ::deep .wr-record-pick > span:last-child > span { display: none; }
 .wr-card ::deep .wr-record-pick[aria-pressed=false] > * { opacity: 0.5; }
 .wr-card ::deep .wr-record-pick[aria-pressed=true] > .wr-cover { box-shadow: 0 0 0 3px var(--wr-hi); }

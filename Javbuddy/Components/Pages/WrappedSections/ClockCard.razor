@@ -27,12 +27,23 @@
     <div class="wr-weekdays" aria-hidden="true">
         @foreach (var weekday in Weekdays)
         {
-            <div data-tip="@Hours(Clock.Weekdays[(int)weekday])">
+            <div class="@(weekday == pickedWeekday ? "wr-weekday-on" : null)" data-tip="@Hours(Clock.Weekdays[(int)weekday])" @onclick="() => pickedWeekday = pickedWeekday == weekday ? null : weekday">
                 <i class="@(weekday == TopWeekday ? "wr-top" : null)" style="height:@Px(Clock.Weekdays[(int)weekday] / Clock.Weekdays.Max() * (Tall ? 66 : 110))"></i>
                 <span>@weekday.ToString()[..3]</span>
             </div>
         }
     </div>
+    @* What the drawings show. The saved image has no style that would hide it. *@
+    <ul class="visually-hidden" data-not-saved>
+        @foreach (var (hour, seconds) in Clock.Hours.Index().Where(h => h.Item > 0))
+        {
+            <li>@hour:00 to @((hour + 1) % 24):00: @Hours(seconds)</li>
+        }
+        @foreach (var weekday in Weekdays)
+        {
+            <li>@weekday: @Hours(Clock.Weekdays[(int)weekday])</li>
+        }
+    </ul>
     <div class="wr-push"><WrappedFacts Facts="Facts" /></div>
 </div>
 
@@ -42,6 +53,7 @@
 
     // Stays in view after a tap or click; the one under the pointer shows by itself.
     private int? picked;
+    private DayOfWeek? pickedWeekday;
 
     private WrappedClock Clock => Recap.Clock!;
 

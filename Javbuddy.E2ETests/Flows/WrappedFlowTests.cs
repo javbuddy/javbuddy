@@ -273,6 +273,8 @@ public sealed class WrappedFlowTests : IAsyncLifetime
         await Expect(Shown(page, "actors")).ToBeVisibleAsync();
         await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Save as image" }).ClickAsync());
         await page.Keyboard.PressAsync("Control+ArrowRight");
+        await page.WaitForTimeoutAsync(300);
+        await Expect(Shown(page, "actors")).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("ArrowRight");
         await Expect(Shown(page, "birthday")).ToBeVisibleAsync();
 

@@ -25,7 +25,7 @@
         // The days come in as a wave: from the first week to the last, or on the tall card from the top left corner.
         var turn = Tall ? day.Day + day.Month * 2 : (i + FirstWeekday) / 7 + (i + FirstWeekday) % 7 / 2;
         var seconds = Calendar.Days[i];
-        var look = $"wr-day {Level(seconds, day)} {(day == picked ? "wr-day-picked" : null)} {Light(seconds, day)} {(Tall ? null : i < 56 ? "wr-tip-right" : i > 308 ? "wr-tip-left" : null)}";
+        var look = $"wr-day {Level(seconds, day)} {(day == picked ? "wr-day-picked" : null)} {Light(seconds, day)} {(Tall ? day.Day > 25 ? "wr-tip-left" : null : i < 56 ? "wr-tip-right" : i > 308 ? "wr-tip-left" : null)}";
         if (seconds > 0)
         {
             // Only one can be reached with Tab; the others by the buttons beside what was watched.

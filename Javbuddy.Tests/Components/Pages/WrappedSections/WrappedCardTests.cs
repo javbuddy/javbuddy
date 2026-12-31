@@ -63,6 +63,32 @@ public class WrappedCardTests : InteractiveBunitContext
         Assert.StartsWith("You added", cut.Find("h2").TextContent);
     }
 
+    /// <summary>Safari never takes the focus off a cover that was tapped.</summary>
+    [Fact]
+    public void Library_AFactTakesOverFromATappedCover()
+    {
+        var cut = Card<LibraryCard>(WithLibrary(12));
+        cut.FindAll(".wr-tile")[0].Click();
+
+        cut.Find("button.wr-fact").Click();
+
+        Assert.Single(cut.FindAll(".wr-tile-lit"));
+        Assert.Equal(11, cut.FindAll(".wr-tile-off").Count);
+    }
+
+    [Fact]
+    public void Clock_TellsEveryHourAndWeekday_WithoutAMouse()
+    {
+        var clock = new WrappedClock([.. Enumerable.Range(0, 24).Select(h => h == 21 ? 7200.0 : 0)], [0, 3600, 0, 0, 0, 0, 3600], 0, []);
+
+        var cut = Card<ClockCard>(WrappedSamples.Recap() with { Clock = clock });
+
+        Assert.Equal("21:00 to 22:00: 2 h", Plain(cut.Find("ul.visually-hidden[data-not-saved] li").TextContent));
+        Assert.Equal(8, cut.FindAll("ul.visually-hidden li").Count);
+        cut.Find(".wr-weekdays > div").Click();
+        Assert.Equal("Mon", cut.Find(".wr-weekday-on span").TextContent);
+    }
+
     [Theory]
     [InlineData(1, "Beats 2 plays from 2024")]
     [InlineData(0, "The same as in 2024")]

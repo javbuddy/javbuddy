@@ -22,7 +22,7 @@
     <div class="wr-stage wr-theme-@Theme" @ref="stageRef">
         @if (recap is not null && Card is not null && tall is not null)
         {
-            <article class="wr-card @(tall.Value ? "wr-tall" : "wr-wide") @(turned ? "wr-turned" : null)" @key="Card">
+            <article class="wr-card @(tall.Value ? "wr-tall" : "wr-wide") @(turned ? "wr-turned" : null)" @key="(Year, Card)">
                 <CascadingValue Value="EventCallback.Factory.Create<PlayerClip>(this, clip => playing = clip)">
                     <CascadingValue Value="EventCallback.Factory.Create<string>(this, ShowAsync)">
                         <DynamicComponent Type="Card.Content" Parameters="@(new Dictionary<string, object> { [nameof(WrappedCard.Recap)] = recap, [nameof(WrappedCard.Tall)] = tall.Value })" />

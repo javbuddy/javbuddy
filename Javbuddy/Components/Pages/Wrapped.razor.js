@@ -48,7 +48,7 @@ export function bind(story, page) {
         if (e.detail > 0 && e.target.closest('.gallery-progress-segment, .wr-nav')) story.focus({ preventScroll: true });
         const weed = e.target.closest('.wr-weed');
         if (weed) return gust(weed);
-        if (e.target.closest('a, button, [role=alert], .wr-hour, .wr-picked, .wr-month, .wr-layer')) return;
+        if (e.target.closest('a, button, [role=alert], .wr-hour, .wr-weekdays, .wr-picked, .wr-month, .wr-layer')) return;
         const days = e.target.closest('.wr-days');
         if (days) return pointer === 'mouse' ? undefined : nearestDay(days, e)?.click();
         // Nor does the mouse that has just selected some text.
@@ -178,6 +178,9 @@ export async function save(stage, fileName) {
     // Before anything is taken out, so that each still meets its own.
     const shownPictures = card.querySelectorAll('img');
     const copies = [...copy.querySelectorAll('img')].map((image, i) => [image, shownPictures[i]]);
+    // An image can't be scrolled.
+    const list = card.querySelector('.wr-picked-list');
+    if (list?.scrollLeft > 0) copy.querySelector('.wr-picked-list').firstElementChild.style.marginLeft = `${-list.scrollLeft}px`;
     copy.querySelectorAll('.wr-or, video, [data-not-saved]').forEach(control => control.remove());
     root.append(copy);
     const pictures = new Map();

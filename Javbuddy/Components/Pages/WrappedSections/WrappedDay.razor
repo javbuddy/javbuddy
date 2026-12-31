@@ -21,8 +21,8 @@
         <b>@(Tall ? $"{Title[..3]}, {WrappedText.Day(Shown)}" : Title)</b>
         <span class="wr-dim">@Services.Playback.WatchTimeFormat.Format(shownSeconds)@(items.Count > 0 ? $", {items.Count} watched" : null)</span>
         <span class="wr-picked-buttons" data-not-saved>
-            <button type="button" class="wr-round" title="Previous day" aria-label="Previous day watched" disabled="@(Previous is null)" @onclick="() => OnPick.InvokeAsync(Previous)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg></button>
-            <button type="button" class="wr-round" title="Next day" aria-label="Next day watched" disabled="@(Next is null)" @onclick="() => OnPick.InvokeAsync(Next)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></button>
+            <button type="button" class="wr-round" title="Previous day" aria-label="Previous day watched" disabled="@(Previous is null)" @onclick="() => GoToAsync(Previous)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg></button>
+            <button type="button" class="wr-round" title="Next day" aria-label="Next day watched" disabled="@(Next is null)" @onclick="() => GoToAsync(Next)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></button>
             <button type="button" class="wr-round" title="Back to the numbers" aria-label="Back to the numbers" @onclick="() => OnPick.InvokeAsync(null)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg></button>
         </span>
     </div>
@@ -105,6 +105,9 @@
 
     private string Title => $"{Shown.DayOfWeek}, {Shown.Day} {WrappedText.Month(Shown.Month)}";
 
+    // Clicked fast, the button is pressed once more before it is disabled at the last day.
+    private Task GoToAsync(DateTime? day) => day is null ? Task.CompletedTask : OnPick.InvokeAsync(day);
+
     protected override async Task OnParametersSetAsync()
     {
         if (Day == requested) return;
@@ -126,7 +129,11 @@
                 monthOutdated = false;
                 var loaded = await StatisticsService.GetWatchedMonthAsync(wanted);
                 // Another day may have been picked meanwhile.
-                if (disposed || wanted != Day) return;
+                if (disposed || wanted != Day)
+                {
+                    monthOutdated = true;
+                    return;
+                }
                 month = loaded;
             }
             next = ItemsOf(month, wanted);
@@ -167,6 +174,7 @@
     // Asking for a picture that isn't there queues it, and only it: not those of the movie's other clips.
     private async Task QueueMissingMediaAsync()
     {
+        var made = false;
         try
         {
             foreach (var clip in items.Select(i => i.Clip).OfType<MonthClip>().Where(c => c.HasLocalVideo).ToList())
@@ -177,13 +185,16 @@
                     : clip.PreviewVersion is null && serves(SceneMediaService.VariantPreview) ? SceneMediaService.VariantPreview
                     : null;
                 if (missing is null) continue;
-                await (clip.Kind switch
+                var path = await (clip.Kind switch
                 {
                     PlaybackKind.Highlight => HighlightMedia.GetFilePathAsync(clip.Id, missing),
                     PlaybackKind.Apex => ApexMedia.GetFilePathAsync(clip.Id, missing),
                     _ => SceneMedia.GetFilePathAsync(clip.Id, missing),
                 });
+                made |= path is not null;
             }
+            // Made while the day was still loading, so nothing tells it any more.
+            if (made && !disposed) await ShowAsync(reload: true);
         }
         catch (Exception ex)
         {
