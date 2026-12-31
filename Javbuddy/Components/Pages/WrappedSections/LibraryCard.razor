@@ -82,7 +82,7 @@
     /// <summary>A tile for each movie, or for several when there are too many to draw, as large as all of them fit.</summary>
     protected override void OnParametersSet()
     {
-        var most = Tall ? 120 : 168;
+        var most = Tall ? 60 : 80;
         Tiles = [.. Library.Added.Chunk((Library.Added.Count + most - 1) / most)];
         for (Columns = Tall ? 4 : 8; ; Columns++)
         {
