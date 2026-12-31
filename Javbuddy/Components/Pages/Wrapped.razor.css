@@ -449,7 +449,8 @@
 .wr-card ::deep .wr-month-story b { color: var(--wr-ink); }
 .wr-tall ::deep .wr-month-story { margin-top: 8px; font-size: 14px; }
 
-.wr-card ::deep .wr-entrance-waits * { animation-play-state: paused !important; }
+.wr-card ::deep .wr-entrance-waits *,
+.wr-card ::deep .wr-late { animation-play-state: paused !important; }
 
 /* From January on: a bar rises, then its movie and actor come in. The best month gets its full color last. */
 .wr-wide ::deep .wr-month-bar { animation: wrapped-month-rises 0.45s calc(0.15s + var(--wr-turn) * 70ms) backwards cubic-bezier(0.3, 1.3, 0.6, 1); }

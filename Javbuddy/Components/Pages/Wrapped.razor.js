@@ -77,6 +77,12 @@ export async function picturesReady(container, longest) {
         picture.src = instead;
         await picture.decode().catch(() => { });
     });
+    // One that takes longer keeps its own place covered until it is there, and the others go ahead.
+    ready.forEach((loaded, i) => {
+        const place = pictures[i].closest('.wr-cover, .wr-avatar, .wr-face-photo, .wr-issue');
+        place?.classList.add('wr-late');
+        loaded.then(() => place?.classList.remove('wr-late'));
+    });
     await Promise.race([Promise.all(ready), new Promise(resolve => setTimeout(resolve, longest))]);
 }
 
