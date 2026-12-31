@@ -80,7 +80,7 @@ public class MoviesPersistedStateTests
             new ActorAttributeOptions { CupSizes = ["C", "E"], Height = new RangeBounds(140, 180), Age = new RangeBounds(18, 45), Transgender = true },
             MovieCountOptions.FromMaximums(5, 3, 0),
             new MoviesViewState(
-                Filter: MovieStatus.Got, LibraryFilter: "/mnt/ライブラリ", CodecFilter: ["hevc"], StudioFilter: ["エスワン"], GenreFilter: ["単体作品"],
+                Filter: MovieStatus.Got, LibrariesFilter: ["/mnt/ライブラリ"], ExcludedLibraryFilter: ["/mnt/b"], VrFormatFilter: ["VR180 SBS"], CodecFilter: ["hevc"], StudioFilter: ["エスワン"], GenreFilter: ["単体作品"],
                 TextFilter: "三上", SortField: "release", SortDescending: false, ActorFilter: [3, 4], ActorTagFilter: [9], MatchAllGenres: true,
                 ActorAttributes: new ActorAttributeSelection { CupSizes = ["E"], Height = new IntRange(150, null), Transgender = TransgenderFilter.Exclude },
                 Counts: new MovieCountSelection { Scenes = new IntRange(1, 3) },

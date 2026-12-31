@@ -36,7 +36,7 @@
                             OnClose="CloseDropdowns">
             @if (!ReleasesBrowseMode)
             {
-                @if (Choices.LibraryNames.Count > 0)
+                @if (LibraryFilterOptions.Count > 0)
                 {
                     <MultiSelectFilterGroup GroupLabel="Library" Options="@LibraryFilterOptions" Excludable="Excludable" />
                 }
@@ -368,9 +368,12 @@
         await OnResetFilters.InvokeAsync();
     }
 
-    private IReadOnlyList<MultiSelectOption> LibraryFilterOptions => Choices.LibraryNames
+    // A saved library no movie is in any more (a renamed folder in a DeoVR group's filter) stays listed, so it can be cleared.
+    private List<string> ListedLibraries => [.. Choices.LibraryNames.Union(State.Libraries).Union(State.ExcludedLibraries)];
+
+    private IReadOnlyList<MultiSelectOption> LibraryFilterOptions => ListedLibraries
         .Select(name => new MultiSelectOption(
-            Javbuddy.Services.LocalLibrary.LocalLibraryNames.Label(name, Choices.LibraryNames),
+            Javbuddy.Services.LocalLibrary.LocalLibraryNames.Label(name, ListedLibraries),
             State.Libraries.Contains(name),
             EventCallback.Factory.Create(this, () => FlipAsync(State.Libraries, State.ExcludedLibraries, name, Excludable)),
             IsExcluded: State.ExcludedLibraries.Contains(name)))

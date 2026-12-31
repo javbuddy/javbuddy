@@ -975,6 +975,20 @@ public class MoviesTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void RememberedLibraries_NoMovieIsIn_AreDropped()
+    {
+        using var factory = SetUpServices();
+        factory.AddRange(
+            new Movie { Code = "AAA-001", LocalRootPath = "/a" }, new Movie { Code = "AAA-002", LocalRootPath = "/b" }, new Movie { Code = "AAA-003", LocalRootPath = "/c" });
+        RememberedMoviesState("""{"LibrariesFilter":["/a","/gone"],"ExcludedLibraryFilter":["/b","/gone too"]}""");
+
+        var cut = RenderLoaded();
+
+        Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
+        Assert.Contains("Filter (2)", cut.Markup);
+    }
+
+    [Fact]
     public void VrMovie_ShowsAVrBadgeOnItsPoster_AndItsFormatBesideTheResolution()
     {
         using var factory = SetUpServices();

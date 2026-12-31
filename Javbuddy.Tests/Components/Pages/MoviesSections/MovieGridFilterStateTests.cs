@@ -224,6 +224,19 @@ public class MovieGridFilterStateTests
     }
 
     [Fact]
+    public void ALibraryTarget_ReplacesTheLibrariesAndClearsTheExcludedOnes()
+    {
+        var state = new MovieGridFilterState();
+        state.Libraries.Add("/a");
+        state.ExcludedLibraries.Add("/b");
+
+        Assert.True(state.ClearBesidesNavigationTargets(new(Library: "/b")));
+
+        Assert.Equal(["/b"], state.Libraries);
+        Assert.Empty(state.ExcludedLibraries);
+    }
+
+    [Fact]
     public void Clear_ResetsEveryFilterButKeepsTheSort()
     {
         var state = new MovieGridFilterState { Text = "abc", CodePrefix = "ABC", SortField = "code" };

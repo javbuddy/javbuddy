@@ -97,6 +97,27 @@ public class MovieFilterToolbarTests : BunitContext
         Assert.Empty(state.ExcludedLibraries);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LibraryFilter_ASavedLibraryNoMovieIsIn_StaysListed_SoItCanBeCleared(bool excluded)
+    {
+        var state = new MovieGridFilterState();
+        (excluded ? state.ExcludedLibraries : state.Libraries).Add("/media/old");
+        var cut = RenderToolbar(state, p => p
+            .Add(x => x.Excludable, true)
+            .Add(x => x.Choices, new MovieFilterChoices { LibraryNames = ["/media/new"] }));
+        OpenFilterMenu(cut);
+        cut.FindAll("button").First(b => b.TextContent.StartsWith("Library")).Click();
+        void ClickOld() => cut.FindAll("button.sort-dropdown-subitem").First(b => b.TextContent.Contains("old")).Click();
+
+        ClickOld();
+        if (!excluded) ClickOld();
+
+        Assert.False(state.HasActiveFilters);
+        Assert.DoesNotContain(cut.FindAll("button.sort-dropdown-subitem"), b => b.TextContent.Contains("old"));
+    }
+
     [Fact]
     public void LibraryFilter_GroupIsHiddenWhenNoLibrariesAreOffered()
     {

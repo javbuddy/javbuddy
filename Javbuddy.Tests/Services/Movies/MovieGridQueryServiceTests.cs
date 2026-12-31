@@ -395,6 +395,9 @@ public sealed class MovieGridQueryServiceTests : IDisposable
         Assert.Equal(2, await Count(VrFormat.Flat, VrFormat.ThreeDHsbs));
         Assert.Equal([VrFormat.Vr180Sbs, VrFormat.ThreeDHsbs], (await service.GetLibraryOptionsAsync()).VrFormats);
 
+        Assert.Equal(3, await service.CountAsync(new MovieGridFilter(Features: [MovieFeatureFilterOption.Vr])));
+        Assert.Equal(4, await service.CountAsync(new MovieGridFilter(Features: [MovieFeatureFilterOption.Vr], VrFormats: [VrFormat.Flat])));
+
         // The DeoVR group editor's count.
         var playable = new Movie { Code = "ABC-006", Status = MovieStatus.Got, LocalFileSizeBytes = 1, VrType = VrFormat.Vr360Tb };
         playable.MovieFiles.Add(new MovieFile { FileName = "ABC-006.mp4", IsPrimary = true });

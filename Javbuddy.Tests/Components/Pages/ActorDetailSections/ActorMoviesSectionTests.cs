@@ -88,6 +88,28 @@ public class ActorMoviesSectionTests : BunitContext
     }
 
     [Fact]
+    public void LibraryFilter_IncludesThenExcludes_AndTellsFoldersApartByCase()
+    {
+        Movie In(int id, string? root)
+        {
+            var movie = MovieOf(id);
+            movie.LocalRootPath = root;
+            return movie;
+        }
+        var cut = RenderSection([In(1, "/media/JAV"), In(2, "/media/jav"), In(3, null)]);
+        void Click(string label) => cut.FindAll("button").First(b => b.TextContent.Trim().StartsWith(label, StringComparison.Ordinal)).Click();
+        List<string> Shown() => [.. new[] { "AAA-001", "AAA-002", "AAA-003" }.Where(code => cut.FindAll(".poster-card").Any(c => c.TextContent.Contains(code)))];
+
+        Click("Filter");
+        Click("Library");
+        Click("JAV");
+        Assert.Equal(["AAA-001"], Shown());
+
+        Click("JAV");
+        Assert.Equal(["AAA-002", "AAA-003"], Shown());
+    }
+
+    [Fact]
     public void ShowsEveryMovieNewestFirst_LinkingBackToTheActor()
     {
         var older = MovieOf(1);

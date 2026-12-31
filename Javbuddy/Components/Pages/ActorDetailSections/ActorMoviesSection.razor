@@ -208,7 +208,7 @@
         libraryNames = Movies
             .Where(m => !string.IsNullOrWhiteSpace(m.LocalRootPath))
             .Select(m => m.LocalRootPath!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Distinct()
             .OrderBy(l => l)
             .ToList();
     }
