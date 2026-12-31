@@ -38,10 +38,7 @@ public partial class _20261231103004_AddNfoSettings : Migration
                     .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
                 AutoResolveDrift = table.Column<string>(type: "text", nullable: false)
             },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_NfoSettings", x => x.Id);
-            });
+            constraints: table => table.PrimaryKey("PK_NfoSettings", x => x.Id));
     }
 
     /// <inheritdoc />

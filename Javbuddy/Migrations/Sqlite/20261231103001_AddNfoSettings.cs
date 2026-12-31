@@ -37,10 +37,7 @@ public partial class _20261231103001_AddNfoSettings : Migration
                     .Annotation("Sqlite:Autoincrement", true),
                 AutoResolveDrift = table.Column<string>(type: "TEXT", maxLength: 20, nullable: false)
             },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_NfoSettings", x => x.Id);
-            });
+            constraints: table => table.PrimaryKey("PK_NfoSettings", x => x.Id));
     }
 
     /// <inheritdoc />
