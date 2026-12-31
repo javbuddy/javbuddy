@@ -49,7 +49,8 @@ public enum MovieFeatureFilterOption
     // Appended for the same cookie reason. Superseded by the Scenes count range
     // (MovieCountSelection); never offered, and MovieGridFilterMigrations.MigrateLegacyHasScenes converts it on load.
     HasScenes,
-    // Appended for the same cookie reason. A movie with any VR / 3D format (Movie.IsVr).
+    // Appended for the same cookie reason. A movie with any VR / 3D format (Movie.IsVr): offered as "Any VR / 3D" in the
+    // VR / 3D format group, and combined with its formats (MovieFilterPredicates.WhereVrFormats).
     Vr,
     // Appended for the same cookie reason. A linked actor who is a favorite / retired.
     HasFavoriteActor,

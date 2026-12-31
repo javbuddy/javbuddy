@@ -76,7 +76,6 @@ public class MovieFilterPredicatesTests
     [InlineData(MovieFeatureFilterOption.HasFavoriteScene, "F-FAVSCENE")]
     [InlineData(MovieFeatureFilterOption.UnmatchedActors, "F-UNMATCHED")]
     [InlineData(MovieFeatureFilterOption.MissingCast, "F-NOCAST")]
-    [InlineData(MovieFeatureFilterOption.Vr, "F-VR")]
     [InlineData(MovieFeatureFilterOption.BlacklistedFromCleanup, "F-BLACKLISTED")]
     [InlineData(MovieFeatureFilterOption.SnoozedInCleanup, "F-SNOOZED")]
     public void WhereFeatures_AppliesEachOption(MovieFeatureFilterOption feature, string expectedCodes)
@@ -161,6 +160,25 @@ public class MovieFilterPredicatesTests
         Assert.Equal(["4K", "HD"], Codes(MovieFilterPredicates.WhereCodecs(movies, codecs)));
         Assert.Equal(["8K", "SD"], Codes(MovieFilterPredicates.WhereStudios(movies, ["S1"])));
         Assert.Equal(5, Codes(MovieFilterPredicates.WhereStudios(movies, null)).Count);
+    }
+
+    [Fact]
+    public void WhereVrFormats_TheVrFeatureMatchesAnyFormat_AndWidensTheSelectedOnes()
+    {
+        var movies = new[]
+        {
+            new Movie { Code = "SBS", LocalFileSizeBytes = 1, VrType = VrFormat.Vr180Sbs },
+            new Movie { Code = "3D", LocalFileSizeBytes = 1, VrType = VrFormat.ThreeDHsbs },
+            new Movie { Code = "FLAT", LocalFileSizeBytes = 1 },
+            new Movie { Code = "WANTED" },
+        }.AsQueryable();
+        List<string> Match(string[]? formats, params MovieFeatureFilterOption[] features) => Codes(MovieFilterPredicates.WhereVrFormats(movies, formats, features));
+
+        Assert.Equal(4, Match(null).Count);
+        Assert.Equal(["3D", "SBS"], Match(null, MovieFeatureFilterOption.Vr));
+        Assert.Equal(["3D", "SBS"], Match([VrFormat.Vr180Sbs], MovieFeatureFilterOption.Vr));
+        Assert.Equal(["3D", "FLAT", "SBS"], Match([VrFormat.Flat], MovieFeatureFilterOption.Vr));
+        Assert.Equal(["SBS"], Match([VrFormat.Vr180Sbs], MovieFeatureFilterOption.Favorites));
     }
 
     [Fact]

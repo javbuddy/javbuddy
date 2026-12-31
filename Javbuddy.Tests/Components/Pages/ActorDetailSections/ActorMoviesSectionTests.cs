@@ -22,6 +22,7 @@ public class ActorMoviesSectionTests : BunitContext
         Services.AddSingleton(movieService);
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(StandIns.WatchHistory());
+        JSInterop.AllowEscapeKeys();
         module = JSInterop.SetupModule(GridModule);
         module.Mode = JSRuntimeMode.Loose;
         module.Setup<bool>("init", _ => true).SetResult(true);
@@ -61,6 +62,29 @@ public class ActorMoviesSectionTests : BunitContext
         Assert.Contains("No movies in your library are matched to this actor yet.", cut.Markup);
         Assert.Empty(cut.FindAll(".poster-card"));
         Assert.DoesNotContain(cut.FindAll("button"), b => b.TextContent.Contains("Wanted ("));
+    }
+
+    [Fact]
+    public void VrFormatFilter_NarrowsTheLoadedMovies()
+    {
+        Movie With(int id, string? vrType)
+        {
+            var movie = MovieOf(id);
+            (movie.LocalFileSizeBytes, movie.VrType) = (1, vrType);
+            return movie;
+        }
+        var cut = RenderSection([With(1, VrFormat.Vr180Sbs), With(2, VrFormat.ThreeDHsbs), With(3, null)]);
+        void Click(string label) => cut.FindAll("button").First(b => b.TextContent.Trim().StartsWith(label)).Click();
+        List<string> Shown() => [.. new[] { "AAA-001", "AAA-002", "AAA-003" }.Where(code => cut.FindAll(".poster-card").Any(c => c.TextContent.Contains(code)))];
+
+        Click("Filter");
+        Click("Video");
+        Click("VR / 3D format");
+        Click("VR180 SBS");
+        Assert.Equal(["AAA-001"], Shown());
+
+        Click("Any VR / 3D");
+        Assert.Equal(["AAA-001", "AAA-002"], Shown());
     }
 
     [Fact]

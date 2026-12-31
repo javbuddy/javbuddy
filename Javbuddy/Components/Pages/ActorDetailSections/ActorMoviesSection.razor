@@ -107,6 +107,7 @@
     private MovieRangeOptions rangeOptions = MovieRangeOptions.None;
     private List<string> libraryNames = new();
     private List<string> availableCodecs = new();
+    private List<string> availableVrFormats = new();
     private List<string> availableStudios = new();
     private List<string> availableGenres = new();
     private string? seenRouteName;
@@ -142,6 +143,7 @@
                 // The page empties the list while it loads an actor; the user's count and range filters are only
                 // matched against the choices once the movies are there.
                 availableCodecs = new();
+                availableVrFormats = new();
                 availableStudios = new();
                 availableGenres = new();
                 libraryNames = new();
@@ -177,6 +179,8 @@
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(c => c)
             .ToList();
+
+        availableVrFormats = VrFormat.Present(Movies.Select(m => m.VrType));
 
         availableStudios = Movies
             .Where(m => !string.IsNullOrWhiteSpace(m.MetaStudio))
@@ -247,6 +251,7 @@
         query = MovieFilterPredicates.WhereContentTypes(query.AsQueryable(), filters.ContentTypes);
         query = MovieFilterPredicates.WhereNotContentTypes(query.AsQueryable(), filters.ExcludedContentTypes);
         query = MovieFilterPredicates.WhereCodecs(query.AsQueryable(), filters.Codecs);
+        query = MovieFilterPredicates.WhereVrFormats(query.AsQueryable(), filters.VrFormats, filters.Features);
         query = MovieFilterPredicates.WhereStudios(query.AsQueryable(), filters.Studios);
         query = MovieFilterPredicates.WhereNotStudios(query.AsQueryable(), filters.ExcludedStudios);
 
@@ -336,6 +341,7 @@
     {
         LibraryNames = libraryNames,
         Codecs = availableCodecs,
+        VrFormats = availableVrFormats,
         Studios = availableStudios,
         Genres = availableGenres,
         Counts = countOptions,

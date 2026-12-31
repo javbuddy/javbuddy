@@ -51,6 +51,21 @@ public static class MovieFilterPredicates
     public static IQueryable<Movie> WhereCodecs(IQueryable<Movie> query, IReadOnlyCollection<string>? codecs) =>
         codecs is { Count: > 0 } ? query.Where(m => m.MediaVideoCodec != null && codecs.Contains(m.MediaVideoCodec)) : query;
 
+    /// <summary>A movie matches when its primary version has any of the selected VR / 3D formats, or with
+    /// <see cref="VrFormat.Flat"/> selected, when it has a video without one. The <see cref="MovieFeatureFilterOption.Vr"/>
+    /// feature is the same group's "any format", so it widens the selection here instead of narrowing it in <see cref="WhereFeatures"/>.</summary>
+    public static IQueryable<Movie> WhereVrFormats(IQueryable<Movie> query, IReadOnlyCollection<string>? formats, IReadOnlyCollection<MovieFeatureFilterOption>? features)
+    {
+        var any = features?.Contains(MovieFeatureFilterOption.Vr) == true;
+        var selected = formats ?? [];
+        if (!any && selected.Count == 0) return query;
+
+        var flat = selected.Contains(VrFormat.Flat);
+        return query.Where(m =>
+            (m.VrType != null && (any || selected.Contains(m.VrType))) ||
+            (flat && m.VrType == null && m.LocalFileSizeBytes != null));
+    }
+
     public static IQueryable<Movie> WhereStudios(IQueryable<Movie> query, IReadOnlyCollection<string>? studios) =>
         studios is { Count: > 0 } ? query.Where(m => m.MetaStudio != null && studios.Contains(m.MetaStudio)) : query;
 
@@ -180,7 +195,8 @@ public static class MovieFilterPredicates
         return (directNames, parentNames);
     }
 
-    /// <summary>Every selected Features option must hold (AND across the group).</summary>
+    /// <summary>Every selected Features option must hold (AND across the group), except
+    /// <see cref="MovieFeatureFilterOption.Vr"/>, which <see cref="WhereVrFormats"/> applies.</summary>
     /// <param name="now">The current UTC time, for <see cref="MovieFeatureFilterOption.SnoozedInCleanup"/>.</param>
     /// <param name="trickplaySets">The stored trickplay sets, for <see cref="MovieFeatureFilterOption.HasTrickplay"/>.</param>
     public static IQueryable<Movie> WhereFeatures(IQueryable<Movie> query, IReadOnlyCollection<MovieFeatureFilterOption>? features, DateTime now, IQueryable<TrickplaySet>? trickplaySets = null)
@@ -202,10 +218,6 @@ public static class MovieFilterPredicates
         if (features.Contains(MovieFeatureFilterOption.HasTrailers))
         {
             query = query.Where(m => m.MediaHasTrailerFile);
-        }
-        if (features.Contains(MovieFeatureFilterOption.Vr))
-        {
-            query = query.Where(m => m.VrType != null);
         }
         if (features.Contains(MovieFeatureFilterOption.MultipleVersions))
         {

@@ -18,6 +18,8 @@ public sealed class MovieGridFilterState
     public HashSet<MovieContentType> ExcludedContentTypes { get; private set; } = [];
     public HashSet<NfoDriftKind> NfoDriftKinds { get; private set; } = [];
     public HashSet<string> Codecs { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>VrFormat values, with VrFormat.Flat for a video that has none.</summary>
+    public HashSet<string> VrFormats { get; private set; } = [];
     public HashSet<string> Studios { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Labels { get; private set; } = [];
     public HashSet<string> Series { get; private set; } = [];
@@ -77,7 +79,8 @@ public sealed class MovieGridFilterState
         Watched: Watched.IsEmpty ? null : Watched,
         Labels: [.. Labels],
         Series: [.. Series],
-        Directors: [.. Directors]);
+        Directors: [.. Directors],
+        VrFormats: [.. VrFormats]);
 
     /// <summary>Applies a sort saved earlier, maybe by a version that offered other fields.</summary>
     public void ApplySavedSort(string field, bool descending) =>
@@ -85,7 +88,7 @@ public sealed class MovieGridFilterState
 
     public MovieGridSort ToSort() => new(SortField, SortDescending, RandomSortSeed);
 
-    private int ActiveFilterCount => Resolutions.Count + ScanTypes.Count + ContentTypes.Count + ExcludedContentTypes.Count + NfoDriftKinds.Count + Codecs.Count + Studios.Count + Labels.Count + Series.Count + Directors.Count + Genres.Count + Features.Count
+    private int ActiveFilterCount => Resolutions.Count + ScanTypes.Count + ContentTypes.Count + ExcludedContentTypes.Count + NfoDriftKinds.Count + Codecs.Count + VrFormats.Count + Studios.Count + Labels.Count + Series.Count + Directors.Count + Genres.Count + Features.Count
         + ActorIds.Count + ActorTagIds.Count + ActorAttributes.Count + Counts.Count + Ranges.Count + Watched.Count
         + ExcludedStudios.Count + ExcludedGenres.Count + ExcludedActorIds.Count + ExcludedActorTagIds.Count;
 
@@ -117,7 +120,7 @@ public sealed class MovieGridFilterState
             || !Labels.SetEquals(labels) || !Series.SetEquals(series) || !Directors.SetEquals(directors)
             || !Resolutions.SetEquals(resolutions) || !ContentTypes.SetEquals(contentTypes) || !Codecs.SetEquals(codecs) || !ActorTagIds.SetEquals(actorTags)
             || !ActorAttributes.SameAs(attributes) || Ranges != ranges || !Watched.IsEmpty
-            || ScanTypes.Count > 0 || ExcludedContentTypes.Count > 0 || NfoDriftKinds.Count > 0 || !Features.SetEquals(features)
+            || ScanTypes.Count > 0 || VrFormats.Count > 0 || ExcludedContentTypes.Count > 0 || NfoDriftKinds.Count > 0 || !Features.SetEquals(features)
             || ActorIds.Count > 0 || Counts != counts
             || ExcludedStudios.Count > 0 || ExcludedGenres.Count > 0 || ExcludedActorIds.Count > 0 || ExcludedActorTagIds.Count > 0;
         Status = target?.Status;
@@ -127,6 +130,7 @@ public sealed class MovieGridFilterState
         Directors = [.. directors];
         Resolutions = [.. resolutions];
         ScanTypes.Clear();
+        VrFormats.Clear();
         ContentTypes = [.. contentTypes];
         ExcludedContentTypes.Clear();
         NfoDriftKinds.Clear();
@@ -188,7 +192,7 @@ public sealed class MovieGridFilterState
         ActorAttributes, [.. ActorIds], ActorTagFilter: [.. ActorTagIds], MatchAllGenres: MatchAllGenres, MatchAllActorTags: MatchAllActorTags, Counts: Counts,
         Ranges: Ranges, ExcludedStudioFilter: [.. ExcludedStudios], ExcludedGenreFilter: [.. ExcludedGenres],
         ExcludedActorFilter: [.. ExcludedActorIds], ExcludedActorTagFilter: [.. ExcludedActorTagIds], ContentTypeFilter: [.. ContentTypes], ExcludedContentTypeFilter: [.. ExcludedContentTypes],
-        LabelFilter: [.. Labels], SeriesFilter: [.. Series], DirectorFilter: [.. Directors], Watched: Watched);
+        LabelFilter: [.. Labels], SeriesFilter: [.. Series], DirectorFilter: [.. Directors], Watched: Watched, VrFormatFilter: [.. VrFormats]);
 
     /// <summary>Applies a saved selection; a list the state doesn't carry (a cookie written before
     /// that filter existed) keeps its current value.</summary>
@@ -201,6 +205,7 @@ public sealed class MovieGridFilterState
         if (state.ContentTypeFilter is not null) ContentTypes = [.. state.ContentTypeFilter];
         if (state.ExcludedContentTypeFilter is not null) ExcludedContentTypes = [.. state.ExcludedContentTypeFilter];
         if (state.CodecFilter is not null) Codecs = new HashSet<string>(state.CodecFilter, StringComparer.OrdinalIgnoreCase);
+        if (state.VrFormatFilter is not null) VrFormats = [.. state.VrFormatFilter];
         if (state.StudioFilter is not null) Studios = new HashSet<string>(state.StudioFilter, StringComparer.OrdinalIgnoreCase);
         if (state.LabelFilter is not null) Labels = [.. state.LabelFilter];
         if (state.SeriesFilter is not null) Series = [.. state.SeriesFilter];
@@ -270,7 +275,8 @@ public sealed record MoviesViewState(
     List<string>? LabelFilter = null,
     List<string>? SeriesFilter = null,
     List<string>? DirectorFilter = null,
-    WatchedSelection? Watched = null)
+    WatchedSelection? Watched = null,
+    List<string>? VrFormatFilter = null)
 {
     public const string CookieName = "javbuddy-movies-view";
 

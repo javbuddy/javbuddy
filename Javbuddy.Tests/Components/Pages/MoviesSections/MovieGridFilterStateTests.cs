@@ -15,12 +15,27 @@ public class MovieGridFilterStateTests
         state.Features.Add(MovieFeatureFilterOption.Favorites);
         state.ActorIds.Add(7);
         state.ContentTypes.Add(MovieContentType.Decensored);
+        state.VrFormats.Add("VR180 SBS");
 
         var restored = new MovieGridFilterState();
         restored.Apply(state.ToViewState());
 
         Assert.Equal(JsonSerializer.Serialize(state.ToViewState()), JsonSerializer.Serialize(restored.ToViewState()));
         Assert.Equal([MovieContentType.Decensored], restored.ContentTypes);
+        Assert.Equal(["VR180 SBS"], restored.VrFormats);
+    }
+
+    // A view-state cookie from before the VR / 3D format filter; the cookie stores features as numbers.
+    [Fact]
+    public void ACookieFromBeforeTheVrFormats_KeepsItsVrFeature()
+    {
+        var cookie = JsonSerializer.Deserialize<MoviesViewState>("""{"FeatureFilter":[13]}""")!;
+        var state = new MovieGridFilterState();
+
+        state.Apply(cookie);
+
+        Assert.Equal([MovieFeatureFilterOption.Vr], state.Features);
+        Assert.Empty(state.VrFormats);
     }
 
     // A view-state cookie from before the title sort was removed (#626): the filters stay, the sort is the default one.
@@ -140,10 +155,12 @@ public class MovieGridFilterStateTests
         state.Studios.Add("S1");
         state.Genres.Add("G1");
         state.Codecs.Add("hevc");
+        state.VrFormats.Add("VR180 SBS");
 
         Assert.True(state.ClearBesidesNavigationTargets());
         Assert.Null(state.Status);
         Assert.Empty(state.Codecs);
+        Assert.Empty(state.VrFormats);
         Assert.Equal(("abc", "ABC"), (state.Text, state.CodePrefix));
         Assert.NotEmpty(state.Studios);
         Assert.NotEmpty(state.Genres);

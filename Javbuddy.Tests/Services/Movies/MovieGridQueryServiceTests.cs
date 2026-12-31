@@ -361,6 +361,33 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task VrFormats_MatchTheExactFormats_AndFlatOnlyMoviesWithAVideo()
+    {
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", LocalFileSizeBytes = 1, VrType = VrFormat.ThreeDHsbs },
+            new Movie { Code = "ABC-002", LocalFileSizeBytes = 1, VrType = VrFormat.Vr180Sbs },
+            new Movie { Code = "ABC-003", LocalFileSizeBytes = 1, VrType = VrFormat.Vr180Sbs },
+            new Movie { Code = "ABC-004", LocalFileSizeBytes = 1 },
+            new Movie { Code = "ABC-005", Status = MovieStatus.Missing });
+
+        Task<int> Count(params string[] formats) => service.CountAsync(new MovieGridFilter(VrFormats: formats));
+
+        Assert.Equal(5, await Count());
+        Assert.Equal(2, await Count(VrFormat.Vr180Sbs));
+        Assert.Equal(0, await Count(VrFormat.Vr180));
+        Assert.Equal(1, await Count(VrFormat.Flat));
+        Assert.Equal(2, await Count(VrFormat.Flat, VrFormat.ThreeDHsbs));
+        Assert.Equal([VrFormat.Vr180Sbs, VrFormat.ThreeDHsbs], (await service.GetLibraryOptionsAsync()).VrFormats);
+
+        // The DeoVR group editor's count.
+        var playable = new Movie { Code = "ABC-006", Status = MovieStatus.Got, LocalFileSizeBytes = 1, VrType = VrFormat.Vr360Tb };
+        playable.MovieFiles.Add(new MovieFile { FileName = "ABC-006.mp4", IsPrimary = true });
+        await factory.AddAsync(playable);
+        Assert.Equal(1, await service.CountWithFilesAsync(new MovieGridFilter(VrFormats: [VrFormat.Vr360Tb])));
+        Assert.Equal(0, await service.CountWithFilesAsync(new MovieGridFilter(VrFormats: [VrFormat.Flat])));
+    }
+
+    [Fact]
     public async Task StatusCounts_CountEveryVersionOfTheMatchingMovies_WhateverTheStatusFilter()
     {
         var versions = new Movie { Code = "ABC-001", Status = MovieStatus.Got, MetaStudio = "S1", FileCount = 2, LocalFileSizeBytes = 5_000_000_000 };

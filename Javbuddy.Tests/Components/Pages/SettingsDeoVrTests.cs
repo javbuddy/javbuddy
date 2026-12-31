@@ -185,7 +185,8 @@ public class SettingsDeoVrTests : InteractiveBunitContext
             ExcludedStudios: ["Idea Pocket"],
             ExcludedGenres: ["Solo"],
             ExcludedActorIds: [9],
-            Watched: new WatchedSelection { Plays = new IntRange(2, null), Last = LastWatchedFilter.PastMonth });
+            Watched: new WatchedSelection { Plays = new IntRange(2, null), Last = LastWatchedFilter.PastMonth },
+            VrFormats: ["VR180 SBS", "Flat"]);
         var groups = new DeoVrGroupService(dbFactory);
         var id = await groups.SaveAsync(0, "Rich", filter, "code", false);
         var cut = RenderPage();

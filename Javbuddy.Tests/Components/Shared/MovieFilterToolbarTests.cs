@@ -156,7 +156,8 @@ public class MovieFilterToolbarTests : BunitContext
         var filterBtn = cut.FindAll("button").First(b => b.TextContent.StartsWith("Filter"));
         filterBtn.Click();
 
-        // Subgroup "Resolution" toggle
+        // Section "Video", then its subgroup "Resolution"
+        cut.FindAll("button").First(b => b.TextContent.StartsWith("Video")).Click();
         var resBtn = cut.FindAll("button").First(b => b.TextContent.StartsWith("Resolution"));
         resBtn.Click();
 
@@ -376,6 +377,7 @@ public class MovieFilterToolbarTests : BunitContext
         cut.FindAll("button").First(b => b.TextContent.Contains("Filter")).Click();
 
         Assert.Contains("Studio", cut.Markup);
+        Assert.DoesNotContain("Video", cut.Markup);
         Assert.DoesNotContain("Resolution", cut.Markup);
         Assert.DoesNotContain("Scan Type", cut.Markup);
         Assert.DoesNotContain("Features", cut.Markup);
@@ -592,6 +594,57 @@ public class MovieFilterToolbarTests : BunitContext
 
         Assert.Empty(cut.FindAll(".multiselect-excluded"));
         Assert.Null(cut.FindAll("button.sort-dropdown-subitem").Single().GetAttribute("title"));
+    }
+
+    [Fact]
+    public void VideoSection_HoldsAndCountsResolutionScanTypeCodecVrFormatBitrateAndFileSize_ButNotContentType()
+    {
+        var state = new MovieGridFilterState { Ranges = new MovieRangeSelection { BitrateMbps = new IntRange(5, null), FileSizeGb = new IntRange(10, null) } };
+        state.Resolutions.Add(MovieResolutionFilterOption.Hd);
+        state.ScanTypes.Add(MovieScanTypeFilterOption.Progressive);
+        state.Codecs.Add("AVC");
+        state.VrFormats.Add("VR180 SBS");
+        state.Features.Add(MovieFeatureFilterOption.Vr);
+        state.ContentTypes.Add(MovieContentType.Uncensored);
+        var cut = RenderToolbar(state, p => p
+            .Add(x => x.Choices, new MovieFilterChoices { Codecs = ["AVC"], VrFormats = ["VR180 SBS"], Ranges = new MovieRangeOptions { BitrateMbps = new RangeBounds(1, 40), FileSizeGb = new RangeBounds(1, 50) } }));
+        List<string> Headers() => [.. cut.FindAll("button.sort-dropdown-item").Select(b => b.TextContent)];
+
+        OpenFilterMenu(cut);
+        var closed = Headers();
+        cut.FindAll("button").First(b => b.TextContent.StartsWith("Video (7)")).Click();
+
+        Assert.Contains(closed, h => h.StartsWith("Content Type"));
+        // "Any VR / 3D" is stored as a feature, but counts here.
+        Assert.Contains(closed, h => h.StartsWith("Features") && !h.Contains('('));
+        Assert.Collection(Headers().Where(h => !closed.Contains(h) && !h.StartsWith("Video")),
+            h => Assert.StartsWith("Resolution", h),
+            h => Assert.StartsWith("Scan Type", h),
+            h => Assert.StartsWith("Codec", h),
+            h => Assert.StartsWith("VR / 3D format (2)", h),
+            h => Assert.StartsWith("Bitrate (5–40 Mbps)", h),
+            h => Assert.StartsWith("File size (10–50 GB)", h));
+    }
+
+    [Fact]
+    public void VrFormats_AreHiddenWithoutVrMovies_UnlessASavedFilterIsOn()
+    {
+        List<string> Options(MovieGridFilterState state)
+        {
+            var cut = RenderToolbar(state);
+            OpenFilterMenu(cut);
+            cut.FindAll("button").First(b => b.TextContent.StartsWith("Video")).Click();
+            cut.FindAll("button").FirstOrDefault(b => b.TextContent.StartsWith("VR / 3D format"))?.Click();
+            return [.. cut.FindAll("button.sort-dropdown-subitem").Select(b => b.TextContent.Replace("✓", "").Trim())];
+        }
+        var anyVr = new MovieGridFilterState();
+        anyVr.Features.Add(MovieFeatureFilterOption.Vr);
+        var savedFormat = new MovieGridFilterState();
+        savedFormat.VrFormats.Add("VR360 TB");
+
+        Assert.Empty(Options(new MovieGridFilterState()));
+        Assert.Equal(["Any VR / 3D", "Flat"], Options(anyVr));
+        Assert.Equal(["Any VR / 3D", "VR360 TB", "Flat"], Options(savedFormat));
     }
 
     [Fact]

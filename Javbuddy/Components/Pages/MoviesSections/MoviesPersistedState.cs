@@ -33,6 +33,7 @@ public sealed record MoviesPersistedState(
     List<string> LibraryNames,
     List<string> DownloadingCodes,
     List<string> AvailableCodecs,
+    List<string> AvailableVrFormats,
     ActorAttributeOptions ActorAttributeOptions,
     MovieCountOptions CountOptions,
     MoviesViewState Filters,
