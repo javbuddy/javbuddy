@@ -592,7 +592,9 @@ public static class ImageConverter
         var width = Math.Max(1, (int)Math.Round(source.Width * scale));
         var height = Math.Max(1, (int)Math.Round(source.Height * scale));
 
-        return source.Resize(new SKImageInfo(width, height), SKSamplingOptions.Default);
+        // SKSamplingOptions.Default is nearest-neighbour, which leaves fine detail jagged; mipmaps average it. Without the
+        // source's colour space the result is untagged, and a wide-gamut image then shows in duller colours.
+        return source.Resize(WithSize(source.Info, new SKSizeI(width, height)), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
     }
 
     /// <summary>Like Downscale, but takes ownership of source: returns it unchanged when it

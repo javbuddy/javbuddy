@@ -14,6 +14,7 @@ Conventions:
 ### Fixed
 
 - **The colours of a hover preview no longer jump while it plays.** With some graphics cards, Chrome on Windows kept switching how it drew the preview of a scene, highlight or apex, and one of the two ways showed slightly wrong colours. Existing previews are fine and aren't made again.
+- **Thumbnails are smooth and keep their colors.** Shrunk images, such as posters, covers, actor portraits and photos, looked jagged in fine detail like hair, because most of the original's pixels were skipped instead of averaged. Images with a wide-gamut color profile, such as Display P3 or Adobe RGB, also came out in duller colors. Images that are already cached stay as they are: to have them made again, use **Purge Cache** on **System > Status** once after updating. They are then converted again as they're needed, or all at once by the **Image Cache** task. (#784)
 
 ## [1.0.0-rc.3] - 2026-12-31
 

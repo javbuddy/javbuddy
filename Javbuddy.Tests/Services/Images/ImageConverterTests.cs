@@ -530,6 +530,53 @@ public class ImageConverterTests
         Assert.InRange(fullWidth, 1797, 1801);
     }
 
+    [Fact]
+    public void ConvertBytesToBothWebP_Thumb_AveragesFineDetailInsteadOfSkippingPixels()
+    {
+        using var stripes = new SKBitmap(1110, 690);
+        using (var canvas = new SKCanvas(stripes))
+        using (var paint = new SKPaint { Color = SKColors.White, IsAntialias = false })
+        {
+            canvas.Clear(SKColors.Black);
+            for (var x = 0; x < stripes.Width; x += 2) canvas.DrawRect(x, 0, 1, stripes.Height, paint);
+        }
+        using var source = stripes.Encode(SKEncodedImageFormat.Png, 100);
+
+        var (thumbBytes, _) = ImageConverter.ConvertBytesToBothWebP(source.ToArray());
+
+        using var thumb = SKBitmap.Decode(thumbBytes);
+        Assert.Equal(ImageConverter.ThumbMaxEdge, thumb.Width);
+        Assert.All(thumb.Pixels, pixel => Assert.InRange(pixel.Green, 110, 145));
+    }
+
+    [Fact]
+    public void ConvertBytesToBothWebP_Thumb_KeepsTheColoursOfAWideGamutImage()
+    {
+        using var displayP3 = SKColorSpace.CreateRgb(SKColorSpaceTransferFn.Srgb, SKColorSpaceXyz.DisplayP3);
+        using var wideGamut = new SKBitmap(new SKImageInfo(1000, 500, SKColorType.Rgba8888, SKAlphaType.Premul, displayP3));
+        using (var canvas = new SKCanvas(wideGamut)) canvas.Clear(new SKColor(220, 60, 40));
+        using var source = wideGamut.Encode(SKEncodedImageFormat.Png, 100);
+
+        var (thumbBytes, _) = ImageConverter.ConvertBytesToBothWebP(source.ToArray());
+
+        var expected = CenterPixelInSrgb(source.ToArray());
+        var actual = CenterPixelInSrgb(thumbBytes);
+        Assert.InRange(actual.Red, expected.Red - 4, expected.Red + 4);
+        Assert.InRange(actual.Green, expected.Green - 4, expected.Green + 4);
+        Assert.InRange(actual.Blue, expected.Blue - 4, expected.Blue + 4);
+    }
+
+    /// <summary>The middle pixel as a browser shows it: converted from the image's colour profile, or taken as sRGB without one.</summary>
+    private static SKColor CenterPixelInSrgb(byte[] imageBytes)
+    {
+        using var codec = SKCodec.Create(new MemoryStream(imageBytes));
+        using var srgb = SKColorSpace.CreateSrgb();
+        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Premul, srgb);
+        using var bitmap = new SKBitmap(info);
+        Assert.Equal(SKCodecResult.Success, codec.GetPixels(info, bitmap.GetPixels()));
+        return bitmap.GetPixel(info.Width / 2, info.Height / 2);
+    }
+
     // dropped the SKImage.FromBitmap pixel copy before each encode — the encoded bytes
     // must be exactly what the FromBitmap path produced.
     [Fact]
