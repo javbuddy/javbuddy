@@ -345,6 +345,7 @@
 
 /* What was watched on a day */
 .wr-card ::deep .wr-picked { animation: wrapped-card-in 0.25s ease-out; }
+.wr-card ::deep .wr-picked-waits { visibility: hidden; animation: none; }
 .wr-card ::deep .wr-picked-head { display: flex; align-items: center; gap: 12px; height: 34px; margin-bottom: 8px; font-size: 22px; }
 .wr-tall ::deep .wr-picked-head { gap: 8px; font-size: 16px; }
 .wr-card ::deep .wr-picked-buttons { display: flex; gap: 6px; margin-left: auto; }

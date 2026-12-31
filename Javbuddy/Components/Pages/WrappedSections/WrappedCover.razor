@@ -25,13 +25,16 @@ else
 
     [Parameter] public bool Linked { get; set; } = true;
 
+    /// <summary>The browser has the picture already, so it is drawn along with its place.</summary>
+    [Parameter] public bool Preloaded { get; set; }
+
     private string? Style => Width is { } width ? $"width:{width}px" : null;
 
     private RenderFragment Picture => @<text>
         <span class="wr-cover-code">@Movie.Code</span>
         @if (!Movie.Deleted)
         {
-            <img @key="Movie.Code" class="wr-cover-image" src="@(Large ? $"/image-cache/{Uri.EscapeDataString(Movie.Code)}/poster/full" : MoviePosterText.ThumbUrl(Movie.Code, null))" alt="" decoding="async" onerror="this.style.visibility='hidden'" />
+            <img @key="Movie.Code" class="wr-cover-image" src="@(Large ? $"/image-cache/{Uri.EscapeDataString(Movie.Code)}/poster/full" : MoviePosterText.ThumbUrl(Movie.Code, null))" alt="" decoding="@(Preloaded ? "sync" : "async")" onerror="this.style.visibility='hidden'" />
         }
     </text>;
 }
