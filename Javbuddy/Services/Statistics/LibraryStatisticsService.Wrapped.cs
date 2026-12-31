@@ -247,12 +247,12 @@ public sealed partial class LibraryStatisticsService
         WrappedStory?[] stories =
         [
             WrappedFavorites.Returned(input),
-            waited.Play is null ? null : Story(waited.Play, WrappedText.Span(waited.Play.StartedAt - waited.Added), $"until {waited.Play.Code} had its first play"),
-            fastest.Play is null ? null : Story(fastest.Play, WrappedText.Duration(fastest.After.TotalSeconds), $"from grabbing {fastest.Play.Code} to playing it"),
+            waited.Play is null ? null : Story(waited.Play, "Worth the wait?", $"{waited.Play.Code} spent {WrappedText.Span(waited.Play.StartedAt - waited.Added)} on the shelf"),
+            fastest.Play is null ? null : Story(fastest.Play, "Hot off the press", $"{fastest.Play.Code}, played {WrappedText.Duration(fastest.After.TotalSeconds)} after the grab"),
         ];
-        return new WrappedDiscoveries(added.Actors, added.FirstWatched, [.. stories.OfType<WrappedStory>()]);
+        return new WrappedDiscoveries(added.Count, added.Top, [.. stories.OfType<WrappedStory>()]);
 
-        static WrappedStory Story(WrappedPlayback play, string value, string text) => new(new WrappedMovie(play.Code, false), value, text);
+        static WrappedStory Story(WrappedPlayback play, string title, string text) => new(new WrappedMovie(play.Code, false), title, text);
     }
 
     private async Task<WrappedLibrary?> WrappedLibraryAsync(AppDbContext db, WrappedInput input, DateTime from, DateTime to, CancellationToken ct)

@@ -54,7 +54,7 @@
 .wr-theme-actors { --wr-bg: #0d5c46; --wr-ink: #eafff4; --wr-hi: #b7f36b; --wr-dim: #a8d8c4; }
 .wr-theme-clips { --wr-bg: #f7b5cd; --wr-ink: #2a0714; --wr-hi: #c2185b; --wr-dim: #7a3350; }
 .wr-theme-taste { --wr-bg: #ff8c42; --wr-ink: #1f0d00; --wr-hi: #fff3d6; --wr-dim: #6b3200; }
-.wr-theme-discoveries { --wr-bg: #c9f0e4; --wr-ink: #05261d; --wr-hi: #d6322b; --wr-dim: #3d6a5d; }
+.wr-theme-discoveries { --wr-bg: #ece4dc; --wr-ink: #1c1315; --wr-hi: #b3263a; --wr-dim: #6d5a56; }
 .wr-theme-library { --wr-bg: #2a2d34; --wr-ink: #f3f4f6; --wr-hi: #2fd07a; --wr-dim: #aeb4c0; }
 .wr-theme-records { --wr-bg: #5b1220; --wr-ink: #ffeedd; --wr-hi: #ffb547; --wr-dim: #dca9a4; }
 .wr-theme-viewer { --wr-bg: #0c0c0e; --wr-ink: #fff6e0; --wr-hi: #ffd23f; --wr-dim: #a9a392; }
@@ -762,18 +762,93 @@
     to { clip-path: inset(-2px -2px -12px); }
 }
 
-/* Discoveries */
-.wr-wide ::deep .wr-new { position: absolute; left: 56px; top: 92px; bottom: 44px; display: flex; flex-direction: column; width: 560px; }
-.wr-card ::deep .wr-new-actors { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
-.wr-tall ::deep .wr-new-actors { gap: 6px; margin: 20px 0 16px; }
-.wr-card ::deep .wr-stuck { margin-top: auto; font-size: 24px; }
-.wr-tall ::deep .wr-stuck { font-size: 17px; }
-.wr-card ::deep .wr-stories { display: flex; flex-direction: column; }
-.wr-wide ::deep .wr-stories { position: absolute; left: 690px; right: 56px; top: 98px; bottom: 44px; justify-content: space-between; }
-.wr-tall ::deep .wr-stories { gap: 12px; margin-top: auto; }
-.wr-card ::deep .wr-story-movie { display: flex; align-items: center; gap: 22px; }
-.wr-tall ::deep .wr-story-movie { gap: 14px; }
-.wr-wide ::deep .wr-story-movie .wr-fact b { font-size: 38px; }
+/* Discoveries: a magazine, with the one watched longest on its cover */
+.wr-card ::deep .wr-magazine { display: contents; }
+.wr-card ::deep .wr-issue { position: absolute; overflow: hidden; color: #fff; box-shadow: 0 18px 38px rgb(40 15 15 / 0.4); }
+.wr-wide ::deep .wr-issue { left: 56px; top: 92px; width: 372px; height: 500px; }
+.wr-tall ::deep .wr-issue { left: 45px; top: 80px; width: 300px; height: 380px; }
+.wr-card ::deep .wr-issue::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, rgb(255 255 255 / 0.22), transparent 30%), linear-gradient(rgb(15 5 12 / 0.35), transparent 26%, transparent 42%, rgb(15 5 12 / 0.88)), linear-gradient(90deg, rgb(15 5 12 / 0.5), transparent 42%, transparent 58%, rgb(15 5 12 / 0.5)); }
+.wr-card ::deep .wr-issue > :not(img) { z-index: 1; }
+.wr-card ::deep .wr-issue h2, .wr-card ::deep .wr-line b, .wr-card ::deep .wr-star-name, .wr-card ::deep .wr-inside-title { font-family: Georgia, "Times New Roman", serif; font-weight: 700; }
+.wr-card ::deep .wr-issue h2 { position: absolute; left: 0; right: 0; top: 14px; font-size: 71px; letter-spacing: -0.045em; line-height: 1; text-align: center; white-space: nowrap; }
+.wr-tall ::deep .wr-issue h2 { top: 11px; font-size: 57px; }
+.wr-card ::deep .wr-issue-date { position: absolute; left: 20px; right: 20px; top: 90px; display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; line-height: 1.3; }
+.wr-tall ::deep .wr-issue-date { left: 16px; right: 16px; top: 71px; font-size: 11.5px; }
+.wr-card ::deep .wr-lines { position: absolute; left: 18px; right: 18px; top: 196px; }
+.wr-tall ::deep .wr-lines { left: 14px; right: 14px; top: 136px; }
+.wr-card ::deep .wr-line { position: absolute; display: block; width: 138px; line-height: 1.25; text-shadow: 0 1px 3px rgb(0 0 0 / 0.6), 0 1px 9px rgb(0 0 0 / 0.6); }
+.wr-tall ::deep .wr-line { width: 116px; }
+.wr-card ::deep .wr-line > * { display: block; }
+.wr-card ::deep .wr-line b { font-size: 21px; line-height: 1.1; white-space: nowrap; }
+.wr-tall ::deep .wr-line b { font-size: 17px; }
+.wr-card ::deep .wr-line span { font-size: 14px; }
+.wr-tall ::deep .wr-line span { font-size: 11.5px; }
+.wr-card ::deep .wr-line-star { left: 0; top: 0; }
+.wr-card ::deep .wr-line-star b { color: #ffd9a0; font-size: 40px; }
+.wr-tall ::deep .wr-line-star b { font-size: 31px; }
+.wr-card ::deep .wr-line:nth-child(2) { right: 0; top: 40px; text-align: right; }
+.wr-card ::deep .wr-line:nth-child(2) b { display: flex; justify-content: flex-end; }
+.wr-card ::deep .wr-line:nth-child(3) { left: 0; top: 218px; width: 220px; }
+.wr-tall ::deep .wr-line:nth-child(3) { top: 180px; width: 176px; }
+.wr-card ::deep .wr-line:nth-child(4) { left: 0; top: 94px; }
+.wr-tall ::deep .wr-line:nth-child(4) { top: 70px; }
+.wr-card ::deep .wr-star-name { position: absolute; left: 18px; right: 18px; bottom: 92px; overflow: hidden; font-style: italic; letter-spacing: -0.03em; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.wr-tall ::deep .wr-star-name { left: 14px; right: 14px; bottom: 66px; }
+.wr-card ::deep .wr-barcode { position: absolute; right: 18px; bottom: 24px; width: 78px; height: 44px; border: 5px solid #fff; background: repeating-linear-gradient(90deg, #111 0 2px, #fff 2px 4px, #111 4px 5px, #fff 5px 8px); }
+.wr-tall ::deep .wr-barcode { right: 14px; bottom: 18px; width: 62px; height: 36px; border-width: 4px; }
+
+.wr-wide ::deep .wr-inside { position: absolute; left: 476px; right: 56px; top: 92px; bottom: 38px; }
+.wr-tall ::deep .wr-inside { position: absolute; left: 24px; right: 24px; top: 482px; bottom: 24px; }
+.wr-card ::deep .wr-inside-title { font-size: 46px; letter-spacing: -0.03em; line-height: 1; }
+.wr-card ::deep .wr-inside > .wr-dim { margin: 4px 0 12px; font-size: 17px; }
+.wr-card ::deep .wr-faces { display: grid; grid-template-columns: repeat(var(--wr-columns), minmax(0, 1fr)); gap: 9px; }
+.wr-tall ::deep .wr-faces { gap: 5px 4px; }
+.wr-card ::deep .wr-face { align-self: start; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: 1.2; text-align: left; cursor: pointer; }
+.wr-card ::deep .wr-face-photo { position: relative; display: grid; place-items: center; height: var(--wr-face); overflow: hidden; color: #fff; font-weight: 700; }
+.wr-card ::deep .wr-face > b { display: block; max-height: 2.3em; margin-top: 4px; overflow: hidden; font-size: 12px; line-height: 1.15; }
+.wr-tall ::deep .wr-face > b { margin-top: 2px; font-size: 8.5px; letter-spacing: -0.02em; }
+.wr-card ::deep .wr-face-date { display: block; color: var(--wr-dim); font-size: 11px; }
+.wr-tall ::deep .wr-face-date { display: none; }
+.wr-card ::deep .wr-face:focus-visible { outline: 2px solid var(--wr-ink); outline-offset: 3px; }
+.wr-card ::deep .wr-face[aria-pressed=true] .wr-face-photo { box-shadow: 0 0 0 3px var(--wr-hi); }
+.wr-card ::deep .wr-face[aria-pressed=true] > b { color: var(--wr-hi); }
+@media (hover: hover) {
+    .wr-card ::deep .wr-face:hover .wr-face-photo { box-shadow: 0 0 0 3px var(--wr-hi); }
+    .wr-card ::deep .wr-face:hover > b { color: var(--wr-hi); }
+}
+.wr-card ::deep .wr-inside .wr-together { position: absolute; left: 0; right: 0; top: auto; bottom: 0; }
+.wr-card ::deep .wr-inside .wr-together > div { display: flex; gap: 18px; align-items: center; justify-content: flex-start; }
+.wr-tall ::deep .wr-inside .wr-together > div { gap: 12px; }
+.wr-card ::deep .wr-inside .wr-together p { min-width: 0; margin: 0; font-size: 15px; }
+.wr-tall ::deep .wr-inside .wr-together p { font-size: 11.5px; }
+.wr-card ::deep .wr-inside .wr-together p > b { white-space: normal; }
+.wr-card ::deep .wr-inside .wr-together-movies { flex: none; display: flex; gap: 6px; }
+.wr-card ::deep .wr-inside .wr-together .wr-cover { width: 42px; }
+.wr-tall ::deep .wr-inside .wr-together-movies { gap: 4px; }
+.wr-tall ::deep .wr-inside .wr-together .wr-cover { width: 31px; }
+
+/* The issue, its lines, then page by page. See wrapped-month-unrolls, and the taste card for why the colors fade. */
+.wr-card ::deep .wr-issue { animation: wrapped-issue-rises 0.6s 0.1s backwards cubic-bezier(0.2, 0.8, 0.3, 1); }
+.wr-card ::deep .wr-star-name { animation: wrapped-line-shows 0.35s 0.65s backwards; }
+.wr-card ::deep .wr-line > * { animation: wrapped-line-shows 0.35s 0.85s backwards; }
+.wr-card ::deep .wr-line:nth-child(2) > * { animation-delay: 1s; }
+.wr-card ::deep .wr-line:nth-child(3) > * { animation-delay: 1.15s; }
+.wr-card ::deep .wr-line:nth-child(4) > * { animation-delay: 1.3s; }
+.wr-card ::deep .wr-inside > p { animation: wrapped-color-shows 0.3s 0.7s backwards; }
+.wr-card ::deep .wr-face-photo { animation: wrapped-movie-rises 0.3s calc(0.9s + var(--wr-turn) * 0.05s) backwards ease-out; }
+.wr-card ::deep .wr-face > b, .wr-card ::deep .wr-face-date { animation: wrapped-color-shows 0.25s calc(1.05s + var(--wr-turn) * 0.05s) backwards; }
+.wr-card ::deep .wr-inside .wr-together p { animation: none; }
+.wr-card ::deep .wr-inside .wr-together p > * { animation: wrapped-color-shows 0.3s calc(1.1s + var(--wr-faces) * 0.05s) backwards; }
+.wr-card ::deep .wr-inside .wr-together .wr-cover { animation-delay: calc(1.25s + var(--wr-faces) * 0.05s + var(--wr-turn) * 0.09s); }
+
+@keyframes wrapped-issue-rises {
+    from { clip-path: inset(calc(100% + 60px) -60px -60px); }
+    to { clip-path: inset(-60px); }
+}
+
+@keyframes wrapped-line-shows {
+    from { color: transparent; text-shadow: none; }
+}
 
 /* Library */
 .wr-card ::deep .wr-added { display: grid; gap: 5px; margin-top: 34px; }

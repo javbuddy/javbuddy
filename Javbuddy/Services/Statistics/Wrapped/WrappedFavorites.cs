@@ -248,15 +248,20 @@ public static class WrappedFavorites
         yield return mine.Code is null ? null : new WrappedExtra(WrappedText.Count(mine.Plays, "play"), $"of {mine.Clips} clips from {mine.Code}", mine.Plays / 5.0);
     }
 
-    /// <summary>The actors never watched before the year, the longest watched first, and when each was first.</summary>
-    public static (IReadOnlyList<ActorStat> Actors, DateTime FirstWatched)? NewActors(WrappedInput input)
+    /// <summary>How many actors were never watched before the year, and the ones of them watched longest.</summary>
+    public static (int Count, IReadOnlyList<WrappedNewActor> Top)? NewActors(WrappedInput input)
     {
+        const int Shown = 24;
         if (!input.HasHistory) return null;
         var known = input.Earlier.SelectMany(p => p.Actors).ToHashSet();
         var added = input.ActorSeconds(input.Playbacks).Where(a => !known.Contains(a.Id)).ToList();
-        return added.Count < WrappedLimits.NewActors
-            ? null
-            : (added, input.Playbacks.First(p => p.Actors.Contains(added[0].Id)).StartedAt);
+        return added.Count < WrappedLimits.NewActors ? null : (added.Count, [.. added.Take(Shown).Select(New)]);
+
+        WrappedNewActor New(ActorStat actor)
+        {
+            var first = input.Playbacks.First(p => p.Actors.Contains(actor.Id)).StartedAt;
+            return new WrappedNewActor(actor, first, Together(input, $"{actor.Name}, since {first.Day} {WrappedText.Month(first.Month)}", p => p.Actors.Contains(actor.Id)));
+        }
     }
 
     /// <summary>The movie played again after the longest time.</summary>
@@ -271,7 +276,7 @@ public static class WrappedFavorites
             last[play.Code] = play.StartedAt;
         }
         return longest is { } found
-            ? new WrappedStory(new WrappedMovie(found.Playback.Code, found.Playback.MovieId is null), WrappedText.Span(found.Away), $"until you went back to {found.Playback.Code}")
+            ? new WrappedStory(new WrappedMovie(found.Playback.Code, found.Playback.MovieId is null), "The comeback", $"{found.Playback.Code} returned after {WrappedText.Span(found.Away)}")
             : null;
     }
 

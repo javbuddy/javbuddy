@@ -65,7 +65,18 @@ function nearestDay(days, { clientX, clientY }) {
 
 // Ends when the pictures in it can be drawn, or after `longest` milliseconds.
 export async function picturesReady(container, longest) {
-    const ready = [...container?.querySelectorAll('img') ?? []].map(picture => picture.decode().catch(() => { }));
+    // Those that show only once something is picked load in the meantime.
+    const pictures = [...container?.querySelectorAll('img') ?? []].filter(picture => !picture.closest('.wr-together-off'));
+    const ready = pictures.map(async picture => {
+        await picture.decode().catch(() => { });
+        // Too small for its place, or missing: the other one stands in.
+        const { least, instead } = picture.dataset;
+        if (!instead || picture.naturalWidth >= Number(least)) return;
+        picture.removeAttribute('data-instead');
+        picture.style.visibility = '';
+        picture.src = instead;
+        await picture.decode().catch(() => { });
+    });
     await Promise.race([Promise.all(ready), new Promise(resolve => setTimeout(resolve, longest))]);
 }
 

@@ -6,7 +6,7 @@
     @foreach (var together in All)
     {
         <div @key="together" class="@(together == Shown ? null : "wr-together-off")">
-            <p><b>@together.Who</b><span>@Story(together)</span></p>
+            <p><b>@if (Link?.Invoke(together) is { } link) { <a href="@link">@together.Who</a> } else { @together.Who }</b><span>@Story(together)</span></p>
             <div class="wr-together-movies">
                 @foreach (var (index, movie) in together.Movies.Index())
                 {
@@ -22,6 +22,9 @@
 
     /// <summary>The one of them that shows.</summary>
     [Parameter, EditorRequired] public WrappedTogether Shown { get; set; } = default!;
+
+    /// <summary>Where the title of one leads, such as to the actor.</summary>
+    [Parameter] public Func<WrappedTogether, string?>? Link { get; set; }
 
     private static string Story(WrappedTogether together) => together.MovieCount == 1
         ? $"1 movie, for {WatchTimeFormat.Format(together.MostSeconds)}"

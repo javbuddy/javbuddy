@@ -104,12 +104,16 @@ public sealed record WrappedTaste(IReadOnlyList<WrappedShare> Tags, IReadOnlyLis
 /// <param name="Share">Of the time watched, from 0 to 1. A movie counts for each of its tags, so they can add up to more than 1.</param>
 public sealed record WrappedShare(string Name, double Share, WrappedTogether Together);
 
-/// <param name="NewActors">Those never watched before, the longest watched first.</param>
-/// <param name="FirstWatched">When the first of them was watched for the first time.</param>
+/// <param name="Count">Of all actors never watched before.</param>
+/// <param name="Top">The ones of them watched longest, the longest first.</param>
 /// <param name="Movies">Up to three movies with a story: one returned to, the one that waited longest, the fastest to be played.</param>
-public sealed record WrappedDiscoveries(IReadOnlyList<ActorStat> NewActors, DateTime FirstWatched, IReadOnlyList<WrappedStory> Movies);
+public sealed record WrappedDiscoveries(int Count, IReadOnlyList<WrappedNewActor> Top, IReadOnlyList<WrappedStory> Movies);
 
-public sealed record WrappedStory(WrappedMovie Movie, string Value, string Text);
+/// <param name="Actor">With the seconds watched as its value.</param>
+public sealed record WrappedNewActor(ActorStat Actor, DateTime FirstWatched, WrappedTogether Together);
+
+/// <summary>A movie on the cover of the magazine.</summary>
+public sealed record WrappedStory(WrappedMovie Movie, string Title, string Text);
 
 /// <param name="Watched">How many of the <paramref name="Added"/> were played by the end of the year.</param>
 /// <param name="FreedBytes">By deleting movies and removing scenes, as far as it is still saved.</param>
