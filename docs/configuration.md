@@ -284,7 +284,7 @@ It overrides, and locks, **Record what is watched** under **Watch history** on *
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `WatchHistory:Enabled` | `WatchHistory__Enabled` | `true` | Records how long movies and their clips run in Javbuddy's own players, for the Watched tab of **System > Statistics**, the Watched filters and sort orders, and the plays shown on movies and clips. Off, all of these are hidden and nothing more is recorded; what was recorded before is kept until you clear it. |
+| `WatchHistory:Enabled` | `WatchHistory__Enabled` | `true` | Records how long movies and their clips run in Javbuddy's own players, for the Watched tab of **System > Statistics** and the yearly recap, the Watched filters and sort orders, and the plays shown on movies and clips. Off, all of these are hidden and nothing more is recorded; what was recorded before is kept until you clear it. |
 
 ### Automatic sorting
 
@@ -586,7 +586,7 @@ Settings of the Docker image itself, read by its entrypoint or by SQLite rather 
 | Environment Variable | Default | Description |
 |---|---|---|
 | `UMASK` | `022` | The umask the Javbuddy process runs with. The default gives new files `0644` and folders `0755`. Set `002` to create group-writable files (`0664`/`0775`) when you share the library through a group; see [Folder permissions](getting-started.md#folder-permissions). |
-| `TZ` | *(none; the container's own, usually UTC)* | The time zone for the times Javbuddy renders on the server (last run, fetched at, …) and for the months on **System > Statistics**, as an IANA name such as `Europe/Berlin`. The image ships the time zone database. |
+| `TZ` | *(none; the container's own, usually UTC)* | The time zone for the times Javbuddy renders on the server (last run, fetched at, …) and for the days and months on **System > Statistics** and in the yearly recap, as an IANA name such as `Europe/Berlin`. The image ships the time zone database. |
 | `ASPNETCORE_HTTP_PORTS` | `8080` | The port Javbuddy listens on inside the container. Map it with `ports:` (`"5000:8080"`); if you change it, override the `healthcheck:` to match. |
 | `SQLITE_TMPDIR` | `/data/tmp` | Where SQLite puts its temporary files, such as the copy `VACUUM` builds. Javbuddy creates the folder at start and removes SQLite's leftovers from it (at start, and daily once they're a week old). Keep it on the `/data` volume (not under `/cache`, whose cleanup would touch it). |
 
