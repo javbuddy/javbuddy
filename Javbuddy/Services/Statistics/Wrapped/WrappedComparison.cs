@@ -8,7 +8,7 @@ public enum WrappedComparison
     Sleep,
     Fuji,
     SpaceStation,
-    Football,
+    EiffelTower,
     Moon,
     Egg,
 }
@@ -27,7 +27,7 @@ public static class WrappedComparisons
         WrappedComparison.Sleep => "slept a full night",
         WrappedComparison.Fuji => "climbed Mount Fuji and come back down",
         WrappedComparison.SpaceStation => "circled the Earth on the space station",
-        WrappedComparison.Football => "played a whole football match",
+        WrappedComparison.EiffelTower => "climbed the Eiffel Tower",
         WrappedComparison.Moon => "flown to the Moon",
         WrappedComparison.Egg => "boiled an egg, one after the other,",
         _ => throw new ArgumentOutOfRangeException(nameof(what)),
@@ -41,7 +41,8 @@ public static class WrappedComparisons
         WrappedComparison.Sleep => 8 * 60,
         WrappedComparison.Fuji => 10 * 60,
         WrappedComparison.SpaceStation => 92,
-        WrappedComparison.Football => 90,
+        // The stairs, which go up to the second floor.
+        WrappedComparison.EiffelTower => 45,
         // As long as Apollo 11 took to get there.
         WrappedComparison.Moon => 76 * 60,
         WrappedComparison.Egg => 10,
