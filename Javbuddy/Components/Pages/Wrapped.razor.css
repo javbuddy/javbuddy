@@ -399,11 +399,11 @@
 .wr-wide ::deep .wr-clock-side { position: absolute; left: 610px; right: 56px; top: 98px; bottom: 44px; display: flex; flex-direction: column; justify-content: space-between; }
 .wr-wide ::deep .wr-clock-side .wr-push { position: static; }
 .wr-tall ::deep .wr-clock-side { display: contents; }
-.wr-card ::deep .wr-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; align-items: end; color: var(--wr-dim); font-size: 16px; text-align: center; }
-.wr-tall ::deep .wr-weekdays { order: 2; font-size: 13px; }
+.wr-card ::deep .wr-weekdays { display: grid; height: calc(110px + 1lh); grid-template-columns: repeat(7, 1fr); gap: 8px; align-items: end; color: var(--wr-dim); font-size: 16px; text-align: center; }
+.wr-tall ::deep .wr-weekdays { order: 2; height: calc(66px + 1lh); font-size: 13px; }
 .wr-tall ::deep .wr-clock-side .wr-push { order: 3; }
 .wr-card ::deep .wr-weekdays > div { position: relative; }
-.wr-card ::deep .wr-weekdays i { background: var(--wr-hi); opacity: 0.55; transform-origin: bottom; animation: wrapped-weekday-in 0.6s 0.2s backwards cubic-bezier(0.3, 1.4, 0.6, 1); }
+.wr-card ::deep .wr-weekdays i { background: var(--wr-hi); opacity: 0.55; animation: wrapped-weekday-in 0.6s 0.2s backwards cubic-bezier(0.3, 1.4, 0.6, 1); }
 .wr-card ::deep .wr-weekdays > div:hover i { opacity: 1; }
 
 @keyframes wrapped-hour-in {
@@ -416,8 +416,9 @@
     100% { opacity: 0; transform: rotate(360deg); }
 }
 
+/* Not by a transform: the bars would jump to whole pixels when it ends. */
 @keyframes wrapped-weekday-in {
-    from { transform: scaleY(0); }
+    from { height: 0; }
 }
 
 /* Month by month: columns on the wide card, rows on the tall one */
