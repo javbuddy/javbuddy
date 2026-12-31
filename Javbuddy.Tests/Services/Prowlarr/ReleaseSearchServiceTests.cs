@@ -94,6 +94,7 @@ public class ReleaseSearchServiceTests
     {
         var wanted = Substitute.For<IWantedReleaseService>();
         wanted.GetOptionsAsync(Arg.Any<CancellationToken>()).Returns(WantedReleaseOptions.From(new ProwlarrSettings { SearchIndexers = ["Alpha"] }));
+        prowlarr.HasSearchableIndexerAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(false);
         prowlarr.SearchAsync("ABC-123", Arg.Is<IReadOnlyCollection<string>>(i => i.Single() == "Alpha"), Arg.Any<CancellationToken>())
             .Returns(new ProwlarrSearchResult(true, [new() { Title = "ABC-123", Indexer = foundAt }], null) { AnyIndexerSearched = anySearched });
 
