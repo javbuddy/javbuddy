@@ -1,19 +1,11 @@
-// The yearly recap (Wrapped.razor): fits the card to the window, takes swipes and taps, and saves a card as an image.
+// The yearly recap (Wrapped.razor): tells the window's shape, takes swipes and taps, and saves a card as an image.
 const WIDE = [1120, 630];
 const TALL = [390, 780];
 const SWIPE = 50;
 
 export function bind(story, page) {
-    let tall = null;
-    const fit = () => {
-        const { clientWidth: width, clientHeight: height } = story;
-        if (!width || !height) return;
-        // Both, as the card of the other shape stands until the server has rendered this one.
-        story.style.setProperty('--wr-scale-wide', Math.min(width / WIDE[0], height / WIDE[1]));
-        story.style.setProperty('--wr-scale-tall', Math.min(width / TALL[0], height / TALL[1]));
-        if (tall === (tall = width < height)) return;
-        page.invokeMethodAsync('SetTall', tall).catch(() => { });
-    };
+    const portrait = matchMedia('(orientation: portrait)');
+    const tellShape = () => page.invokeMethodAsync('SetTall', portrait.matches).catch(() => { });
     const press = key => page.invokeMethodAsync('HandleBoundKey', key).catch(() => { });
 
     let start = null;
@@ -27,19 +19,18 @@ export function bind(story, page) {
     };
     // The tall card has no arrows beside it: its left third goes back, the rest goes on.
     const onClick = e => {
-        if (!tall || e.target.closest('a, button, [role=alert]')) return;
+        if (!portrait.matches || e.target.closest('a, button, [role=alert]')) return;
         press(e.clientX < story.clientWidth / 3 ? 'ArrowLeft' : 'ArrowRight');
     };
 
-    const observer = new ResizeObserver(fit);
-    observer.observe(story);
+    portrait.addEventListener('change', tellShape);
     story.addEventListener('touchstart', onTouchStart, { passive: true });
     story.addEventListener('touchend', onTouchEnd);
     story.addEventListener('click', onClick);
-    fit();
+    tellShape();
     return {
         unbind() {
-            observer.disconnect();
+            portrait.removeEventListener('change', tellShape);
             story.removeEventListener('touchstart', onTouchStart);
             story.removeEventListener('touchend', onTouchEnd);
             story.removeEventListener('click', onClick);
@@ -91,6 +82,7 @@ export async function save(stage, fileName) {
     const root = stage.cloneNode(false);
     root.style.cssText = `position:relative;left:0;top:0;transform:none;overflow:hidden;width:${width}px;height:${height}px;background:var(--wr-bg)`;
     const copy = card.cloneNode(true);
+    copy.classList.add('wr-turned');
     copy.style.animation = 'none';
     root.append(copy);
     const pictures = new Map();

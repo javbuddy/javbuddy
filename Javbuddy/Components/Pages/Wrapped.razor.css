@@ -23,16 +23,25 @@
     --story-progress-current: var(--wr-ink);
 }
 
-.wr-is-wide .wr-stage {
-    width: 1120px;
-    height: 630px;
-    transform: translate(-50%, -50%) scale(var(--wr-scale-wide, 1));
+/* The card's size, scaled to fit the window: dividing two lengths takes this detour. */
+@media (orientation: landscape) {
+    .wr-stage {
+        width: 1120px;
+        height: 630px;
+        transform: translate(-50%, -50%) scale(min(tan(atan2(100vw, 1120px)), tan(atan2(100dvh, 630px))));
+    }
+
+    .wr-waiting.wr-tall { display: none; }
 }
 
-.wr-is-tall .wr-stage {
-    width: 390px;
-    height: 780px;
-    transform: translate(-50%, -50%) scale(var(--wr-scale-tall, 1));
+@media (orientation: portrait) {
+    .wr-stage {
+        width: 390px;
+        height: 780px;
+        transform: translate(-50%, -50%) scale(min(tan(atan2(100vw, 390px)), tan(atan2(100dvh, 780px))));
+    }
+
+    .wr-waiting.wr-wide { display: none; }
 }
 
 /* A card's colors. */
@@ -59,8 +68,6 @@
     z-index: 5;
 }
 
-.wr-is-wide .wr-chrome { padding: 21px 56px 0; }
-.wr-is-tall .wr-chrome { padding: 15px 24px 0; }
 
 .wr-controls {
     position: absolute;
@@ -68,8 +75,6 @@
     gap: 10px;
 }
 
-.wr-is-wide .wr-controls { right: 56px; top: 38px; }
-.wr-is-tall .wr-controls { right: 24px; top: 31px; }
 
 .wr-control {
     display: grid;
@@ -114,16 +119,6 @@
 .wr-nav-previous { left: 6px; }
 .wr-nav-next { right: 6px; }
 
-/* A tap goes on there; the arrows stay for the keyboard and screen readers. */
-.wr-is-tall .wr-nav {
-    top: 360px;
-}
-
-    .wr-is-tall .wr-nav:not(:focus-visible) {
-        opacity: 0;
-        pointer-events: none;
-    }
-
 .wr-control:focus-visible,
 .wr-nav:focus-visible,
 .wr-chrome ::deep .gallery-progress-segment:focus-visible {
@@ -151,14 +146,27 @@
     justify-content: center;
 }
 
-.wr-is-wide .wr-message { padding: 0 56px; font-size: 30px; }
-.wr-is-tall .wr-message { padding: 0 24px; font-size: 20px; }
 
     .wr-message h2 { margin: 0 0 40px -6px; }
-    .wr-is-wide .wr-message h2 { font-size: 300px; }
-    .wr-is-tall .wr-message h2 { font-size: 158px; }
     .wr-message p { max-width: 620px; margin: 0; }
     .wr-message a { color: inherit; }
+
+@media (orientation: landscape) {
+    .wr-chrome { padding: 21px 56px 0; }
+    .wr-controls { right: 56px; top: 38px; }
+    .wr-message { padding: 0 56px; font-size: 30px; }
+    .wr-message h2 { font-size: 300px; }
+}
+
+@media (orientation: portrait) {
+    .wr-chrome { padding: 15px 24px 0; }
+    .wr-controls { right: 24px; top: 31px; }
+    .wr-message { padding: 0 24px; font-size: 20px; }
+    .wr-message h2 { font-size: 158px; }
+    /* A tap goes on there; the arrows stay for the keyboard and screen readers. */
+    .wr-nav { top: 360px; }
+    .wr-nav:not(:focus-visible) { opacity: 0; pointer-events: none; }
+}
 
 /* What the cards share */
 .wr-card,
@@ -172,7 +180,15 @@
     line-height: 1.35;
     text-align: left;
     -webkit-font-smoothing: antialiased;
-    animation: wrapped-card-in 0.35s ease-out;
+}
+
+/* The first card stands where the loading one stood. */
+.wr-card.wr-turned { animation: wrapped-card-in 0.35s ease-out; }
+
+.wr-card:not(.wr-turned) ::deep .wr-wall { animation: wrapped-wall-in 0.6s ease-out; }
+
+@keyframes wrapped-wall-in {
+    from { opacity: 0; }
 }
 
 @keyframes wrapped-card-in {
@@ -446,5 +462,5 @@
 
 @media (prefers-reduced-motion: reduce) {
     .wr-story { transition: none; }
-    .wr-card { animation: none; }
+    .wr-card.wr-turned, .wr-card:not(.wr-turned) ::deep .wr-wall { animation: none; }
 }

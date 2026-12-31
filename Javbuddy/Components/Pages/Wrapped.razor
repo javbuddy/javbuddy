@@ -7,6 +7,7 @@
 @inject IWatchHistorySettingsService WatchHistory
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
+@inject TimeProvider TimeProvider
 @inject ILogger<Wrapped> Logger
 @implements IAsyncDisposable
 @rendermode InteractiveServer
@@ -15,16 +16,30 @@
 
 @* A story of cards over the whole window. A card is drawn at a fixed size, wide or tall like the window, and the script
    scales it; the script also saves the one in view as an image. *@
-<div class="wr-story wr-theme-@(Card?.Name ?? "opening") @(tall is true ? "wr-is-tall" : "wr-is-wide")" tabindex="-1" role="dialog" aria-modal="true" aria-label="@($"Wrapped {Year}")"
+<div class="wr-story wr-theme-@Theme" tabindex="-1" role="dialog" aria-modal="true" aria-label="@($"Wrapped {Year}")"
      aria-busy="@(loading ? "true" : null)" data-modal-root @ref="storyRef">
     <InertBackground Root="() => storyRef" />
-    <div class="wr-stage wr-theme-@(Card?.Name ?? "opening")" @ref="stageRef">
+    <div class="wr-stage wr-theme-@Theme" @ref="stageRef">
         @if (recap is not null && Card is not null && tall is not null)
         {
-            <article class="wr-card @(tall.Value ? "wr-tall" : "wr-wide")" @key="Card">
+            <article class="wr-card @(tall.Value ? "wr-tall" : "wr-wide") @(turned ? "wr-turned" : null)" @key="Card">
                 <DynamicComponent Type="Card.Content" Parameters="@(new Dictionary<string, object> { [nameof(WrappedCard.Recap)] = recap, [nameof(WrappedCard.Tall)] = tall.Value })" />
-                <span class="wr-brand">Wrapped @Year@(recap.Until is { } until ? $", until {(tall.Value ? WrappedText.Day(until) : $"{until.Day} {WrappedText.Month(until.Month)}")}" : "")</span>
+                <span class="wr-brand">@Brand(recap.Until, tall.Value)</span>
             </article>
+        }
+        else if (loading || recap is not null)
+        {
+            @* What the card opened at will have in the same places, in both layouts, as only the browser knows its window yet. *@
+            @foreach (var shape in new[] { "wr-wide", "wr-tall" })
+            {
+                <div class="wr-card wr-waiting @shape">
+                    @if (Theme == "opening")
+                    {
+                        <OpeningTitle Year="Year" SoFar="@IsThisYear" />
+                    }
+                    <span class="wr-brand">@Brand(IsThisYear ? Now.Date : null, shape == "wr-tall")</span>
+                </div>
+            }
         }
         else
         {
@@ -38,13 +53,9 @@
                 {
                     <p role="alert">Couldn't load your year. Reload the page to try again.</p>
                 }
-                else if (!loading && recap is null)
-                {
-                    <p>Nothing was watched in @Year.</p>
-                }
                 else
                 {
-                    <p>Looking back…</p>
+                    <p>Nothing was watched in @Year.</p>
                 }
             </div>
         }
@@ -92,7 +103,10 @@
     private IReadOnlyList<WrappedCardInfo> cards = [];
     private int index;
 
-    // Null until the script has measured the window.
+    // Another card than the first was shown, so the next one may move in.
+    private bool turned;
+
+    // Null until the script has looked at the window.
     private bool? tall;
     private bool loading = true;
     private bool loadFailed;
@@ -104,6 +118,16 @@
 
     /// <summary>The card to open at; none, or one this year doesn't have, is the first.</summary>
     [SupplyParameterFromQuery(Name = "card")] public string? OpenAt { get; set; }
+
+    // Before the year is loaded, the colors of the card the address asks for.
+    private string Theme => Card?.Name ?? (loading && WrappedCardInfo.IsName(OpenAt) ? OpenAt! : "opening");
+
+    private DateTime Now => TimeProvider.GetLocalNow().DateTime;
+
+    private bool IsThisYear => Year == Now.Year;
+
+    private string Brand(DateTime? until, bool isTall) =>
+        until is { } day ? $"Wrapped {Year}, until {(isTall ? WrappedText.Day(day) : $"{day.Day} {WrappedText.Month(day.Month)}")}" : $"Wrapped {Year}";
 
     private WrappedCardInfo? Card => index < cards.Count ? cards[index] : null;
 
@@ -154,6 +178,7 @@
     {
         if (card < 0 || card >= cards.Count || card == index) return;
         index = card;
+        turned = true;
         saveError = null;
         await jsModule.InvokeVoidAsync(JS, "showInAddress", () => [cards[index].Name]);
     }
@@ -190,7 +215,7 @@
         StateHasChanged();
     }
 
-    /// <summary>Called from this page's script when the window is measured, and when it is turned.</summary>
+    /// <summary>Called from this page's script with the window's shape, and when that changes.</summary>
     [JSInvokable]
     public void SetTall(bool value)
     {

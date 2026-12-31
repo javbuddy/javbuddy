@@ -25,5 +25,7 @@ internal sealed record WrappedCardInfo(string Name, string Title, Type Content, 
         new("summary", "Summary", typeof(SummaryCard), _ => true),
     ];
 
+    public static bool IsName(string? name) => All.Any(c => c.Name == name);
+
     public static IReadOnlyList<WrappedCardInfo> For(WrappedYear year) => [.. All.Where(c => c.Shows(year))];
 }

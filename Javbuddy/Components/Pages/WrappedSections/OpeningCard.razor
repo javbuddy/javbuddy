@@ -10,8 +10,4 @@
         }
     </div>
 }
-<div class="wr-opening-top"></div>
-<div class="wr-opening-title">
-    <p>@(Recap.Until is null ? "Your year in Javbuddy" : "Your year so far")</p>
-    <h2 class="wr-huge">@Recap.Year</h2>
-</div>
+<OpeningTitle Year="Recap.Year" SoFar="Recap.Until is not null" />

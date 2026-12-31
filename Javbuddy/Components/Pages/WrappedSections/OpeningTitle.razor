@@ -1,0 +1,12 @@
+@* The first card's words, which also stand while the year loads. *@
+<div class="wr-opening-top"></div>
+<div class="wr-opening-title">
+    <p>@(SoFar ? "Your year so far" : "Your year in Javbuddy")</p>
+    <h2 class="wr-huge">@Year</h2>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int Year { get; set; }
+
+    [Parameter, EditorRequired] public bool SoFar { get; set; }
+}
