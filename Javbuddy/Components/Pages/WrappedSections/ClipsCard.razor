@@ -25,7 +25,10 @@
             <div class="wr-clips-next">
                 @foreach (var (next, clip) in part.Top.Skip(1).Index())
                 {
-                    @Still(clip, index + next + 1, false)
+                    <div class="wr-clip-next" @key="clip.Id">
+                        @Still(clip, index + next + 1, false)
+                        <p><b class="wr-hi">@(clip.Plays)×</b> @clip.Code</p>
+                    </div>
                 }
             </div>
         </section>
@@ -75,10 +78,6 @@
         {
             @* The browser puts the video in while the mouse is over the clip (ClipCard.razor.js). *@
             <span class="scene-preview-live" data-preview-src="@Address(clip, SceneMediaService.VariantPreview, preview)"></span>
-        }
-        @if (!large)
-        {
-            <span class="wr-clip-tag"><b>@(clip.Plays)×</b> @clip.Code</span>
         }
     </button>;
 

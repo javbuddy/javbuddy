@@ -606,7 +606,7 @@
 .wr-tall ::deep .wr-clip-kind span { font-size: 12px; }
 .wr-card ::deep .wr-clips .wr-still { display: block; height: 180px; padding: 0; border: 0; font: inherit; text-align: left; cursor: pointer; }
 .wr-tall ::deep .wr-clips .wr-still { height: 104px; }
-.wr-card ::deep .wr-clips .wr-clips-next .wr-still { height: 92px; }
+.wr-card ::deep .wr-clips .wr-clips-next .wr-still { height: 78px; }
 .wr-tall ::deep .wr-clips .wr-clips-next .wr-still { height: 48px; }
 .wr-card ::deep .wr-clips .wr-still:focus-visible { outline: 3px solid var(--wr-ink); outline-offset: 2px; }
 .wr-card ::deep .wr-clips .scene-preview-live video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
@@ -615,13 +615,14 @@
 .wr-card ::deep .wr-clip-count { flex: none; box-sizing: border-box; font-size: 40px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
 .wr-card ::deep .wr-clip-count::before { --wr-count: var(--wr-plays); counter-reset: plays var(--wr-count); content: counter(plays) '×'; }
 .wr-card ::deep .wr-clips-next { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.wr-card ::deep .wr-clip-tag { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); box-sizing: border-box; padding: 1px 6px; border-radius: 8px; overflow: hidden; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 11px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
-.wr-tall ::deep .wr-clip-tag { left: 4px; bottom: 4px; max-width: calc(100% - 8px); padding: 1px 5px; font-size: 9.5px; }
+.wr-card ::deep .wr-clip-next { min-width: 0; }
+.wr-card ::deep .wr-clip-next p { overflow: hidden; margin-top: 4px; font-size: 14px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.wr-tall ::deep .wr-clip-next p { margin-top: 1px; font-size: 11px; line-height: 14px; }
 .wr-tall ::deep .wr-clip-part { display: grid; grid-template-columns: 210px minmax(0, 1fr); column-gap: 10px; }
 .wr-tall ::deep .wr-clip-kind { grid-column: 1 / 3; }
-.wr-tall ::deep .wr-clip-text { grid-column: 1 / 3; grid-row: 3; height: 30px; gap: 8px; font-size: 14px; }
+.wr-tall ::deep .wr-clip-text { grid-row: 3; height: 30px; gap: 8px; font-size: 14px; }
 .wr-tall ::deep .wr-clip-count { font-size: 24px; }
-.wr-tall ::deep .wr-clips-next { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; }
+.wr-tall ::deep .wr-clips-next { grid-column: 2; grid-row: 2 / 4; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 7px; }
 .wr-wide ::deep .wr-clip-facts { bottom: 32px; }
 .wr-tall ::deep .wr-clip-facts { padding-top: 8px; }
 
@@ -630,12 +631,12 @@
 .wr-wide ::deep .wr-clips-1 { grid-template-columns: 620px; }
 .wr-wide ::deep .wr-clips-2 .wr-clip-part, .wr-wide ::deep .wr-clips-1 .wr-clip-part { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); column-gap: 10px; }
 .wr-wide ::deep .wr-clips-2 .wr-clip-kind, .wr-wide ::deep .wr-clips-1 .wr-clip-kind { grid-column: 1 / 3; }
-.wr-wide ::deep .wr-clips-2 .wr-clip-text, .wr-wide ::deep .wr-clips-1 .wr-clip-text { grid-column: 1 / 3; grid-row: 3; }
-.wr-wide ::deep .wr-clips-2 .wr-clips-next, .wr-wide ::deep .wr-clips-1 .wr-clips-next { grid-template-columns: minmax(0, 1fr); align-content: start; }
+.wr-wide ::deep .wr-clips-2 .wr-clip-text, .wr-wide ::deep .wr-clips-1 .wr-clip-text { grid-row: 3; }
+.wr-wide ::deep .wr-clips-2 .wr-clips-next, .wr-wide ::deep .wr-clips-1 .wr-clips-next { grid-column: 2; grid-row: 2 / 4; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .wr-wide ::deep .wr-clips-2 .wr-still, .wr-wide ::deep .wr-clips-1 .wr-still { height: 226px; }
 .wr-wide ::deep .wr-clips-2 .wr-clips-next .wr-still, .wr-wide ::deep .wr-clips-1 .wr-clips-next .wr-still { height: 108px; }
 .wr-tall ::deep .wr-clips-2 .wr-still, .wr-tall ::deep .wr-clips-1 .wr-still { height: 180px; }
-.wr-tall ::deep .wr-clips-2 .wr-clips-next .wr-still, .wr-tall ::deep .wr-clips-1 .wr-clips-next .wr-still { height: 86px; }
+.wr-tall ::deep .wr-clips-2 .wr-clips-next .wr-still, .wr-tall ::deep .wr-clips-1 .wr-clips-next .wr-still { height: 85px; }
 
 /* One kind after the other: its first clip, whose number counts up, and then the next ones. See wrapped-movie-rises. */
 .wr-card ::deep .wr-clip-kind { animation: wrapped-month-shows 0.3s calc(0.1s + var(--wr-turn) * 0.35s) backwards; }
@@ -643,8 +644,10 @@
 .wr-card ::deep .wr-clip-text { animation: wrapped-month-shows 0.3s calc(0.4s + var(--wr-turn) * 0.35s) backwards; }
 .wr-card ::deep .wr-clip-count::before { animation: wrapped-clip-counts 0.8s calc(0.5s + var(--wr-turn) * 0.35s) backwards linear; }
 .wr-card ::deep .wr-clips-next .wr-still { animation: wrapped-movie-rises 0.45s calc(1.5s + var(--wr-turn) * 0.18s) backwards cubic-bezier(0.2, 0.8, 0.3, 1); }
-.wr-card ::deep .wr-clips-next .wr-still:nth-child(2) { animation-delay: calc(1.59s + var(--wr-turn) * 0.18s); }
-.wr-card ::deep .wr-clip-facts .wr-facts { animation: wrapped-month-shows 0.4s 2.45s backwards; }
+.wr-card ::deep .wr-clip-next p { animation: wrapped-month-shows 0.3s calc(1.8s + var(--wr-turn) * 0.18s) backwards; }
+.wr-card ::deep .wr-clip-next:nth-child(2) .wr-still { animation-delay: calc(1.59s + var(--wr-turn) * 0.18s); }
+.wr-card ::deep .wr-clip-next:nth-child(2) p { animation-delay: calc(1.89s + var(--wr-turn) * 0.18s); }
+.wr-card ::deep .wr-clip-facts .wr-facts { animation: wrapped-month-shows 0.4s 2.6s backwards; }
 
 /* A number the browser can count with; one that can't shows the last at once. */
 @property --wr-count {
