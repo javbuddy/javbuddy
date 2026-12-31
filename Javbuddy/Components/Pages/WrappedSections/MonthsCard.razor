@@ -1,5 +1,8 @@
 @using Javbuddy.Services.Statistics.Wrapped
 @inherits WrappedCard
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject ILogger<MonthsCard> Logger
 
 <h2>What each month was about</h2>
 <p class="wr-month-story">
@@ -12,7 +15,7 @@
         <text>The movie and the actor you watched longest in each month.</text>
     }
 </p>
-<div class="wr-months @(Shown is null ? null : "wr-has-month")" @onpointerleave="() => pointed = null">
+<div @ref="months" class="wr-months @(ready ? null : "wr-months-wait") @(Shown is null ? null : "wr-has-month")" @onpointerleave="() => pointed = null">
     @foreach (var (index, month) in Recap.Months!.Index())
     {
         var share = month.Seconds / Most;
@@ -25,13 +28,13 @@
             <span class="wr-month-cover">
                 @if (month.Movie is { } movie)
                 {
-                    <WrappedCover @key="movie.Code" Movie="movie" Tone="month.Month" />
+                    <WrappedCover @key="movie.Code" Movie="movie" Tone="month.Month" Preloaded />
                 }
             </span>
             <span class="wr-month-actor">
                 @if (month.Actor is { } actor)
                 {
-                    <WrappedAvatar @key="actor.Id" Actor="actor" Tone="actor.Id" Size="@(Tall ? 36 : 50)" />
+                    <WrappedAvatar @key="actor.Id" Actor="actor" Tone="actor.Id" Size="@(Tall ? 36 : 50)" Preloaded />
                 }
             </span>
         </div>
@@ -39,6 +42,14 @@
 </div>
 
 @code {
+    private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(1.5);
+
+    private readonly JsModule jsModule = new("./Components/Pages/Wrapped.razor.js");
+    private ElementReference months;
+
+    // The months come in once their pictures are there, which would flash up in them otherwise.
+    private bool ready;
+
     // Whose line stands under the title: the month under the mouse, or else the one clicked or tapped.
     private WrappedMonth? pointed;
     private WrappedMonth? picked;
@@ -46,6 +57,23 @@
     private WrappedMonth? Shown => pointed ?? picked;
 
     private double Most => Recap.Months!.Max(m => m.Seconds);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            await jsModule.InvokeVoidAsync(JS, "picturesReady", () => [months, LongestWait.TotalMilliseconds]);
+        }
+        catch (JSException ex)
+        {
+            Logger.LogWarning(ex, "Waiting for the months' pictures failed");
+        }
+        ready = true;
+        StateHasChanged();
+    }
+
+    public ValueTask DisposeAsync() => jsModule.DisposeAsync();
 
     // A finger enters with every tap, which picks already.
     private void Point(PointerEventArgs e, WrappedMonth month)

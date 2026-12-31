@@ -63,6 +63,12 @@ function nearestDay(days, { clientX, clientY }) {
     return nearest;
 }
 
+// Ends when the pictures in it can be drawn, or after `longest` milliseconds.
+export async function picturesReady(container, longest) {
+    const ready = [...container?.querySelectorAll('img') ?? []].map(picture => picture.decode().catch(() => { }));
+    await Promise.race([Promise.all(ready), new Promise(resolve => setTimeout(resolve, longest))]);
+}
+
 // Not through NavigationManager, which would render the page again. Blazor keeps its own things in history.state.
 export function showInAddress(card) {
     const url = new URL(location.href);

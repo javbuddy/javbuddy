@@ -25,7 +25,7 @@ else
 
     [Parameter] public bool Linked { get; set; } = true;
 
-    /// <summary>The browser has the picture already, so it is drawn along with its place.</summary>
+    /// <summary>The browser has the picture before it shows, so it is drawn along with its place.</summary>
     [Parameter] public bool Preloaded { get; set; }
 
     private string? Style => Width is { } width ? $"width:{width}px" : null;
