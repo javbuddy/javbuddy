@@ -38,7 +38,14 @@
                 <span class="wr-brand">@Brand(null, tall.Value)</span>
             </article>
         }
-        else if (loading || recap is not null || IsFuture)
+        else if (IsEmpty && tall is not null)
+        {
+            <article class="wr-card @(tall.Value ? "wr-tall" : "wr-wide")">
+                <EmptyYear Year="Year" SoFar="IsThisYear" Latest="latest?.Year" Tall="tall.Value" />
+                <span class="wr-brand">@Brand(IsThisYear ? Now.Date : null, tall.Value)</span>
+            </article>
+        }
+        else if (loading || recap is not null || IsFuture || IsEmpty)
         {
             @* What the card opened at will have in the same places, in both layouts, as only the browser knows its window yet. *@
             @foreach (var shape in new[] { "wr-wide", "wr-tall" })
@@ -60,13 +67,9 @@
                 {
                     <p>The watch history is off, so there is nothing to look back on. You can turn it on in <a href="/settings/ui">Settings &gt; UI</a>.</p>
                 }
-                else if (loadFailed)
-                {
-                    <p role="alert">Couldn't load your year. Reload the page to try again.</p>
-                }
                 else
                 {
-                    <p>Nothing was watched in @Year.</p>
+                    <p role="alert">Couldn't load your year. Reload the page to try again.</p>
                 }
             </div>
         }
@@ -115,7 +118,7 @@
 
     private WrappedYear? recap;
 
-    // What a year that hasn't begun is guessed from.
+    // What to go to instead of a year without a recap, and what one that hasn't begun is guessed from.
     private WrappedYear? latest;
     private int? loadedYear;
     private IReadOnlyList<WrappedCardInfo> cards = [];
@@ -141,13 +144,16 @@
     [SupplyParameterFromQuery(Name = "card")] public string? OpenAt { get; set; }
 
     // Before the year is loaded, the colors of the card the address asks for.
-    private string Theme => IsFuture ? "future" : Card?.Name ?? (loading && WrappedCardInfo.IsName(OpenAt) ? OpenAt! : "opening");
+    private string Theme => IsFuture ? "future" : IsEmpty ? "empty" : Card?.Name ?? (loading && WrappedCardInfo.IsName(OpenAt) ? OpenAt! : "opening");
 
     private DateTime Now => TimeProvider.GetLocalNow().DateTime;
 
     private bool IsThisYear => Year == Now.Year;
 
     private bool IsFuture => Year > Now.Year;
+
+    // Nothing was watched in it.
+    private bool IsEmpty => !loading && !historyOff && !loadFailed && recap is null && !IsFuture;
 
     private string Brand(DateTime? until, bool isTall) =>
         until is { } day ? $"Wrapped {Year}, until {(isTall ? WrappedText.Day(day) : $"{day.Day} {WrappedText.Month(day.Month)}")}" : $"Wrapped {Year}";
@@ -193,13 +199,18 @@
     {
         var year = Year;
         loadedYear = year;
-        WrappedYear? loaded = null;
+        WrappedYear? own = null, other = null;
         try
         {
             historyOff = !await WatchHistory.IsEnabledAsync(cts.Token);
-            // A year that hasn't begun has none of its own.
-            int? of = !IsFuture ? year : WrappedSeason.Featured(await StatisticsService.GetWrappedYearsAsync(cts.Token), Now);
-            if (!historyOff && of is { } shown) loaded = await StatisticsService.GetWrappedAsync(shown, cts.Token);
+            if (!historyOff)
+            {
+                own = await StatisticsService.GetWrappedAsync(year, cts.Token);
+                if (own is null && WrappedSeason.Featured(await StatisticsService.GetWrappedYearsAsync(cts.Token), Now) is { } featured)
+                {
+                    other = await StatisticsService.GetWrappedAsync(featured, cts.Token);
+                }
+            }
         }
         catch (OperationCanceledException)
         {
@@ -211,8 +222,7 @@
             loadFailed = true;
         }
         if (year != Year) return; // another one was opened in the meantime
-        if (IsFuture) latest = loaded;
-        else recap = loaded;
+        (recap, latest) = (own, other);
         loading = false;
         if (recap is not null)
         {

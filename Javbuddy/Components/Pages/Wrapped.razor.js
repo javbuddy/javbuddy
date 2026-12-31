@@ -37,6 +37,8 @@ export function bind(story, page) {
     };
     const onClick = e => {
         tapsTwice(e);
+        const weed = e.target.closest('.wr-weed');
+        if (weed) return gust(weed);
         if (e.target.closest('a, button, [role=alert], .wr-hour, .wr-picked, .wr-month, .wr-layer')) return;
         const days = e.target.closest('.wr-days');
         if (days) return e.pointerType === 'mouse' ? undefined : nearestDay(days, e)?.click();
@@ -59,6 +61,23 @@ export function bind(story, page) {
             story.removeEventListener('click', onClick);
         }
     };
+}
+
+// A year without plays: the tumbleweed runs ahead, and slows down again.
+const GUST = 1300;
+const gusts = new WeakMap();
+function gust(weed) {
+    const blowing = gusts.has(weed);
+    gusts.set(weed, performance.now() + GUST);
+    if (blowing) return;
+    const all = weed.getAnimations({ subtree: true });
+    const slowDown = () => {
+        const left = Math.max(0, (gusts.get(weed) - performance.now()) / GUST);
+        for (const animation of all) animation.playbackRate = 1 + 2.6 * left;
+        if (left > 0 && weed.isConnected) requestAnimationFrame(slowDown);
+        else gusts.delete(weed);
+    };
+    slowDown();
 }
 
 // A day is small for a finger.
