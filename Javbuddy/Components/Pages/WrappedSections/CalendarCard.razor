@@ -41,7 +41,7 @@
 <div class="wr-push">
     @if (picked is { } open)
     {
-        <WrappedDay Day="open" Seconds="Calendar.Days[open.DayOfYear - 1]" Previous="Watched(open, -1)" Next="Watched(open, 1)" OnPick="Pick" />
+        <WrappedDay Tall="Tall" Day="open" Seconds="Calendar.Days[open.DayOfYear - 1]" Previous="Watched(open, -1)" Next="Watched(open, 1)" OnPick="Pick" />
     }
     else
     {

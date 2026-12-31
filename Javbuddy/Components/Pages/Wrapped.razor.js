@@ -10,14 +10,21 @@ export function bind(story, page) {
 
     let start = null;
     // A finger on a list that scrolls sideways moves that.
-    const scrolls = target => { const list = target.closest('.wr-picked-list'); return list && list.scrollWidth > list.clientWidth; };
-    const onTouchStart = e => { start = e.touches.length === 1 && !scrolls(e.target) ? e.touches[0] : null; };
+    const scrolling = target => { const list = target.closest('.wr-picked-list'); return list && list.scrollWidth > list.clientWidth ? list : null; };
+    const onTouchStart = e => { start = e.touches.length === 1 && !scrolling(e.target) ? e.touches[0] : null; };
     const onTouchEnd = e => {
         if (!start) return;
         const x = e.changedTouches[0].clientX - start.clientX;
         const y = e.changedTouches[0].clientY - start.clientY;
         start = null;
         if (Math.abs(x) >= SWIPE && Math.abs(x) > Math.abs(y)) press(x < 0 ? 'ArrowRight' : 'ArrowLeft');
+    };
+    // A mouse's wheel only turns up and down.
+    const onWheel = e => {
+        const list = scrolling(e.target);
+        if (!list || e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+        e.preventDefault();
+        list.scrollLeft += e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 32 : e.deltaY;
     };
     // The tall card has no arrows beside it: its left third goes back, the rest goes on.
     const onClick = e => {
@@ -31,6 +38,7 @@ export function bind(story, page) {
     portrait.addEventListener('change', tellShape);
     story.addEventListener('touchstart', onTouchStart, { passive: true });
     story.addEventListener('touchend', onTouchEnd);
+    story.addEventListener('wheel', onWheel, { passive: false });
     story.addEventListener('click', onClick);
     tellShape();
     return {
@@ -38,6 +46,7 @@ export function bind(story, page) {
             portrait.removeEventListener('change', tellShape);
             story.removeEventListener('touchstart', onTouchStart);
             story.removeEventListener('touchend', onTouchEnd);
+            story.removeEventListener('wheel', onWheel);
             story.removeEventListener('click', onClick);
         }
     };

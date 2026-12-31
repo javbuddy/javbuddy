@@ -10,8 +10,8 @@
    the time of each day. *@
 <section class="wr-picked" aria-label="@Title">
     <div class="wr-picked-head">
-        <b>@Title</b>
-        <span class="wr-dim">@Services.Playback.WatchTimeFormat.Format(Seconds)</span>
+        <b>@(Tall ? $"{Title[..3]}, {WrappedText.Day(Day)}" : Title)</b>
+        <span class="wr-dim">@Services.Playback.WatchTimeFormat.Format(Seconds)@(items.Count > 0 ? $", {items.Count} watched" : null)</span>
         <span class="wr-picked-buttons" data-not-saved>
             <button type="button" class="wr-round" title="Previous day" aria-label="Previous day watched" disabled="@(Previous is null)" @onclick="() => OnPick.InvokeAsync(Previous)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg></button>
             <button type="button" class="wr-round" title="Next day" aria-label="Next day watched" disabled="@(Next is null)" @onclick="() => OnPick.InvokeAsync(Next)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></button>
@@ -25,7 +25,7 @@
     else
     {
         <div class="wr-picked-list" aria-busy="@(month is null || month.Month.Month != Day.Month ? "true" : null)">
-            @foreach (var (index, item) in Items.Index())
+            @foreach (var (index, item) in items.Index())
             {
                 <div class="wr-picked-item" @key="(Day, item.Code, item.Kind, item.Clip?.Id)">
                     @if (item.Clip is { } clip)
@@ -52,11 +52,14 @@
 
 @code {
     private WatchedMonthDetails? month;
+    private List<DayPlayback> items = [];
     private bool loadFailed;
 
     [Parameter, EditorRequired] public DateTime Day { get; set; }
 
     [Parameter, EditorRequired] public double Seconds { get; set; }
+
+    [Parameter] public bool Tall { get; set; }
 
     /// <summary>The day before with something watched, or null.</summary>
     [Parameter] public DateTime? Previous { get; set; }
@@ -70,13 +73,18 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (month?.Month == new DateTime(Day.Year, Day.Month, 1)) return;
+        if (month?.Month == new DateTime(Day.Year, Day.Month, 1))
+        {
+            items = ItemsOf(month);
+            return;
+        }
+        items = [];
         var wanted = Day;
         try
         {
             var loaded = await StatisticsService.GetWatchedMonthAsync(wanted);
             // Another day may have been picked meanwhile.
-            if (wanted.Month == Day.Month) (month, loadFailed) = (loaded, false);
+            if (wanted.Month == Day.Month) (month, items, loadFailed) = (loaded, ItemsOf(loaded), false);
         }
         catch (Exception ex)
         {
@@ -86,11 +94,13 @@
     }
 
     // A clip opened several times is one, from the first time on.
-    private IEnumerable<DayPlayback> Items =>
-        (month?.Days.FirstOrDefault(d => d.Day == Day)?.Playbacks ?? [])
+    private List<DayPlayback> ItemsOf(WatchedMonthDetails details) =>
+    [
+        .. (details.Days.FirstOrDefault(d => d.Day == Day)?.Playbacks ?? [])
             .GroupBy(p => (p.Code, p.Kind, p.Clip?.Id))
             .Select(g => g.MinBy(p => p.StartedAt)! with { Seconds = g.Sum(p => p.Seconds) })
-            .OrderBy(p => p.StartedAt);
+            .OrderBy(p => p.StartedAt),
+    ];
 
     private static PlayerClipKind KindOf(MonthClip clip) => clip.Kind switch
     {
