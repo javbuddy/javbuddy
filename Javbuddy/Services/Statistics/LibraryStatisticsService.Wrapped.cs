@@ -200,7 +200,9 @@ public sealed partial class LibraryStatisticsService
         // One deleted since it was read has no name any more.
         WrappedClip? Named((WrappedPlayback Playback, int Plays)? clip) =>
             clip is { } played && names.GetValueOrDefault(KeyOf(played.Playback)) is { } name
-                ? new WrappedClip(played.Playback.Clip!.Id, played.Playback.Code, name.Title, name.StartSeconds, name.ThumbVersion, played.Plays)
+                ? new WrappedClip(
+                    played.Playback.Clip!.Id, played.Playback.MovieId!.Value, played.Playback.Code, name.Title, name.StartSeconds, name.EndSeconds,
+                    name.ThumbVersion, played.Plays, played.Playback.IsVr == true)
                 : null;
     }
 

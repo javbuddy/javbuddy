@@ -107,7 +107,7 @@ export async function save(stage, fileName) {
     const root = stage.cloneNode(false);
     root.style.cssText = `position:relative;left:0;top:0;transform:none;overflow:hidden;width:${width}px;height:${height}px;background:var(--wr-bg)`;
     const copy = card.cloneNode(true);
-    copy.querySelectorAll('.wr-or, [data-not-saved]').forEach(control => control.remove());
+    copy.querySelectorAll('.wr-or, video, [data-not-saved]').forEach(control => control.remove());
     root.append(copy);
     const pictures = new Map();
     await Promise.all([...copy.querySelectorAll('img')].map(async (image, i) => {

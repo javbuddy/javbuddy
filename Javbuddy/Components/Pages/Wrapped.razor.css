@@ -473,6 +473,35 @@
 .wr-tall ::deep .wr-clip-text .wr-dim { order: -1; }
 .wr-tall ::deep .wr-clip-text b { font-size: 44px; }
 
+/* Its picture plays the clip, and a corner opens the full player. */
+.wr-card ::deep .wr-clip-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.2s; }
+.wr-card ::deep .wr-clip-video[data-playing] { opacity: 1; }
+.wr-card ::deep .wr-play { position: absolute; inset: 0; display: grid; place-items: center; width: 100%; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; }
+.wr-card ::deep .wr-play svg { width: 58px; padding: 13px; box-sizing: border-box; border-radius: 50%; background: rgb(0 0 0 / 0.5); fill: currentColor; transition: transform 0.2s, opacity 0.2s; }
+.wr-tall ::deep .wr-play svg { width: 44px; padding: 10px; }
+.wr-card ::deep .wr-play:hover svg { transform: scale(1.12); }
+.wr-card ::deep .wr-play:focus-visible { outline: 3px solid var(--wr-ink); outline-offset: -3px; }
+.wr-card ::deep .wr-clip-video:not([data-playing]) ~ .wr-play svg { animation: wrapped-clip-waits 0.8s 0.3s infinite alternate ease-in-out; }
+.wr-card ::deep .wr-clip-video[data-playing] ~ .wr-play:not(:hover, :focus-visible) svg { opacity: 0; }
+@media (hover: none) {
+    .wr-card ::deep .wr-clip-video[data-playing] ~ .wr-play:not(:focus-visible) svg { opacity: 0; }
+}
+.wr-card ::deep .wr-on-still { position: absolute; right: 8px; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: rgb(0 0 0 / 0.5); color: #fff; cursor: pointer; }
+.wr-tall ::deep .wr-on-still { right: 6px; width: 32px; height: 32px; }
+.wr-card ::deep .wr-on-still:hover { background: rgb(0 0 0 / 0.8); }
+.wr-card ::deep .wr-on-still:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+.wr-card ::deep .wr-on-still svg { width: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.wr-card ::deep .wr-open { top: 8px; }
+.wr-tall ::deep .wr-open { top: 6px; }
+.wr-card ::deep .wr-sound { bottom: 8px; }
+.wr-tall ::deep .wr-sound { bottom: 6px; }
+.wr-card ::deep .wr-sound:not([aria-pressed=true]) .wr-sound-on, .wr-card ::deep .wr-sound[aria-pressed=true] .wr-sound-off { display: none; }
+.wr-card ::deep .wr-clip-failed { position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 10px; background: #000; font-size: 14px; }
+
+@keyframes wrapped-clip-waits {
+    to { opacity: 0.45; }
+}
+
 /* Taste */
 .wr-wide ::deep .wr-taste-facts { left: 610px; top: 172px; }
 .wr-wide ::deep .wr-taste-facts .wr-facts { row-gap: 40px; }

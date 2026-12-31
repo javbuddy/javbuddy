@@ -69,8 +69,10 @@ public sealed record WrappedActors(IReadOnlyList<ActorStat> Top, IReadOnlyList<W
 public sealed record WrappedClips(WrappedClip? Scene, WrappedClip? Highlight, WrappedClip? Apex, IReadOnlyList<WrappedFact> Extras);
 
 /// <param name="StartSeconds">Where it starts to play; for an apex, its lead-in before it.</param>
+/// <param name="EndSeconds">Null when it runs to the end of the movie.</param>
 /// <param name="ThumbVersion">For the address of its screenshot, or null when there is none.</param>
-public sealed record WrappedClip(int Id, string Code, string Title, double StartSeconds, long? ThumbVersion, int Plays);
+public sealed record WrappedClip(
+    int Id, int MovieId, string Code, string Title, double StartSeconds, double? EndSeconds, long? ThumbVersion, int Plays, bool IsVr);
 
 /// <param name="Tags">With their share of the time watched, from 0 to 1.</param>
 /// <param name="Facts">The studio, series and director watched longest, and the share of VR.</param>

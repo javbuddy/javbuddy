@@ -1,18 +1,48 @@
 @using Javbuddy.Services.Statistics.Wrapped
+@using Javbuddy.Services.Movies
 @inherits WrappedCard
+@implements IAsyncDisposable
+@inject IMovieStreamService StreamService
+@inject IJSRuntime JS
+@inject ILogger<ClipsCard> Logger
 
 <h2>The clips you kept replaying</h2>
 <div class="wr-clips">
     @foreach (var (index, (name, kind, clip)) in Top.Index())
     {
         <div class="wr-clip" @key="kind">
-            <a class="wr-still wr-tone-@index" href="@PlayerClip.EditUrlFor(kind, clip.Id, clip.Code, clip.StartSeconds)" aria-label="@($"{clip.Code}, {clip.Title}")">
+            <div class="wr-still wr-tone-@index">
                 <span class="wr-cover-code">@clip.Code</span>
                 @if (clip.ThumbVersion is { } version)
                 {
                     <img class="wr-cover-image" src="@($"/{name.ToLowerInvariant()}-image/{clip.Id}/thumb?v={version}")" alt="" decoding="async" onerror="this.style.visibility='hidden'" />
                 }
-            </a>
+                @if (playing == kind)
+                {
+                    <video class="wr-clip-video" @ref="video" playsinline disablepictureinpicture aria-label="@($"{clip.Code}, {clip.Title}")" @onerror="() => Fail(kind)"></video>
+                }
+                @* Two pictures side by side, bent for a headset: only the full player can show those. *@
+                @if (!clip.IsVr)
+                {
+                    <button type="button" class="wr-play @(playing == kind ? "wr-playing" : null)" data-not-saved title="@(playing == kind ? "Stop" : "Play")"
+                            aria-label="@($"{(playing == kind ? "Stop" : "Play")} {clip.Code}, {clip.Title}")" @onclick="() => ToggleAsync(kind, clip)">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@(playing == kind ? "M7 7h10v10H7z" : "M8.5 5.5v13l10.5-6.5z")" /></svg>
+                    </button>
+                }
+                @if (playing == kind)
+                {
+                    <button type="button" class="wr-on-still wr-sound" data-not-saved title="Sound" aria-label="Sound">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6v4H5l3.5 3V3L5 6z" /><path class="wr-sound-on" d="M11 5.5q1.8 2.5 0 5M12.8 3.5q3.2 4.5 0 9" /><path class="wr-sound-off" d="m11 6 3.5 4M14.5 6 11 10" /></svg>
+                    </button>
+                }
+                <a class="wr-on-still wr-open" href="@PlayerClip.EditUrlFor(kind, clip.Id, clip.Code, clip.StartSeconds)" data-not-saved title="Open in the full player" aria-label="@($"Open {clip.Code}, {clip.Title} in the full player")">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3H13v3.5M13 3 8.5 7.5M6.5 3H3v10h10V9.5" /></svg>
+                </a>
+                @if (failed == kind)
+                {
+                    <span class="wr-clip-failed" role="alert" data-not-saved>Can't play this here</span>
+                }
+            </div>
             <div class="wr-clip-text">
                 <b class="wr-hi">@(clip.Plays)×</b>
                 <span class="wr-dim">@name</span>
@@ -27,6 +57,51 @@
 }
 
 @code {
+    private readonly JsModule jsModule = new("./Components/Pages/WrappedSections/ClipsCard.razor.js");
+    private ElementReference video;
+
+    // One at a time.
+    private PlayerClipKind? playing;
+    private PlayerClipKind? failed;
+    private Func<object?[]>? toStart;
+
+    private async Task ToggleAsync(PlayerClipKind kind, WrappedClip clip)
+    {
+        failed = null;
+        if (playing == kind)
+        {
+            playing = null;
+            return;
+        }
+        try
+        {
+            if (await StreamService.GetMainFilePathAsync(clip.MovieId) is not { } path)
+            {
+                Fail(kind);
+                return;
+            }
+            playing = kind;
+            toStart = () => [video, MovieStreamService.PlayerUrl(clip.MovieId, path), clip.StartSeconds, clip.EndSeconds];
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Finding the video of {Code} failed", clip.Code);
+            Fail(kind);
+        }
+    }
+
+    // No file, or one the browser can't play.
+    private void Fail(PlayerClipKind kind) => (playing, failed) = (null, kind);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (toStart is not { } start) return;
+        toStart = null;
+        await jsModule.InvokeVoidAsync(JS, "play", start);
+    }
+
+    public ValueTask DisposeAsync() => jsModule.DisposeAsync();
+
     private IEnumerable<(string Name, PlayerClipKind Kind, WrappedClip Clip)> Top =>
         new[] { ("Scene", PlayerClipKind.Scene, Recap.Clips!.Scene), ("Highlight", PlayerClipKind.Highlight, Recap.Clips.Highlight), ("Apex", PlayerClipKind.Apex, Recap.Clips.Apex) }
             .Where(c => c.Item3 is not null)

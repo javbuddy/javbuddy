@@ -140,11 +140,14 @@ public sealed partial class LibraryStatisticsService
     {
         var names = new Dictionary<ClipKey, ClipName>();
         foreach (var (movieId, items) in await sceneService.GetScenesForMoviesAsync(MoviesOf(PlaybackKind.Scene), ct))
-            foreach (var s in items) names[new(PlaybackKind.Scene, s.Id, movieId)] = new(s.DisplayTitle, s.StartSeconds, s.ThumbVersion);
+            foreach (var s in items) names[new(PlaybackKind.Scene, s.Id, movieId)] = new(s.DisplayTitle, s.StartSeconds, s.EffectiveEndSeconds, s.ThumbVersion);
         foreach (var (movieId, items) in await highlightService.GetHighlightsForMoviesAsync(MoviesOf(PlaybackKind.Highlight), ct))
-            foreach (var h in items) names[new(PlaybackKind.Highlight, h.Id, movieId)] = new(h.DisplayTitle, h.StartSeconds, h.ThumbVersion);
+            foreach (var h in items) names[new(PlaybackKind.Highlight, h.Id, movieId)] = new(h.DisplayTitle, h.StartSeconds, h.EndSeconds, h.ThumbVersion);
         foreach (var (movieId, items) in await apexService.GetApexesForMoviesAsync(MoviesOf(PlaybackKind.Apex), ct))
-            foreach (var a in items) names[new(PlaybackKind.Apex, a.Id, movieId)] = new(a.DisplayLabel, ApexRanges.StartFor(a), a.ThumbVersion);
+            foreach (var a in items) names[new(PlaybackKind.Apex, a.Id, movieId)] = new(
+                a.DisplayLabel, ApexRanges.StartFor(a),
+                // Grouped ones play as one, which goes by the first.
+                items.Where(o => o.Id == a.Id || o.GroupLeaderId == a.Id).Max(o => o.Seconds + o.Window.TailSeconds), a.ThumbVersion);
         return names;
 
         List<int> MoviesOf(PlaybackKind kind) => [.. clips.Where(c => c.Kind == kind).Select(c => c.MovieId).Distinct()];
@@ -210,7 +213,7 @@ public sealed partial class LibraryStatisticsService
 
     private sealed record ClipKey(PlaybackKind Kind, int Id, int MovieId);
 
-    private sealed record ClipName(string Title, double StartSeconds, long? ThumbVersion);
+    private sealed record ClipName(string Title, double StartSeconds, double? EndSeconds, long? ThumbVersion);
 
     // Properties instead of constructor parameters, which EF Core can't group and sort by.
     private sealed record ActorCredit
