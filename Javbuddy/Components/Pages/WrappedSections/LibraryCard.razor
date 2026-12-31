@@ -3,13 +3,7 @@
 @inherits EntranceCard
 
 <div @ref="Pictures" class="wr-growing @Entrance" style="--wr-step:@FormattableString.Invariant($"{Math.Min(0.06, LongestEntrance / Tiles.Count):0.####}s");--wr-tiles:@Tiles.Count">
-    @* The covers pointed at last, so that one fades out while the next fades in. *@
-    <div class="wr-glows" aria-hidden="true" data-not-saved>
-        @foreach (var code in glows)
-        {
-            <div @key="code" class="wr-glow @(At?[0].Code == code ? "wr-glow-on" : null)" style="background-image:url('@MoviePosterText.ThumbUrl(code, null).Replace("'", "%27")')"></div>
-        }
-    </div>
+    <WrappedGlow Code="@At?[0].Code" />
     @if (At is { } shown)
     {
         <h2 class="wr-tile-story">@(shown.Length == 1 ? shown[0].Code : WrappedText.Count(shown.Length, "movie")) <span>@Story(shown)</span></h2>
@@ -53,13 +47,8 @@
     // How high a cover is for its width.
     private const double Poster = 1.5;
 
-    // How many covers glow at most, the last one and those that still fade out.
-    private const int MostGlows = 4;
-
     // Between the tiles, in pixels.
     private const int Gap = 6;
-
-    private readonly List<string> glows = [];
 
     private int? pointed;
     private int? picked;
@@ -124,14 +113,7 @@
         return (pointedFact ?? lit)?.Added is { } added && !Tiles[index].Any(m => added.Contains(m.Id)) ? "wr-tile-off" : null;
     }
 
-    private void Choose(int? pointed, int? picked)
-    {
-        (this.pointed, this.picked) = (pointed, picked);
-        if (At is not { } tile || (glows.Count > 0 && glows[^1] == tile[0].Code)) return;
-        glows.Remove(tile[0].Code);
-        glows.Add(tile[0].Code);
-        if (glows.Count > MostGlows) glows.RemoveAt(0);
-    }
+    private void Choose(int? pointed, int? picked) => (this.pointed, this.picked) = (pointed, picked);
 
     private static string Story(WrappedAdded[] tile)
     {

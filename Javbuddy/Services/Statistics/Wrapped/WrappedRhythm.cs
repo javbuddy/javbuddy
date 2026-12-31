@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Javbuddy.Services.Statistics.Wrapped;
 
 /// <summary>When it was watched: the Time, Calendar, Clock and Records cards.</summary>
@@ -9,7 +11,7 @@ public static class WrappedRhythm
     // A night belongs to the evening it began on until this hour.
     private const int NightEnds = 6;
 
-    public sealed record Session(DateTime StartedAt, double Seconds);
+    public sealed record Session(DateTime StartedAt, DateTime EndedAt, double Seconds);
 
     /// <param name="playbacks">Oldest first.</param>
     public static IReadOnlyList<Session> Sessions(IEnumerable<WrappedPlayback> playbacks)
@@ -19,8 +21,9 @@ public static class WrappedRhythm
         foreach (var playback in playbacks)
         {
             if (sessions.Count > 0 && playback.StartedAt - end < SessionGap) sessions[^1] = sessions[^1] with { Seconds = sessions[^1].Seconds + playback.Seconds };
-            else sessions.Add(new Session(playback.StartedAt, playback.Seconds));
+            else sessions.Add(new Session(playback.StartedAt, playback.EndedAt, playback.Seconds));
             if (playback.EndedAt > end) end = playback.EndedAt;
+            sessions[^1] = sessions[^1] with { EndedAt = end };
         }
         return sessions;
     }
@@ -141,25 +144,74 @@ public static class WrappedRhythm
 
     public static IReadOnlyList<WrappedRecord>? Records(WrappedInput input, IReadOnlyList<Session> sessions)
     {
+        List<WrappedPlayback> before = input.HasPreviousYear ? [.. input.PreviousYear] : [];
         var records = new List<WrappedRecord>();
-        var plays = input.Playbacks.Where(p => p.IsPlay).ToList();
 
         var session = sessions.MaxBy(s => s.Seconds)!;
-        if (session.Seconds >= 3600) records.Add(new WrappedRecord(WrappedText.Duration(session.Seconds), "longest session", WrappedText.Day(session.StartedAt)));
+        if (session.Seconds >= 3600)
+        {
+            records.Add(Record(
+                records, session.Seconds, WrappedText.Duration, "longest session",
+                $"On {WrappedText.Day(session.StartedAt)}, from {Clock(session.StartedAt)} until {Clock(session.EndedAt)}",
+                input.Playbacks.Where(p => p.StartedAt >= session.StartedAt && p.StartedAt <= session.EndedAt),
+                Sessions(before).Select(s => s.Seconds).DefaultIfEmpty().Max()));
+        }
 
-        var week = plays.GroupBy(p => (Code: p.Code.ToUpperInvariant(), Week: WeekOf(p.StartedAt))).MaxBy(g => g.Count());
-        if (week?.Count() >= 3) records.Add(new WrappedRecord(WrappedText.Count(week.Count(), "play"), "of one movie in a week", week.First().Code));
+        var week = MostPlayedInWeek(input.Playbacks);
+        if (week.Count >= 3)
+        {
+            var (first, last) = (WrappedText.Day(week[0].StartedAt), WrappedText.Day(week[^1].StartedAt));
+            records.Add(Record(
+                records, week.Count, n => WrappedText.Count((int)n, "play"), "of one movie in a week",
+                $"{week[0].Code.Replace('-', '\u2011')}, {(first == last ? $"on {first}" : $"from {first} to {last}")}", week, MostPlayedInWeek(before).Count));
+        }
 
-        var day = plays.GroupBy(p => p.StartedAt.Date)
-            .Select(g => (Day: g.Key, Movies: g.DistinctBy(p => p.Code, StringComparer.OrdinalIgnoreCase).Count()))
-            .OrderByDescending(d => d.Movies).FirstOrDefault();
-        if (day.Movies >= 3) records.Add(new WrappedRecord(WrappedText.Count(day.Movies, "movie"), "in one day", WrappedText.Day(day.Day)));
+        var day = MostMoviesInDay(input.Playbacks);
+        if (MovieCount(day) >= 3)
+        {
+            records.Add(Record(
+                records, MovieCount(day), n => WrappedText.Count((int)n, "movie"), "in one day",
+                $"On {day[0].StartedAt.DayOfWeek}, {WrappedText.Day(day[0].StartedAt)}", day, MovieCount(MostMoviesInDay(before))));
+        }
 
-        var evening = input.Playbacks.Where(p => p.IsClipPlay).GroupBy(p => p.StartedAt.AddHours(-NightEnds).Date).MaxBy(g => g.Count());
-        if (evening?.Count() >= 10) records.Add(new WrappedRecord(WrappedText.Count(evening.Count(), "clip"), "in one evening", WrappedText.Day(evening.Key)));
+        var evening = MostClipsInEvening(input.Playbacks);
+        if (evening.Count >= 10)
+        {
+            records.Add(Record(
+                records, evening.Count, n => WrappedText.Count((int)n, "clip"), "in one evening",
+                $"On {WrappedText.Day(EveningOf(evening[0].StartedAt))}, from {WrappedText.Count(MovieCount(evening), "movie")}", evening, MostClipsInEvening(before).Count));
+        }
 
         return records.Count < WrappedLimits.Records ? null : records;
     }
+
+    // The first of the movies is the large one, so it is one that no other record has large, if there is any.
+    private static WrappedRecord Record(IReadOnlyList<WrappedRecord> others, double size, Func<double, string> show, string text, string story, IEnumerable<WrappedPlayback> playbacks, double before)
+    {
+        var movies = WrappedInput.ByMovie(playbacks).OrderByDescending(m => m.Sum(p => p.Seconds)).ToList();
+        var main = movies.FindIndex(m => !others.Any(o => Same(o.Movies[0].Code, m.Key)));
+        if (main > 0) movies = [movies[main], .. movies[..main], .. movies[(main + 1)..]];
+        return new WrappedRecord(
+            show(size), text, story,
+            [.. movies.Take(WrappedLimits.RecordMovies).Select(WrappedInput.Movie)], movies.Count,
+            // Two that read the same are the same.
+            before <= 0 ? null : new WrappedRecordBefore(show(before), show(before) == show(size) ? 0 : size.CompareTo(before)));
+    }
+
+    private static List<WrappedPlayback> MostPlayedInWeek(IEnumerable<WrappedPlayback> playbacks) =>
+        [.. playbacks.Where(p => p.IsPlay).GroupBy(p => (Code: p.Code.ToUpperInvariant(), Week: WeekOf(p.StartedAt))).MaxBy(g => g.Count()) ?? Enumerable.Empty<WrappedPlayback>()];
+
+    private static List<WrappedPlayback> MostMoviesInDay(IEnumerable<WrappedPlayback> playbacks) =>
+        [.. playbacks.Where(p => p.IsPlay).GroupBy(p => p.StartedAt.Date).MaxBy(MovieCount) ?? Enumerable.Empty<WrappedPlayback>()];
+
+    private static List<WrappedPlayback> MostClipsInEvening(IEnumerable<WrappedPlayback> playbacks) =>
+        [.. playbacks.Where(p => p.IsClipPlay).GroupBy(p => EveningOf(p.StartedAt)).MaxBy(g => g.Count()) ?? Enumerable.Empty<WrappedPlayback>()];
+
+    private static int MovieCount(IEnumerable<WrappedPlayback> playbacks) => WrappedInput.ByMovie(playbacks).Count();
+
+    private static DateTime EveningOf(DateTime at) => at.AddHours(-NightEnds).Date;
+
+    private static string Clock(DateTime at) => at.ToString("HH:mm", CultureInfo.InvariantCulture);
 
     private static DateTime WeekOf(DateTime at) => at.Date.AddDays(-(((int)at.DayOfWeek + 6) % 7));
 

@@ -1,0 +1,28 @@
+@using Javbuddy.Components.Pages.MoviesSections
+
+@* The colors of a cover over the whole card. *@
+<div class="wr-glows" aria-hidden="true">
+    @* With those shown before, so that one fades out while the next fades in. *@
+    @foreach (var code in codes)
+    {
+        <img @key="code" class="wr-glow @(code == Code ? "wr-glow-on" : null)" src="@MoviePosterText.ThumbUrl(code, null)" alt="" onerror="this.style.visibility='hidden'" />
+    }
+</div>
+
+@code {
+    // The last one and those that still fade out.
+    private const int Most = 4;
+
+    private readonly List<string> codes = [];
+
+    /// <summary>The movie, or null for no glow.</summary>
+    [Parameter] public string? Code { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (Code is null || (codes.Count > 0 && codes[^1] == Code)) return;
+        codes.Remove(Code);
+        codes.Add(Code);
+        if (codes.Count > Most) codes.RemoveAt(0);
+    }
+}

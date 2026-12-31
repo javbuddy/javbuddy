@@ -1,13 +1,74 @@
-@inherits WrappedCard
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits EntranceCard
 
-<h2>Your records @(Recap.Until is null ? "of the year" : "so far")</h2>
-<div class="wr-records wr-push">
+<div @ref="Pictures" class="wr-records @Entrance">
+    <WrappedGlow Code="@(shown.Movies[0] is { Deleted: false } main ? main.Code : null)" />
+    <h2>Your records @(Recap.Until is null ? "of the year" : "so far")</h2>
+    @* All of them are there from the start, so the next one's pictures are too. *@
     @foreach (var record in Recap.Records!)
     {
-        <div class="wr-record">
-            <p class="wr-hi">@record.Value</p>
-            <span>@record.Text</span>
-            <span class="wr-dim">@record.Detail</span>
+        <div @key="record.Text" class="wr-feature @(record == shown ? null : "wr-together-off")">
+            <WrappedCover Movie="record.Movies[0]" Width="@(Tall ? 200 : 280)" Large Preloaded />
+            <div class="wr-feature-text">
+                <p class="wr-hi">@record.Value</p>
+                <b>@record.Text</b>
+                <span>@record.Story</span>
+                @if (record.Before is { } before)
+                {
+                    <span class="wr-dim">
+                        @switch (before.Compared)
+                        {
+                            case > 0:
+                                <em>Beats @before.Value</em>@($" from {Recap.Year - 1}")
+                                break;
+                            case 0:
+                                @($"The same as in {Recap.Year - 1}")
+                                break;
+                            default:
+                                @($"{Recap.Year - 1} had {before.Value}")
+                                break;
+                        }
+                    </span>
+                }
+            </div>
+            @if (record.MovieCount > 1)
+            {
+                <div class="wr-feature-movies">
+                    @foreach (var (index, movie) in record.Movies.Skip(1).Index())
+                    {
+                        <span style="--wr-turn:@index"><WrappedCover @key="movie.Code" Movie="movie" Tone="index + 1" Preloaded /></span>
+                    }
+                    @if (record.MovieCount > record.Movies.Count)
+                    {
+                        <b>+@((record.MovieCount - record.Movies.Count).ToString("N0"))</b>
+                    }
+                </div>
+            }
+        </div>
+    }
+    @if (Recap.Records!.Count > 1)
+    {
+        <div class="wr-record-picks">
+            @foreach (var (index, record) in Recap.Records!.Index())
+            {
+                <button @key="record.Text" type="button" class="wr-record-pick" style="--wr-turn:@index" aria-pressed="@(record == shown ? "true" : "false")"
+                        @onpointerenter="e => Point(e, record)" @onfocus="() => shown = record" @onclick="() => shown = record">
+                    <WrappedCover Movie="record.Movies[0]" Linked="false" Preloaded />
+                    <span><b>@record.Value</b><span>@record.Text</span></span>
+                </button>
+            }
         </div>
     }
 </div>
+
+@code {
+    private WrappedRecord shown = default!;
+
+    protected override void OnInitialized() => shown = Recap.Records![0];
+
+    // A finger enters with every tap, which picks already.
+    private void Point(PointerEventArgs e, WrappedRecord record)
+    {
+        if (e.PointerType == "mouse") shown = record;
+    }
+}

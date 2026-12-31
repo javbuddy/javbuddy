@@ -124,8 +124,14 @@ public sealed record WrappedLibrary(IReadOnlyList<WrappedAdded> Added, (int Befo
 /// <param name="FirstWatched">By the end of the year, or null.</param>
 public sealed record WrappedAdded(int Id, string Code, DateTime AddedAt, DateTime? FirstWatched);
 
-/// <param name="Detail">The day or the movie; null when there is none to tell.</param>
-public sealed record WrappedRecord(string Value, string Text, string? Detail);
+/// <param name="Story">When it was, and what of.</param>
+/// <param name="Movies">Those watched longest, <see cref="WrappedLimits.RecordMovies"/> at most. The first one is shown large.</param>
+/// <param name="MovieCount">How many there were.</param>
+/// <param name="Before">The same of the year before; null when that wasn't recorded or had none.</param>
+public sealed record WrappedRecord(string Value, string Text, string Story, IReadOnlyList<WrappedMovie> Movies, int MovieCount, WrappedRecordBefore? Before);
+
+/// <param name="Compared">Above 0 when this year beats it, below when it doesn't, and 0 for the same again.</param>
+public sealed record WrappedRecordBefore(string Value, int Compared);
 
 /// <param name="Share">What made it this type: a share from 0 to 1, or for <see cref="ViewerType.Marathoner"/> the seconds of
 /// an average session.</param>
@@ -156,6 +162,9 @@ public static class WrappedLimits
     public const int NewActors = 3;
     public const int MoviesAdded = 10;
     public const int Records = 2;
+
+    // The large one, and those next to it.
+    public const int RecordMovies = 6;
     public const int PlaysForType = 20;
 
     /// <summary>The history before a year that it takes to call something in it new.</summary>
