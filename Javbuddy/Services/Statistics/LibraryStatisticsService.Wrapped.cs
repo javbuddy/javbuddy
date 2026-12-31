@@ -1,0 +1,301 @@
+using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Services.Common;
+using Javbuddy.Services.Playback;
+using Javbuddy.Services.Scenes;
+using Javbuddy.Services.Statistics.Wrapped;
+using Microsoft.EntityFrameworkCore;
+
+namespace Javbuddy.Services.Statistics;
+
+// Javbuddy Wrapped, the recap of a year. The whole history up to its end is read once, and everything that needs only that is
+// worked out in memory by the Wrapped* helpers; the database can't tell the server's days and hours.
+public sealed partial class LibraryStatisticsService
+{
+    private const int WrappedCoverCount = 24;
+
+    public async Task<IReadOnlyList<int>> GetWrappedYearsAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await WrappedYearsAsync(db, ct);
+    }
+
+    private async Task<IReadOnlyList<int>> WrappedYearsAsync(AppDbContext db, CancellationToken ct)
+    {
+        var years = new List<int>();
+        if (await db.MoviePlaybacks.MinAsync(p => (DateTime?)p.StartedAt, ct) is not { } since) return years;
+        for (var year = LocalNow.Year; year >= Local(since).Year; year--)
+        {
+            var (from, to) = YearRange(year);
+            if (await db.MoviePlaybacks.AnyAsync(p => p.StartedAt >= from && p.StartedAt < to, ct)) years.Add(year);
+        }
+        return years;
+    }
+
+    public async Task<WrappedYear?> GetWrappedAsync(int year, CancellationToken ct = default)
+    {
+        // Also keeps the address from making years that no calendar has.
+        if (!(await GetWrappedYearsAsync(ct)).Contains(year)) return null;
+        return await GetAsync(cache.Wrapped(year), (db, token) => ComputeWrappedAsync(db, year, token), ct);
+    }
+
+    private (DateTime From, DateTime To) YearRange(int year) => (Utc(new DateTime(year, 1, 1)), Utc(new DateTime(year + 1, 1, 1)));
+
+    private async Task<WrappedYear> ComputeWrappedAsync(AppDbContext db, int year, CancellationToken ct)
+    {
+        var (from, to) = YearRange(year);
+        var today = LocalNow.Date;
+        var running = year == today.Year;
+        var all = await LoadWrappedPlaybacksAsync(db, to, ct);
+        var start = new DateTime(year, 1, 1);
+        var playbacks = all.Where(p => p.StartedAt >= start).ToList();
+        var input = new WrappedInput(
+            year, running ? today.AddDays(1) : start.AddYears(1), playbacks, [.. all.Where(p => p.StartedAt < start)],
+            await LoadWrappedActorsAsync(db, all, ct),
+            await LoadWrappedTagsAsync(db, all, ct));
+        var sessions = WrappedRhythm.Sessions(playbacks);
+
+        return new WrappedYear(
+            year,
+            running ? today : null,
+            input.Earlier.Count == 0 ? input.Since : null,
+            WrappedFavorites.Covers(input, WrappedCoverCount),
+            WrappedRhythm.Time(input, sessions),
+            WrappedRhythm.Calendar(input),
+            WrappedRhythm.Clock(input),
+            WrappedFavorites.Months(input),
+            WrappedFavorites.Movies(input),
+            WrappedFavorites.Actors(input),
+            await WrappedClipsAsync(db, input, from, to, ct),
+            WrappedFavorites.Taste(input),
+            await WrappedDiscoveriesAsync(db, input, ct),
+            await WrappedLibraryAsync(db, input, from, to, ct),
+            WrappedRhythm.Records(input, sessions),
+            ViewerTypes.Of(input, sessions));
+    }
+
+    /// <summary>Everything watched before <paramref name="to"/>, oldest first, with the actors it counts for as in
+    /// <see cref="Credits"/>, and the tags by the same rule.</summary>
+    private async Task<List<WrappedPlayback>> LoadWrappedPlaybacksAsync(AppDbContext db, DateTime to, CancellationToken ct)
+    {
+        var playbacks = db.MoviePlaybacks.AsNoTracking().Where(p => p.StartedAt < to);
+        var plays = await playbacks.Where(PlaybackRules.IsPlay).Select(p => p.Id).ToHashSetAsync(ct);
+        var clipPlays = await playbacks.Where(PlaybackRules.IsClipPlay).Select(p => p.Id).ToHashSetAsync(ct);
+        var rows = await playbacks
+            .OrderBy(p => p.StartedAt).ThenBy(p => p.Id)
+            .Select(p => new
+            {
+                p.Id,
+                p.MovieId,
+                Code = p.MovieCode,
+                p.Kind,
+                p.SceneId,
+                p.HighlightId,
+                // The leader of grouped apexes, which play as one clip.
+                ApexId = p.Apexes.OrderBy(a => a.Apex.GroupLeaderId != null).ThenBy(a => a.ApexId).Select(a => (int?)a.ApexId).FirstOrDefault(),
+                p.ClipDetailsKept,
+                p.StartedAt,
+                p.SecondsPlayed,
+                p.MovieSeconds,
+                // What was saved with the playbacks of a deleted movie also stands in for one added again without metadata.
+                Studio = p.Movie!.MetaStudio ?? p.MovieStudio,
+                Series = p.Movie!.MetaSeries ?? p.MovieSeries,
+                Director = p.Movie!.MetaDirector ?? p.MovieDirector,
+                ReleaseDate = p.Movie!.MetaReleaseDate,
+                p.MovieReleaseYear,
+                VrType = p.Movie!.VrType,
+                p.MovieIsVr,
+            })
+            .ToListAsync(ct);
+
+        var movieActors = await SetsAsync(db.MovieActors.Where(a => playbacks.Any(p => p.MovieId == a.MovieId)).Select(a => new WrappedLink { OwnerId = a.MovieId, OtherId = a.ActorId }));
+        var sceneActors = await SetsAsync(db.SceneEffectiveActors.Where(a => playbacks.Any(p => p.SceneId == a.SceneId)).Select(a => new WrappedLink { OwnerId = a.SceneId, OtherId = a.ActorId }));
+        var highlightActors = await SetsAsync(db.HighlightEffectiveActors.Where(a => playbacks.Any(p => p.HighlightId == a.HighlightId)).Select(a => new WrappedLink { OwnerId = a.HighlightId, OtherId = a.ActorId }));
+        // By playback: a group of apexes is one, and so is what was saved of a deleted movie or clip.
+        var ownActors = await SetsAsync(
+            (from link in db.MoviePlaybackApexes
+             join a in db.ApexEffectiveActors on link.ApexId equals a.ApexId
+             select new WrappedLink { OwnerId = link.PlaybackId, OtherId = a.ActorId })
+            .Concat(db.MoviePlaybackActors.Select(a => new WrappedLink { OwnerId = a.PlaybackId, OtherId = a.ActorId })));
+
+        var movieTags = await SetsAsync(db.MovieTags.Where(t => playbacks.Any(p => p.MovieId == t.MovieId)).Select(t => new WrappedLink { OwnerId = t.MovieId, OtherId = t.TagId }));
+        var sceneTags = await SetsAsync(ClipRollupQueries.SceneTags(db).Where(t => playbacks.Any(p => p.SceneId == t.OwnerId)).Select(t => new WrappedLink { OwnerId = t.OwnerId, OtherId = t.TagId }));
+        var highlightTags = await SetsAsync(ClipRollupQueries.HighlightTags(db).Where(t => playbacks.Any(p => p.HighlightId == t.OwnerId)).Select(t => new WrappedLink { OwnerId = t.OwnerId, OtherId = t.TagId }));
+        var ownTags = await SetsAsync(
+            (from link in db.MoviePlaybackApexes
+             join t in ClipRollupQueries.ApexTags(db) on link.ApexId equals t.OwnerId
+             select new WrappedLink { OwnerId = link.PlaybackId, OtherId = t.TagId })
+            .Concat(db.MoviePlaybackTags.Select(t => new WrappedLink { OwnerId = t.PlaybackId, OtherId = t.TagId })));
+
+        return [.. rows.Select(r =>
+        {
+            var isClip = r.Kind != PlaybackKind.Movie;
+            var clipId = r.SceneId ?? r.HighlightId ?? r.ApexId;
+            // A clip deleted before its actors were saved counts for the whole movie.
+            var whole = isClip ? clipId is null && !r.ClipDetailsKept : true;
+            return new WrappedPlayback(
+                r.Id, r.MovieId, r.Code, isClip, clipId is { } id ? new ClipReference(r.Kind, id) : null, Local(r.StartedAt), r.SecondsPlayed, r.MovieSeconds,
+                plays.Contains(r.Id), clipPlays.Contains(r.Id),
+                r.Studio, r.Series, r.Director, r.ReleaseDate?.Year ?? r.MovieReleaseYear,
+                r.MovieId is null ? r.MovieIsVr : !string.IsNullOrEmpty(r.VrType) || (r.MovieIsVr ?? false),
+                Union(movieActors, sceneActors, highlightActors, ownActors),
+                Union(movieTags, sceneTags, highlightTags, ownTags));
+
+            IReadOnlySet<int> Union(Dictionary<int, HashSet<int>> movies, Dictionary<int, HashSet<int>> scenes, Dictionary<int, HashSet<int>> highlights, Dictionary<int, HashSet<int>> own)
+            {
+                if (whole && r.MovieId is { } movieId) return movies.GetValueOrDefault(movieId) ?? [];
+                var ofClip = r.SceneId is { } sceneId ? scenes.GetValueOrDefault(sceneId) : r.HighlightId is { } highlightId ? highlights.GetValueOrDefault(highlightId) : null;
+                var ofPlayback = own.GetValueOrDefault(r.Id);
+                return ofClip is null ? ofPlayback ?? [] : ofPlayback is null ? ofClip : [.. ofClip, .. ofPlayback];
+            }
+        })];
+
+        async Task<Dictionary<int, HashSet<int>>> SetsAsync(IQueryable<WrappedLink> links)
+        {
+            var sets = new Dictionary<int, HashSet<int>>();
+            foreach (var link in await links.AsNoTracking().ToListAsync(ct))
+            {
+                if (!sets.TryGetValue(link.OwnerId, out var set)) sets[link.OwnerId] = set = [];
+                set.Add(link.OtherId);
+            }
+            return sets;
+        }
+    }
+
+    private static async Task<IReadOnlyDictionary<int, ActorStat>> LoadWrappedActorsAsync(AppDbContext db, List<WrappedPlayback> playbacks, CancellationToken ct)
+    {
+        var watched = playbacks.SelectMany(p => p.Actors).ToHashSet();
+        var unidentified = await db.Actors.Where(a => a.PlaceholderMovieId != null).Select(a => a.Id).ToListAsync(ct);
+        watched.ExceptWith(unidentified);
+        var named = await NameActorsAsync(db, [[.. watched.Select(id => new ActorValue(id, 0))]], ct);
+        return named[0].ToDictionary(a => a.Id);
+    }
+
+    private static async Task<IReadOnlyDictionary<int, string>> LoadWrappedTagsAsync(AppDbContext db, List<WrappedPlayback> playbacks, CancellationToken ct)
+    {
+        var watched = playbacks.SelectMany(p => p.Tags).Distinct().ToList();
+        return await db.Tags.AsNoTracking().Where(t => watched.Contains(t.Id) && !t.IsActorTag).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+    }
+
+    private async Task<WrappedClips?> WrappedClipsAsync(AppDbContext db, WrappedInput input, DateTime from, DateTime to, CancellationToken ct)
+    {
+        if (input.Playbacks.Count(p => p.IsClipPlay) < WrappedLimits.ClipPlays) return null;
+
+        PlaybackKind[] kinds = [PlaybackKind.Scene, PlaybackKind.Highlight, PlaybackKind.Apex];
+        var top = kinds.Select(kind => WrappedFavorites.TopClip(input, kind)).ToList();
+        var names = await NameClipsAsync([.. top.OfType<(WrappedPlayback Playback, int Plays)>().Select(t => KeyOf(t.Playback))], ct);
+
+        var scenes = await db.Scenes.CountAsync(s => s.CreatedAt >= from && s.CreatedAt < to, ct);
+        var highlights = await db.MovieHighlights.CountAsync(h => h.CreatedAt >= from && h.CreatedAt < to, ct);
+        var apexes = await db.MovieApexes.CountAsync(a => a.CreatedAt >= from && a.CreatedAt < to, ct);
+        var marked = scenes + highlights + apexes;
+        return new WrappedClips(Named(top[0]), Named(top[1]), Named(top[2]), WrappedInput.Best(
+        [
+            new WrappedExtra(WrappedText.Count(marked, "clip"), $"marked: {scenes:N0} scenes, {highlights:N0} highlights, {apexes:N0} apexes", marked / 10.0),
+            .. WrappedFavorites.ClipExtras(input),
+        ]));
+
+        static ClipKey KeyOf(WrappedPlayback playback) => new(playback.Clip!.Kind, playback.Clip.Id, playback.MovieId!.Value);
+
+        // One deleted since it was read has no name any more.
+        WrappedClip? Named((WrappedPlayback Playback, int Plays)? clip) =>
+            clip is { } played && names.GetValueOrDefault(KeyOf(played.Playback)) is { } name
+                ? new WrappedClip(played.Playback.Clip!.Id, played.Playback.Code, name.Title, name.StartSeconds, name.ThumbVersion, played.Plays)
+                : null;
+    }
+
+    private async Task<WrappedDiscoveries?> WrappedDiscoveriesAsync(AppDbContext db, WrappedInput input, CancellationToken ct)
+    {
+        if (WrappedFavorites.NewActors(input) is not { } added) return null;
+
+        // The movies played for the first time ever.
+        var first = input.Earlier.Concat(input.Playbacks)
+            .Where(p => p.IsPlay)
+            .DistinctBy(p => p.Code, StringComparer.OrdinalIgnoreCase)
+            .Where(p => p.MovieId is not null && p.StartedAt >= input.Start)
+            .ToList();
+        var ids = first.Select(p => p.MovieId!.Value).ToList();
+        var arrived = await db.Movies.Where(m => ids.Contains(m.Id) && m.FileAddedAt != null).ToDictionaryAsync(m => m.Id, m => m.FileAddedAt!.Value, ct);
+        var grabbed = await db.TorrentDownloads.Where(d => ids.Contains(d.MovieId))
+            .GroupBy(d => d.MovieId)
+            .Select(g => new { MovieId = g.Key, At = g.Min(d => d.GrabbedAt) })
+            .ToDictionaryAsync(d => d.MovieId, d => d.At, ct);
+
+        // One added before the history began may have been watched before it, too.
+        var waited = first
+            .Where(p => arrived.ContainsKey(p.MovieId!.Value))
+            .Select(p => (Play: p, Added: Local(arrived[p.MovieId!.Value])))
+            .Where(p => p.Added >= input.Since && p.Play.StartedAt - p.Added >= TimeSpan.FromDays(180))
+            .OrderByDescending(p => p.Play.StartedAt - p.Added)
+            .FirstOrDefault();
+        var fastest = first
+            .Where(p => grabbed.ContainsKey(p.MovieId!.Value))
+            .Select(p => (Play: p, After: p.StartedAt - Local(grabbed[p.MovieId!.Value])))
+            .Where(p => p.After > TimeSpan.Zero && p.After < TimeSpan.FromDays(1))
+            .OrderBy(p => p.After)
+            .FirstOrDefault();
+
+        WrappedStory?[] stories =
+        [
+            WrappedFavorites.Returned(input),
+            waited.Play is null ? null : Story(waited.Play, WrappedText.Span(waited.Play.StartedAt - waited.Added), $"until {waited.Play.Code} had its first play"),
+            fastest.Play is null ? null : Story(fastest.Play, WrappedText.Duration(fastest.After.TotalSeconds), $"from grabbing {fastest.Play.Code} to playing it"),
+        ];
+        return new WrappedDiscoveries(added.Actors, added.FirstWatched, [.. stories.OfType<WrappedStory>()]);
+
+        static WrappedStory Story(WrappedPlayback play, string value, string text) => new(new WrappedMovie(play.Code, false), value, text);
+    }
+
+    private async Task<WrappedLibrary?> WrappedLibraryAsync(AppDbContext db, WrappedInput input, DateTime from, DateTime to, CancellationToken ct)
+    {
+        var local = db.Movies.AsNoTracking().Where(m => m.LocalFileSizeBytes != null);
+        var added = await local.Where(m => m.FileAddedAt >= from && m.FileAddedAt < to)
+            .Select(m => new { m.Id, FileAddedAt = m.FileAddedAt!.Value, m.MetaStudio })
+            .ToListAsync(ct);
+        if (added.Count < WrappedLimits.MoviesAdded) return null;
+
+        var firstPlays = input.Earlier.Concat(input.Playbacks).Where(p => p.IsPlay && p.MovieId is not null).GroupBy(p => p.MovieId!.Value).ToDictionary(g => g.Key, g => g.First().StartedAt);
+        var waits = added.Where(m => firstPlays.ContainsKey(m.Id)).Select(m => (firstPlays[m.Id] - Local(m.FileAddedAt)).TotalDays).Where(days => days >= 0).Order().ToList();
+        var typical = waits.Count < 5 ? 0 : Math.Max(1, waits[waits.Count / 2]);
+
+        var plays = db.MoviePlaybacks.Where(PlaybackRules.IsPlay);
+        var favorites = local.Where(m => m.IsFavorite && m.FavoritedAt >= from && m.FavoritedAt < to);
+        var unplayed = await favorites.CountAsync(m => !plays.Any(p => p.MovieId == m.Id), ct);
+        var downloaded = await db.TorrentDownloads.Where(d => d.CompletedAt >= from && d.CompletedAt < to).SumAsync(d => d.Size ?? 0, ct);
+        // Those deleted since then are missing here, except for the ones whose files Javbuddy deleted.
+        var before = await local.CountAsync(m => m.FileAddedAt == null || m.FileAddedAt < from, ct) + await db.MovieFileDeletions.CountAsync(d => d.DeletedAt >= from, ct);
+        var after = await local.CountAsync(m => m.FileAddedAt == null || m.FileAddedAt < to, ct) + await db.MovieFileDeletions.CountAsync(d => d.DeletedAt >= to, ct);
+        var busiest = added.GroupBy(m => Local(m.FileAddedAt).Date).Select(g => (Day: g.Key, Count: g.Count())).MaxBy(d => d.Count);
+        var studio = added.Where(m => !string.IsNullOrWhiteSpace(m.MetaStudio)).GroupBy(m => m.MetaStudio!)
+            .Select(g => (Name: g.Key, Count: g.Count())).OrderByDescending(s => s.Count).ThenBy(s => s.Name, StringComparer.Ordinal).FirstOrDefault();
+
+        return new WrappedLibrary(
+            added.Count,
+            added.Count(m => firstPlays.ContainsKey(m.Id)),
+            await db.Movies.CountAsync(m => m.IsFavorite && m.FavoritedAt >= from && m.FavoritedAt < to, ct),
+            await db.Actors.CountAsync(a => a.IsFavorite && a.FavoritedAt >= from && a.FavoritedAt < to, ct),
+            await FreedInYearAsync(db, input.Start, ct),
+            WrappedInput.Best(
+                typical == 0 ? null : new WrappedExtra(WrappedText.Span(TimeSpan.FromDays(typical)), "typically from added to first play", 30 / typical),
+                new WrappedExtra(WrappedText.Count(unplayed, "favorite"), "marked this year, not played yet", unplayed),
+                new WrappedExtra(ByteSizeFormatter.Format(downloaded), "downloaded", downloaded / (250.0 * 1024 * 1024 * 1024)),
+                before < 50 ? null : new WrappedExtra($"{before:N0} to {after:N0}", "movies in your library", (after - before) / (before * 0.1)),
+                new WrappedExtra(WrappedText.Count(busiest.Count, "movie"), $"arrived on {WrappedText.Day(busiest.Day)}", busiest.Count / 5.0),
+                studio.Name is null ? null : new WrappedExtra(WrappedText.Count(studio.Count, "movie"), $"added from {studio.Name}", studio.Count / 5.0)));
+    }
+
+    // As the Storage tab counts it: only what is still saved, in the months from the given one on.
+    private async Task<long> FreedInYearAsync(AppDbContext db, DateTime january, CancellationToken ct)
+    {
+        var deletions = await ComputeDeletionsAsync(db, january, ct);
+        var removals = await ComputeSceneRemovalsAsync(db, january, ct);
+        return deletions.PerMonth.Sum(m => m.Bytes) + removals.PerMonth.Sum(m => m.Bytes);
+    }
+
+    // Properties instead of constructor parameters, which EF Core can't filter by.
+    private sealed record WrappedLink
+    {
+        public int OwnerId { get; init; }
+        public int OtherId { get; init; }
+    }
+}

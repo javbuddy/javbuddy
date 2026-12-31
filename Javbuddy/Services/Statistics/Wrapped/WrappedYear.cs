@@ -1,0 +1,153 @@
+using Javbuddy.Services.Playback;
+
+namespace Javbuddy.Services.Statistics.Wrapped;
+
+/// <summary>The recap of one year of watching. A card without enough data is null and is left out; <see cref="WrappedLimits"/>
+/// says how much each one needs.</summary>
+/// <param name="Until">The last day it covers when the year isn't over yet; null for a finished one.</param>
+/// <param name="Since">When the watch history began, if that was in this year.</param>
+/// <param name="Covers">The movies watched most, for the opening's wall.</param>
+public sealed record WrappedYear(
+    int Year,
+    DateTime? Until,
+    DateTime? Since,
+    IReadOnlyList<WrappedMovie> Covers,
+    WrappedTime Time,
+    WrappedCalendar? Calendar,
+    WrappedClock? Clock,
+    IReadOnlyList<WrappedMonth>? Months,
+    WrappedMovies? Movies,
+    WrappedActors? Actors,
+    WrappedClips? Clips,
+    WrappedTaste? Taste,
+    WrappedDiscoveries? Discoveries,
+    WrappedLibrary? Library,
+    IReadOnlyList<WrappedRecord>? Records,
+    WrappedViewer? Viewer);
+
+/// <param name="Deleted">The movie isn't in the library any more, so it has neither a page nor a cover.</param>
+/// <param name="Plays">In this year.</param>
+public sealed record WrappedMovie(string Code, bool Deleted, int Plays = 0);
+
+/// <summary>A number with what it says, such as "10 days" and "longest break".</summary>
+public sealed record WrappedFact(string Value, string Text);
+
+/// <summary>A fact that shows only when it is worth telling.</summary>
+/// <param name="Score">How far it is above the least it needs: below 1 it is left out, and the highest ones show.</param>
+public sealed record WrappedExtra(string Value, string Text, double Score);
+
+/// <param name="ChangePercent">Against the same days of the year before; null when the history doesn't cover those.</param>
+public sealed record WrappedTime(
+    double Seconds, double ClipSeconds, int Plays, int ClipPlays, double LongestSessionSeconds, int? ChangePercent, IReadOnlyList<WrappedFact> Extras);
+
+/// <param name="Days">The seconds watched on each day of the year.</param>
+/// <param name="BestMonth">From 1 to 12.</param>
+public sealed record WrappedCalendar(
+    IReadOnlyList<double> Days, int ActiveDays, int ActiveMonths, int BestMonth, double BestMonthSeconds, DateTime BusiestDay, double BusiestDaySeconds,
+    int StreakDays, IReadOnlyList<WrappedFact> Extras);
+
+/// <param name="Hours">The seconds watched in each hour of the day.</param>
+/// <param name="Weekdays">The same by <see cref="DayOfWeek"/>.</param>
+/// <param name="NightShare">From 22:00 to 04:00.</param>
+public sealed record WrappedClock(IReadOnlyList<double> Hours, IReadOnlyList<double> Weekdays, double NightShare, IReadOnlyList<WrappedFact> Extras);
+
+/// <summary>A month with the movie and the actor watched longest in it, both null when nothing was.</summary>
+public sealed record WrappedMonth(int Month, double Seconds, WrappedMovie? Movie, ActorStat? Actor);
+
+/// <param name="Top">By plays.</param>
+public sealed record WrappedMovies(IReadOnlyList<WrappedMovie> Top, IReadOnlyList<WrappedFact> Extras);
+
+/// <param name="Top">By the seconds watched.</param>
+public sealed record WrappedActors(IReadOnlyList<ActorStat> Top, IReadOnlyList<WrappedFact> Extras);
+
+/// <summary>The scene, highlight and apex played most; null for a kind that wasn't.</summary>
+public sealed record WrappedClips(WrappedClip? Scene, WrappedClip? Highlight, WrappedClip? Apex, IReadOnlyList<WrappedFact> Extras);
+
+/// <param name="StartSeconds">Where it starts to play; for an apex, its lead-in before it.</param>
+/// <param name="ThumbVersion">For the address of its screenshot, or null when there is none.</param>
+public sealed record WrappedClip(int Id, string Code, string Title, double StartSeconds, long? ThumbVersion, int Plays);
+
+/// <param name="Tags">With their share of the time watched, from 0 to 1.</param>
+/// <param name="Facts">The studio, series and director watched longest, and the share of VR.</param>
+public sealed record WrappedTaste(IReadOnlyList<WrappedShare> Tags, IReadOnlyList<WrappedFact> Facts, IReadOnlyList<WrappedFact> Extras);
+
+public sealed record WrappedShare(string Name, double Share);
+
+/// <param name="NewActors">Those never watched before, the longest watched first.</param>
+/// <param name="FirstWatched">When the first of them was watched for the first time.</param>
+/// <param name="Movies">Up to three movies with a story: one returned to, the one that waited longest, the fastest to be played.</param>
+public sealed record WrappedDiscoveries(IReadOnlyList<ActorStat> NewActors, DateTime FirstWatched, IReadOnlyList<WrappedStory> Movies);
+
+public sealed record WrappedStory(WrappedMovie Movie, string Value, string Text);
+
+/// <param name="Watched">How many of the <paramref name="Added"/> were played by the end of the year.</param>
+/// <param name="FreedBytes">By deleting movies and removing scenes, as far as it is still saved.</param>
+public sealed record WrappedLibrary(int Added, int Watched, int FavoriteMovies, int FavoriteActors, long FreedBytes, IReadOnlyList<WrappedFact> Extras);
+
+/// <param name="Detail">The day or the movie; null when there is none to tell.</param>
+public sealed record WrappedRecord(string Value, string Text, string? Detail);
+
+/// <param name="Share">What made it this type: a share from 0 to 1, or for <see cref="ViewerType.Marathoner"/> the seconds of
+/// an average session.</param>
+/// <param name="Actor">The one a <see cref="ViewerType.LoyalFan"/> is a fan of.</param>
+/// <param name="Next">The type that came second, if it was close.</param>
+public sealed record WrappedViewer(ViewerType Type, double Share, string? Actor, ViewerType? Next);
+
+public enum ViewerType
+{
+    AllRounder,
+    NightOwl,
+    Weekender,
+    Rewatcher,
+    Explorer,
+    ClipLooper,
+    LoyalFan,
+    Marathoner,
+}
+
+/// <summary>How much a card needs to show.</summary>
+public static class WrappedLimits
+{
+    public const int ExtrasPerCard = 4;
+    public const int DaysWatched = 7;
+    public const int MonthsWatched = 4;
+    public const int MoviesPlayed = 5;
+    public const int ClipPlays = 10;
+    public const int NewActors = 3;
+    public const int MoviesAdded = 10;
+    public const int Records = 2;
+    public const int PlaysForType = 20;
+
+    /// <summary>The history before a year that it takes to call something in it new.</summary>
+    public static readonly TimeSpan History = TimeSpan.FromDays(90);
+}
+
+/// <summary>One playback with who and what was in it, in the server's time zone.</summary>
+/// <param name="Actors">Those it counts for: a movie's cast, or the actors of the clip.</param>
+/// <param name="IsPlay">Of the movie itself (<see cref="PlaybackRules.IsPlay"/>).</param>
+/// <param name="IsClipPlay"><see cref="PlaybackRules.IsClipPlay"/>.</param>
+public sealed record WrappedPlayback(
+    int Id,
+    int? MovieId,
+    string Code,
+    bool IsClip,
+    ClipReference? Clip,
+    DateTime StartedAt,
+    double Seconds,
+    double? MovieSeconds,
+    bool IsPlay,
+    bool IsClipPlay,
+    string? Studio,
+    string? Series,
+    string? Director,
+    int? ReleaseYear,
+    bool? IsVr,
+    IReadOnlySet<int> Actors,
+    IReadOnlySet<int> Tags)
+{
+    /// <summary>When it ended if it ran without a pause; the pauses aren't recorded.</summary>
+    public DateTime EndedAt => StartedAt.AddSeconds(Seconds);
+}
+
+/// <param name="Id">Of grouped apexes, the first one's.</param>
+public sealed record ClipReference(Models.PlaybackKind Kind, int Id);

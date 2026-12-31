@@ -126,6 +126,6 @@ public sealed class PlaybackHistoryService(
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         await db.MoviePlaybacks.ExecuteDeleteAsync(ct);
-        await statistics.Watched.ResetAsync(ct);
+        await statistics.ResetWatchedAsync(ct);
     }
 }

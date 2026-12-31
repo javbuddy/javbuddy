@@ -1,0 +1,251 @@
+namespace Javbuddy.Services.Statistics.Wrapped;
+
+/// <summary>What and who was watched: the Month by month, Movies, Actors and Taste cards, and the parts of the Clips and
+/// Discoveries cards that need no more than the playbacks.</summary>
+public static class WrappedFavorites
+{
+    private const int TopCount = 5;
+
+    /// <summary>The movies with a cover, longest watched first.</summary>
+    public static IReadOnlyList<WrappedMovie> Covers(WrappedInput input, int count) =>
+        [.. WrappedInput.ByMovie(input.Playbacks)
+            .OrderByDescending(g => g.Sum(p => p.Seconds)).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(WrappedInput.Movie)
+            .Where(m => !m.Deleted)
+            .Take(count)];
+
+    public static IReadOnlyList<WrappedMonth>? Months(WrappedInput input)
+    {
+        var months = input.Playbacks.ToLookup(p => p.StartedAt.Month);
+        if (months.Count < WrappedLimits.MonthsWatched) return null;
+        return [.. Enumerable.Range(1, 12).Select(month => new WrappedMonth(
+            month,
+            months[month].Sum(p => p.Seconds),
+            WrappedInput.ByMovie(months[month]).OrderByDescending(g => g.Sum(p => p.Seconds)).Select(WrappedInput.Movie).FirstOrDefault(),
+            input.ActorSeconds(months[month]).FirstOrDefault()))];
+    }
+
+    public static WrappedMovies? Movies(WrappedInput input)
+    {
+        var movies = WrappedInput.ByMovie(input.Playbacks)
+            .Select(g => (Movie: WrappedInput.Movie(g), Seconds: g.Sum(p => p.Seconds)))
+            .Where(m => m.Movie.Plays > 0)
+            .OrderByDescending(m => m.Movie.Plays).ThenByDescending(m => m.Seconds)
+            .Select(m => m.Movie)
+            .ToList();
+        if (movies.Count < WrappedLimits.MoviesPlayed) return null;
+
+        var parts = WrappedInput.ByMovie(input.Playbacks.Where(p => !p.IsClip))
+            .Select(g => (g.First().Code, Days: DaysToFinish(g)))
+            .MaxBy(m => m.Days);
+        return new WrappedMovies(
+            [.. movies.Take(TopCount)],
+            WrappedInput.Best(new WrappedExtra(WrappedText.Count(parts.Days, "day"), $"to get through {parts.Code}", parts.Days / 3.0)));
+    }
+
+    /// <summary>On how many days a movie was played until nearly all of it had run, or 0 when it never did.</summary>
+    private static int DaysToFinish(IEnumerable<WrappedPlayback> playbacks)
+    {
+        var seconds = 0.0;
+        var days = new HashSet<DateTime>();
+        foreach (var playback in playbacks)
+        {
+            seconds += playback.Seconds;
+            days.Add(playback.StartedAt.Date);
+            if (playback.MovieSeconds > 0 && seconds >= playback.MovieSeconds * 0.9) return days.Count;
+        }
+        return 0;
+    }
+
+    public static WrappedActors? Actors(WrappedInput input)
+    {
+        if (PlayedMovies(input) < WrappedLimits.MoviesPlayed) return null;
+        var actors = input.ActorSeconds(input.Playbacks);
+        if (actors.Count == 0) return null;
+
+        var top = actors.Take(TopCount).ToList();
+        var topIds = top.Select(a => a.Id).ToHashSet();
+        var topShare = input.Playbacks.Where(p => p.Actors.Overlaps(topIds)).Sum(p => p.Seconds) / input.Seconds;
+        return new WrappedActors(top, WrappedInput.Best(
+            Pair(input),
+            Climber(input, actors),
+            actors.Count <= TopCount ? null : new WrappedExtra(WrappedText.Count(actors.Count, "actor"), $"your top {top.Count} took {WrappedText.Percent(topShare)} of the time", actors.Count / 20.0)));
+    }
+
+    private static WrappedExtra? Pair(WrappedInput input)
+    {
+        // A big cast is a compilation, not a pair.
+        const int LargestCast = 8;
+        var pairs = new Dictionary<(int, int), HashSet<string>>();
+        foreach (var playback in input.Playbacks)
+        {
+            var cast = playback.Actors.Where(input.Actors.ContainsKey).Order().ToList();
+            if (cast.Count is < 2 or > LargestCast) continue;
+            for (var i = 0; i < cast.Count; i++)
+                for (var j = i + 1; j < cast.Count; j++)
+                {
+                    if (!pairs.TryGetValue((cast[i], cast[j]), out var movies)) pairs[(cast[i], cast[j])] = movies = new(StringComparer.OrdinalIgnoreCase);
+                    movies.Add(playback.Code);
+                }
+        }
+        if (pairs.Count == 0) return null;
+        var ((first, second), together) = pairs.OrderByDescending(p => p.Value.Count).ThenBy(p => p.Key).First();
+        return new WrappedExtra(WrappedText.Count(together.Count, "movie"), $"with both {input.Actors[first].Name} and {input.Actors[second].Name}", together.Count / 3.0);
+    }
+
+    private static WrappedExtra? Climber(WrappedInput input, IReadOnlyList<ActorStat> actors)
+    {
+        if (!input.HasPreviousYear) return null;
+        var before = input.ActorSeconds(input.PreviousYear).Select((a, i) => (a.Id, Rank: i + 1)).ToDictionary(a => a.Id, a => a.Rank);
+        var climber = actors.Take(10)
+            .Select((a, i) => (Actor: a, Rank: i + 1, Before: before.GetValueOrDefault(a.Id)))
+            .Where(a => a.Before > a.Rank)
+            .OrderByDescending(a => a.Before - a.Rank)
+            .FirstOrDefault();
+        return climber.Actor is null
+            ? null
+            : new WrappedExtra($"{WrappedText.Rank(climber.Before)} to {WrappedText.Rank(climber.Rank)}", $"{climber.Actor.Name}, since last year", (climber.Before - climber.Rank) / 10.0);
+    }
+
+    public static WrappedTaste? Taste(WrappedInput input)
+    {
+        if (PlayedMovies(input) < WrappedLimits.MoviesPlayed) return null;
+        var tags = Shares(input, input.Playbacks).OrderByDescending(t => t.Value).ThenBy(t => t.Key).ToList();
+        if (tags.Count == 0) return null;
+
+        var facts = new List<WrappedFact>();
+        AddTop(p => p.Studio, "top studio");
+        AddTop(p => p.Series, "top series");
+        AddTop(p => p.Director, "top director");
+        var vr = input.Playbacks.Where(p => p.IsVr == true).Sum(p => p.Seconds) / input.Seconds;
+        if (vr >= 0.005) facts.Add(new WrappedFact(WrappedText.Percent(vr), "in VR"));
+
+        var oldest = input.Playbacks.Where(p => p.ReleaseYear is >= 1950).MinBy(p => p.ReleaseYear);
+        return new WrappedTaste(
+            [.. tags.Take(TopCount).Select(t => new WrappedShare(input.Tags[t.Key], t.Value))],
+            facts,
+            WrappedInput.Best(
+                Grown(input),
+                Dropped(input),
+                oldest is null ? null : new WrappedExtra($"{oldest.ReleaseYear}", $"oldest release you watched, {oldest.Code}", (input.Year - oldest.ReleaseYear!.Value) / 10.0),
+                Studios(input)));
+
+        void AddTop(Func<WrappedPlayback, string?> name, string text)
+        {
+            var top = input.Playbacks.Where(p => !string.IsNullOrWhiteSpace(name(p)))
+                .GroupBy(p => name(p)!)
+                .Select(g => (Name: g.Key, Seconds: g.Sum(p => p.Seconds)))
+                .OrderByDescending(g => g.Seconds).ThenBy(g => g.Name, StringComparer.Ordinal)
+                .FirstOrDefault();
+            if (top.Name is not null) facts.Add(new WrappedFact(top.Name, $"{text}, {WrappedText.Percent(top.Seconds / input.Seconds)}"));
+        }
+    }
+
+    // How much of the time each known tag was in; a movie with two counts for both.
+    private static Dictionary<int, double> Shares(WrappedInput input, IReadOnlyCollection<WrappedPlayback> playbacks)
+    {
+        var total = playbacks.Sum(p => p.Seconds);
+        return total <= 0 ? [] : WrappedInput.Totals(playbacks, p => p.Tags).Where(t => input.Tags.ContainsKey(t.Key)).ToDictionary(t => t.Key, t => t.Value / total);
+    }
+
+    // Too few playbacks make a share jump by themselves.
+    private const int LeastForShare = 10;
+
+    private static WrappedExtra? Grown(WrappedInput input)
+    {
+        var third = (input.End - input.Start) / 3;
+        if (third < TimeSpan.FromDays(60)) return null;
+        var early = input.Playbacks.Where(p => p.StartedAt < input.Start + third).ToList();
+        var late = input.Playbacks.Where(p => p.StartedAt >= input.End - third).ToList();
+        if (early.Count < LeastForShare || late.Count < LeastForShare) return null;
+        return Changed(input, Shares(input, early), Shares(input, late), "from the start of the year to its end");
+    }
+
+    private static WrappedExtra? Dropped(WrappedInput input)
+    {
+        if (!input.HasPreviousYear || input.Playbacks.Count < 2 * LeastForShare) return null;
+        var before = input.PreviousYear.ToList();
+        return before.Count < 2 * LeastForShare ? null : Changed(input, Shares(input, input.Playbacks), Shares(input, before), "since last year", falling: true);
+    }
+
+    /// <summary>The tag with the biggest jump from a low share to a high one of at least a tenth.</summary>
+    /// <param name="falling">Tells it the other way round, from the high share to the low one.</param>
+    private static WrappedExtra? Changed(WrappedInput input, Dictionary<int, double> low, Dictionary<int, double> high, string text, bool falling = false)
+    {
+        var tag = high.Where(t => t.Value >= 0.1)
+            // From next to nothing would make any tag an endless rise.
+            .Select(t => (Id: t.Key, Low: low.GetValueOrDefault(t.Key), High: t.Value, Times: t.Value / Math.Max(low.GetValueOrDefault(t.Key), 0.01)))
+            .OrderByDescending(t => t.Times).ThenBy(t => t.Id)
+            .FirstOrDefault();
+        if (tag.High == 0) return null;
+        var (from, to) = falling ? (tag.High, tag.Low) : (tag.Low, tag.High);
+        return new WrappedExtra($"{WrappedText.Percent(from)} to {WrappedText.Percent(to)}", $"{input.Tags[tag.Id]}, {text}", tag.Times / 3);
+    }
+
+    private static WrappedExtra? Studios(WrappedInput input)
+    {
+        var studios = Names(input.Playbacks);
+        var added = input.HasHistory ? studios.Except(Names(input.Earlier), StringComparer.OrdinalIgnoreCase).Count() : 0;
+        return new WrappedExtra(WrappedText.Count(studios.Count, "studio"), added > 0 ? $"{added:N0} of them new to you" : "in what you watched", studios.Count / 10.0);
+
+        static HashSet<string> Names(IEnumerable<WrappedPlayback> playbacks) =>
+            playbacks.Select(p => p.Studio).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The clip of a kind with the most plays.</summary>
+    public static (WrappedPlayback Playback, int Plays)? TopClip(WrappedInput input, Models.PlaybackKind kind)
+    {
+        var top = input.Playbacks
+            .Where(p => p.IsClipPlay && p.Clip?.Kind == kind && p.MovieId is not null)
+            .GroupBy(p => p.Clip!.Id)
+            .OrderByDescending(g => g.Count()).ThenByDescending(g => g.Sum(p => p.Seconds)).ThenBy(g => g.Key)
+            .FirstOrDefault();
+        return top is null ? null : (top.First(), top.Count());
+    }
+
+    /// <summary>The extras of the Clips card that come from the playbacks alone.</summary>
+    public static IEnumerable<WrappedExtra?> ClipExtras(WrappedInput input)
+    {
+        var plays = input.Playbacks.Where(p => p.IsClipPlay).ToList();
+        var average = plays.Average(p => p.Seconds);
+        yield return new WrappedExtra(WrappedText.Duration(average), "average clip play, loops included", average / 60);
+
+        var mine = plays.Where(p => p.Clip is not null)
+            .GroupBy(p => p.Code, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (g.First().Code, Plays: g.Count(), Clips: g.Select(p => p.Clip).Distinct().Count()))
+            .Where(m => m.Clips >= 2)
+            .OrderByDescending(m => m.Plays)
+            .FirstOrDefault();
+        yield return mine.Code is null ? null : new WrappedExtra(WrappedText.Count(mine.Plays, "play"), $"of {mine.Clips} clips from {mine.Code}", mine.Plays / 5.0);
+    }
+
+    /// <summary>The actors never watched before the year, the longest watched first, and when each was first.</summary>
+    public static (IReadOnlyList<ActorStat> Actors, DateTime FirstWatched)? NewActors(WrappedInput input)
+    {
+        if (!input.HasHistory) return null;
+        var known = input.Earlier.SelectMany(p => p.Actors).ToHashSet();
+        var added = input.ActorSeconds(input.Playbacks).Where(a => !known.Contains(a.Id)).ToList();
+        return added.Count < WrappedLimits.NewActors
+            ? null
+            : (added, input.Playbacks.First(p => p.Actors.Contains(added[0].Id)).StartedAt);
+    }
+
+    /// <summary>The movie played again after the longest time.</summary>
+    public static WrappedStory? Returned(WrappedInput input)
+    {
+        var last = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        (WrappedPlayback Playback, TimeSpan Away)? longest = null;
+        foreach (var play in input.Earlier.Concat(input.Playbacks).Where(p => p.IsPlay))
+        {
+            if (play.StartedAt >= input.Start && last.TryGetValue(play.Code, out var before) && play.StartedAt - before > (longest?.Away ?? TimeSpan.FromDays(90)))
+                longest = (play, play.StartedAt - before);
+            last[play.Code] = play.StartedAt;
+        }
+        return longest is { } found
+            ? new WrappedStory(new WrappedMovie(found.Playback.Code, found.Playback.MovieId is null), WrappedText.Span(found.Away), $"until you went back to {found.Playback.Code}")
+            : null;
+    }
+
+    public static int PlayedMovies(WrappedInput input) =>
+        input.Playbacks.Where(p => p.IsPlay).DistinctBy(p => p.Code, StringComparer.OrdinalIgnoreCase).Count();
+}

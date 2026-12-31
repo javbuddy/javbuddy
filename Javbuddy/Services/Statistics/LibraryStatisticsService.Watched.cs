@@ -25,7 +25,11 @@ public sealed record WatchedStatistics(
     MostPlayedClips Clips,
     MostWatchedActors Actors,
     IReadOnlyList<WatchedMonth> PerMonth,
-    DateTime? Since);
+    DateTime? Since)
+{
+    /// <summary>The years with a recap, latest first (<see cref="ILibraryStatisticsService.GetWrappedYearsAsync"/>).</summary>
+    public IReadOnlyList<int> WrappedYears { get; init; } = [];
+}
 
 /// <param name="ByTime">In seconds, the time of the movie's clips included.</param>
 public sealed record MostWatched(IReadOnlyList<WatchedMovie> ByPlays, IReadOnlyList<WatchedMovie> ByTime);
@@ -98,7 +102,10 @@ public sealed partial class LibraryStatisticsService
             await MostPlayedClipsAsync(clipPlays, ct),
             await MostWatchedActorsAsync(db, playbacks, ct),
             months,
-            await playbacks.MinAsync(p => (DateTime?)p.StartedAt, ct));
+            await playbacks.MinAsync(p => (DateTime?)p.StartedAt, ct))
+        {
+            WrappedYears = await WrappedYearsAsync(db, ct),
+        };
     }
 
     private async Task<MostPlayedClips> MostPlayedClipsAsync(IQueryable<MoviePlayback> clipPlays, CancellationToken ct)

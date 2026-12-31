@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Scenes;
+using Javbuddy.Services.Statistics.Wrapped;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Statistics;
@@ -25,6 +26,13 @@ public interface ILibraryStatisticsService
     /// <summary>What was watched in the month <paramref name="month"/> is in, in the server's time zone like
     /// <see cref="WatchedStatistics.PerMonth"/>. Not cached.</summary>
     Task<WatchedMonthDetails> GetWatchedMonthAsync(DateTime month, CancellationToken ct = default);
+
+    /// <summary>The years something was watched in, latest first: those <see cref="GetWrappedAsync"/> has a recap of. In the
+    /// server's time zone. Not cached.</summary>
+    Task<IReadOnlyList<int>> GetWrappedYearsAsync(CancellationToken ct = default);
+
+    /// <summary>Javbuddy Wrapped, the recap of a year, so far when it is the current one. Null when nothing was watched in it.</summary>
+    Task<WrappedYear?> GetWrappedAsync(int year, CancellationToken ct = default);
 }
 
 /// <summary>The numbers on the Statistics page, computed in SQL. Each tab has its own statistics, computed and cached
