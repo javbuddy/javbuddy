@@ -5,11 +5,11 @@
 <div class="wr-empty">
     <svg viewBox="0 0 @Width @Height" aria-hidden="true">
         <defs>
-            <linearGradient id="wr-empty-sky" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="@Height">
+            <linearGradient id="@Sky" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="@Height">
                 <stop stop-color="#ffc27a" /><stop offset=".45" stop-color="#ff9a5c" /><stop offset=".8" stop-color="#f4694c" />
             </linearGradient>
         </defs>
-        <path fill="url(#wr-empty-sky)" d="M-3000-3000H4000V@(Height)H-3000z" />
+        <path fill="url(#@Sky)" d="M-3000-3000H4000V@(Height)H-3000z" />
         <circle cx="@(Tall ? 195 : 800)" cy="@(Ground - (Tall ? 80 : 110))" r="@(Tall ? 150 : 215)" fill="#ffe2a0" fill-opacity=".75" />
         <path fill="#d9573f" fill-opacity=".5" d="@(Tall ? "M-3000 660V590H40l12-46h70l14 46h30v70zM270 660l16-82h60l10 34H4000v48z" : "M-3000 520V430H70l22-62h150l24 62h60l45 90zM926 520l34-110h110l16 44H4000v66z")" />
         @((MarkupString)$"<text class=\"wr-empty-year\" x=\"{(Tall ? 210 : 800)}\" y=\"{Ground + 2}\" font-size=\"{YearSize}\">{Year}</text>")
@@ -52,6 +52,9 @@
     [Parameter] public int? Latest { get; set; }
 
     [Parameter] public bool Tall { get; set; }
+
+    // The page has both layouts until it knows the window.
+    private string Sky => Tall ? "wr-empty-sky-tall" : "wr-empty-sky-wide";
 
     private int Width => Tall ? 390 : 1120;
 

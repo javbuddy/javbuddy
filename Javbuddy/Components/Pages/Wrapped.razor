@@ -41,17 +41,21 @@
         else if (IsEmpty && tall is not null)
         {
             <article class="wr-card @(tall.Value ? "wr-tall" : "wr-wide")">
-                <EmptyYear Year="Year" SoFar="IsThisYear" Latest="latest?.Year" Tall="tall.Value" />
+                <EmptyYear Year="Year" SoFar="IsThisYear" Latest="start?.Latest" Tall="tall.Value" />
                 <span class="wr-brand">@Brand(IsThisYear ? Now.Date : null, tall.Value)</span>
             </article>
         }
-        else if (loading || recap is not null || IsFuture || IsEmpty)
+        else if (loading && !HistoryIsOff || recap is not null || IsFuture || IsEmpty)
         {
             @* What the card opened at will have in the same places, in both layouts, as only the browser knows its window yet. *@
             @foreach (var shape in new[] { "wr-wide", "wr-tall" })
             {
                 <div class="wr-card wr-waiting @shape">
-                    @if (Theme == "opening")
+                    @if (IsEmpty)
+                    {
+                        <EmptyYear Year="Year" SoFar="IsThisYear" Latest="start?.Latest" Tall="@(shape == "wr-tall")" />
+                    }
+                    else if (Theme == "opening")
                     {
                         <OpeningTitle Year="Year" SoFar="@IsThisYear" />
                     }
@@ -63,7 +67,7 @@
         {
             <div class="wr-message">
                 <h2 class="wr-huge">@Year</h2>
-                @if (historyOff)
+                @if (HistoryIsOff)
                 {
                     <p>The watch history is off, so there is nothing to look back on. You can turn it on in <a href="/settings/ui">Settings &gt; UI</a>.</p>
                 }
@@ -118,9 +122,12 @@
 
     private WrappedYear? recap;
 
-    // What to go to instead of a year without a recap, and what one that hasn't begun is guessed from.
+    // What a year that hasn't begun is guessed from.
     private WrappedYear? latest;
-    private int? loadedYear;
+    private int? openedYear;
+
+    // Null until it is known.
+    private WrappedStart? start;
     private IReadOnlyList<WrappedCardInfo> cards = [];
     private int index;
 
@@ -131,7 +138,6 @@
     private bool? tall;
     private bool loading = true;
     private bool loadFailed;
-    private bool historyOff;
     private bool saving;
     private string? saveError;
 
@@ -153,7 +159,17 @@
     private bool IsFuture => Year > Now.Year;
 
     // Nothing was watched in it.
-    private bool IsEmpty => !loading && !historyOff && !loadFailed && recap is null && !IsFuture;
+    private bool IsEmpty => start is { HistoryOff: false, HasRecap: false } && !IsFuture;
+
+    private bool HistoryIsOff => start is { HistoryOff: true };
+
+    /// <summary>What decides between a recap and what stands in for it, handed from the prerender to the interactive render:
+    /// a year without plays is one from the first moment, and never looks like a recap that is loading.</summary>
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
+    public WrappedStart? PrerenderedStart { get; set; }
+
+    /// <param name="Latest">The year whose recap to offer when this one has none.</param>
+    public sealed record WrappedStart(int Year, bool HistoryOff, bool HasRecap, int? Latest);
 
     private string Brand(DateTime? until, bool isTall) =>
         until is { } day ? $"Wrapped {Year}, until {(isTall ? WrappedText.Day(day) : $"{day.Day} {WrappedText.Month(day.Month)}")}" : $"Wrapped {Year}";
@@ -178,16 +194,45 @@
         await MarkOpenedAsync();
     }
 
-    // From a year that hasn't begun to the latest one, and back in the browser's history: the page stays.
     protected override async Task OnParametersSetAsync()
     {
-        if (loadedYear is null || loadedYear == Year) return;
-        (recap, latest, cards, index) = (null, null, [], 0);
-        (loading, loadFailed, turned, saveError) = (true, false, false, null);
+        if (openedYear == Year) return;
+        // The page stays when a link or the browser's back button only changes the year.
+        var isAnother = openedYear is not null;
+        var year = Year;
+        openedYear = year;
+        if (isAnother)
+        {
+            (recap, latest, start, cards, index) = (null, null, null, [], 0);
+            (loading, loadFailed, turned, saveError) = (true, false, false, null);
+        }
+        if (PrerenderedStart is { } prerendered && prerendered.Year == year) start = prerendered;
+        if (!RendererInfo.IsInteractive)
+        {
+            try
+            {
+                PrerenderedStart = start = await FindStartAsync(year);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Tried again once the page is interactive, which says so when it fails.
+                Logger.LogWarning(ex, "Looking for the recap of {Year} failed", year);
+            }
+            return;
+        }
+        if (!isAnother) return; // loads after the first render
         await LoadAsync();
+        if (year != Year) return;
         // The link that was followed is gone, and the keys only work with the focus in the story.
         await storyRef.FocusAsync(preventScroll: true);
         await MarkOpenedAsync();
+    }
+
+    private async Task<WrappedStart> FindStartAsync(int year)
+    {
+        if (!await WatchHistory.IsEnabledAsync(cts.Token)) return new(year, HistoryOff: true, HasRecap: false, Latest: null);
+        var years = await StatisticsService.GetWrappedYearsAsync(cts.Token);
+        return new(year, HistoryOff: false, years.Contains(year), WrappedSeason.Featured(years, Now));
     }
 
     private async Task MarkOpenedAsync()
@@ -198,19 +243,14 @@
     private async Task LoadAsync()
     {
         var year = Year;
-        loadedYear = year;
         WrappedYear? own = null, other = null;
         try
         {
-            historyOff = !await WatchHistory.IsEnabledAsync(cts.Token);
-            if (!historyOff)
-            {
-                own = await StatisticsService.GetWrappedAsync(year, cts.Token);
-                if (own is null && WrappedSeason.Featured(await StatisticsService.GetWrappedYearsAsync(cts.Token), Now) is { } featured)
-                {
-                    other = await StatisticsService.GetWrappedAsync(featured, cts.Token);
-                }
-            }
+            var found = start ?? await FindStartAsync(year);
+            if (year != Year) return; // another one was opened in the meantime
+            start = found;
+            if (found.HasRecap) own = await StatisticsService.GetWrappedAsync(year, cts.Token);
+            else if (IsFuture && found.Latest is { } shown) other = await StatisticsService.GetWrappedAsync(shown, cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -221,7 +261,7 @@
             Logger.LogError(ex, "Loading the recap of {Year} failed", Year);
             loadFailed = true;
         }
-        if (year != Year) return; // another one was opened in the meantime
+        if (year != Year) return;
         (recap, latest) = (own, other);
         loading = false;
         if (recap is not null)
