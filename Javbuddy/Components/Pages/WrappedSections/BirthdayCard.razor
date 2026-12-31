@@ -23,7 +23,7 @@
             <div class="wr-party-text">
                 <b class="wr-hi">@birthday.Day.Day @WrappedText.Month(birthday.Day.Month)</b>
                 <h2 class="@(birthday.Actor.Name.Length > 16 ? "wr-long" : null)">@(birthday.Age is { } age ? $"{birthday.Actor.Name} turned\u00a0{age}" : $"{birthday.Actor.Name}'s birthday")</h2>
-                <p>And you were there: @WrappedText.Count(birthday.MovieCount, "movie"), @(Hours(birthday.Seconds).Replace(' ', '\u00a0')) together.</p>
+                <p>You watched @(birthday.MovieCount == 1 ? "one" : $"{birthday.MovieCount:N0}") of their movies, for @(Hours(birthday.Seconds).Replace(' ', '\u00a0')).</p>
                 <div class="wr-party-movies">
                     @foreach (var (index, movie) in birthday.Movies.Index())
                     {
@@ -45,7 +45,7 @@
             }
         </div>
     }
-    <p class="wr-party-next"><b>@Next.Name</b> is next, @(Next.Day == Today ? "today" : $"on {Next.Day.Day} {WrappedText.Month(Next.Day.Month)}").</p>
+    <p class="wr-party-next">Next birthday: <b>@Next.Name.Replace(' ', '\u00a0')</b>, @(Next.Day == Today ? "today" : $"{Next.Day.Day}\u00a0{WrappedText.Month(Next.Day.Month)}")</p>
 </div>
 
 @code {
