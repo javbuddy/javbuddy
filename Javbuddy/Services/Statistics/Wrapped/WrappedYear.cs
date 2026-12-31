@@ -133,11 +133,18 @@ public sealed record WrappedRecord(string Value, string Text, string Story, IRea
 /// <param name="Compared">Above 0 when this year beats it, below when it doesn't, and 0 for the same again.</param>
 public sealed record WrappedRecordBefore(string Value, int Compared);
 
-/// <param name="Share">What made it this type: a share from 0 to 1, or for <see cref="ViewerType.Marathoner"/> the seconds of
+/// <param name="Movies">Those that made it this type most.</param>
+/// <param name="Others">The types that came closest, closest first.</param>
+/// <param name="Before">The type of the year before; null when that wasn't recorded or had too few plays.</param>
+public sealed record WrappedViewer(WrappedViewerType Main, IReadOnlyList<WrappedViewerMovie> Movies, IReadOnlyList<WrappedViewerType> Others, ViewerType? Before);
+
+/// <param name="Share">What makes it this type: a share from 0 to 1, or for <see cref="ViewerType.Marathoner"/> the seconds of
 /// an average session.</param>
 /// <param name="Actor">The one a <see cref="ViewerType.LoyalFan"/> is a fan of.</param>
-/// <param name="Next">The type that came second, if it was close.</param>
-public sealed record WrappedViewer(ViewerType Type, double Share, string? Actor, ViewerType? Next);
+public sealed record WrappedViewerType(ViewerType Type, double Share, string? Actor = null);
+
+/// <param name="Text">What it did for the type, such as its plays.</param>
+public sealed record WrappedViewerMovie(WrappedMovie Movie, string Text);
 
 public enum ViewerType
 {

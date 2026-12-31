@@ -959,18 +959,38 @@
     to { clip-path: inset(calc(-1 * var(--wr-room))); }
 }
 
-/* Viewer type: each has its own color */
-.wr-tall ::deep .wr-viewer { display: flex; flex: 1; flex-direction: column; }
-.wr-card ::deep .wr-viewer-name p { font-size: 30px; }
-.wr-tall ::deep .wr-viewer-name p { font-size: 20px; }
-.wr-card ::deep .wr-viewer-name h2 { margin: 6px 0 0 -8px; line-height: 0.98; letter-spacing: -0.055em; overflow-wrap: normal; }
-.wr-tall ::deep .wr-viewer-name h2 { margin: 2px 0 0 -4px; }
-.wr-card ::deep .wr-viewer-name span { display: block; }
-.wr-wide ::deep .wr-viewer svg { position: absolute; right: 56px; top: 110px; width: 410px; }
-.wr-tall ::deep .wr-viewer svg { width: 270px; margin: auto; }
-.wr-wide ::deep .wr-viewer-why { position: absolute; left: 56px; bottom: 44px; width: 560px; font-size: 24px; }
-.wr-tall ::deep .wr-viewer-why { font-size: 19px; }
-.wr-card ::deep .wr-viewer-why .wr-dim { margin-top: 4px; font-size: 0.8em; }
+/* Viewer type: each has its own color and drawing */
+.wr-card ::deep .wr-viewer { display: contents; }
+.wr-card ::deep .wr-viewer > * { position: absolute; margin: 0; }
+.wr-wide ::deep .wr-viewer-you { left: 56px; top: 92px; font-size: 24px; }
+.wr-tall ::deep .wr-viewer-you { left: 24px; top: 86px; font-size: 18px; }
+.wr-card ::deep .wr-viewer h2 { font-weight: 800; letter-spacing: -0.05em; line-height: 1.05; white-space: nowrap; }
+.wr-wide ::deep .wr-viewer h2 { left: 51px; top: 122px; font-size: 104px; }
+.wr-tall ::deep .wr-viewer h2 { left: 21px; top: 108px; font-size: 60px; }
+.wr-card ::deep .wr-viewer-why > p { font-size: 24px; font-weight: 600; }
+.wr-tall ::deep .wr-viewer-why > p { font-size: 17px; }
+.wr-card ::deep .wr-viewer-why > .wr-dim { margin-top: 4px; font-size: 17px; font-weight: 400; }
+.wr-tall ::deep .wr-viewer-why > .wr-dim { font-size: 14px; }
+.wr-wide ::deep .wr-viewer-why { left: 56px; top: 244px; width: 610px; }
+.wr-tall ::deep .wr-viewer-why { left: 24px; top: 180px; width: 342px; }
+.wr-card ::deep .wr-viewer svg { fill: none; stroke: var(--wr-hi); stroke-width: 3.2; stroke-linejoin: round; }
+.wr-wide ::deep .wr-viewer svg { right: 70px; top: 150px; width: 330px; height: 330px; }
+.wr-tall ::deep .wr-viewer svg { left: 75px; top: 312px; width: 240px; height: 240px; }
+.wr-card ::deep .wr-viewer-movies { display: flex; gap: 16px; font-size: 15px; }
+.wr-wide ::deep .wr-viewer-movies { left: 56px; top: 366px; }
+.wr-tall ::deep .wr-viewer-movies { left: 24px; right: 24px; top: 610px; gap: 15.5px; font-size: 12px; }
+.wr-card ::deep .wr-viewer-movies span { white-space: nowrap; }
+.wr-card ::deep .wr-viewer-movies .wr-cover { display: block; margin-bottom: 6px; }
+.wr-card ::deep .wr-viewer-others { color: var(--wr-dim); font-size: 16px; white-space: nowrap; }
+.wr-wide ::deep .wr-viewer-others { left: 56px; bottom: 40px; }
+.wr-tall ::deep .wr-viewer-others { left: 24px; bottom: 26px; font-size: 13px; }
+.wr-card ::deep .wr-viewer-others button { margin: 0 0 0 12px; padding: 0; border: 0; background: none; color: var(--wr-ink); font: inherit; font-weight: 600; text-decoration: underline 1.5px color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 4px; cursor: pointer; }
+.wr-tall ::deep .wr-viewer-others button { margin-left: 7px; }
+.wr-card ::deep .wr-viewer-others button[aria-pressed=true] { color: var(--wr-hi); }
+.wr-card ::deep .wr-viewer-others button:focus-visible { outline: 2px solid var(--wr-ink); outline-offset: 4px; }
+@media (hover: hover) {
+    .wr-card ::deep .wr-viewer-others button:hover { color: var(--wr-hi); }
+}
 .wr-card ::deep .wr-viewer-weekender { --wr-hi: #ff8c42; }
 .wr-card ::deep .wr-viewer-rewatcher { --wr-hi: #7fd1e0; }
 .wr-card ::deep .wr-viewer-explorer { --wr-hi: #cfe06a; }
@@ -978,6 +998,19 @@
 .wr-card ::deep .wr-viewer-loyalfan { --wr-hi: #ff5a36; }
 .wr-card ::deep .wr-viewer-marathoner { --wr-hi: #2fd07a; }
 .wr-card ::deep .wr-viewer-allrounder { --wr-hi: #c3cbff; }
+
+.wr-card ::deep .wr-viewer h2 { animation: wrapped-color-shows 0.5s 0.25s backwards; }
+.wr-card ::deep .wr-viewer-why > p { animation: wrapped-color-shows 0.4s 0.6s backwards; }
+.wr-card ::deep .wr-viewer path { animation: wrapped-line-is-drawn 1.8s 0.4s backwards ease-in-out; }
+.wr-card ::deep .wr-viewer-movies .wr-cover { animation: wrapped-movie-rises 0.4s calc(0.9s + var(--wr-turn) * 0.12s) backwards ease-out; }
+.wr-card ::deep .wr-viewer-movies span { animation: wrapped-color-shows 0.3s calc(1.15s + var(--wr-turn) * 0.12s) backwards; }
+.wr-card ::deep .wr-viewer-others, .wr-card ::deep .wr-viewer-others button { animation: wrapped-color-shows 0.4s 1.9s backwards; }
+
+/* Its length is 1. A little more than that keeps its first dot from showing. */
+@keyframes wrapped-line-is-drawn {
+    from { stroke-dasharray: 1 2; stroke-dashoffset: 1.01; }
+    to { stroke-dasharray: 1 2; stroke-dashoffset: 0; }
+}
 
 /* Summary */
 .wr-wide ::deep .wr-summary-year { position: absolute; left: 48px; top: 100px; font-size: 210px; line-height: 0.8; letter-spacing: -0.055em; }

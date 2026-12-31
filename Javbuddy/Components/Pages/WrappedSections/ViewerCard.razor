@@ -1,68 +1,106 @@
 @using Javbuddy.Services.Statistics.Wrapped
-@inherits WrappedCard
+@inherits EntranceCard
 
-<div class="wr-viewer wr-viewer-@Viewer.Type.ToString().ToLowerInvariant()">
-    <div class="wr-viewer-name">
-        <p>You are @Article(Viewer.Type)</p>
-        <h2 class="wr-huge wr-hi" style="font-size:@Px(NameSize)">
-            @foreach (var line in Lines(Viewer.Type))
-            {
-                <span>@line</span>
-            }
-        </h2>
-    </div>
-    <svg viewBox="0 0 200 200" aria-hidden="true">@Picture</svg>
+<div @ref="Pictures" class="wr-viewer wr-viewer-@Viewer.Main.Type.ToString().ToLowerInvariant() @Entrance">
+    <p class="wr-viewer-you">You are @Article(Viewer.Main.Type)</p>
+    <h2 class="wr-hi">@NameOf(Viewer.Main.Type)</h2>
     <div class="wr-viewer-why">
-        <p>@Why</p>
-        @if (Viewer.Next is { } next)
+        <p>@((pointed ?? picked) is { } close ? $"{NameOf(close.Type)}: {Why(close)}" : Why(Viewer.Main))</p>
+        @if (Viewer.Before is { } before)
         {
-            <p class="wr-dim">Close behind: @(NameOf(next).ToLowerInvariant()).</p>
+            <p class="wr-dim">@(before == Viewer.Main.Type ? $"The same as in {Recap.Year - 1}." : $"In {Recap.Year - 1} you were {Article(before)} {Lower(before)}.")</p>
         }
     </div>
+    <svg viewBox="0 0 200 200" aria-hidden="true">@Drawing</svg>
+    <div class="wr-viewer-movies">
+        @foreach (var (index, movie) in Viewer.Movies.Index())
+        {
+            <div @key="movie.Movie.Code" style="--wr-turn:@index">
+                <WrappedCover Movie="movie.Movie" Tone="index" Width="@(Tall ? 56 : 92)" Preloaded />
+                <span>@movie.Text</span>
+            </div>
+        }
+    </div>
+    @if (Viewer.Others.Count > 0)
+    {
+        <p class="wr-viewer-others">
+            You are also a bit of @Article(Viewer.Others[0].Type)
+            @foreach (var other in Viewer.Others.Take(Tall ? 2 : 3))
+            {
+                @(" ")
+                <button @key="other.Type" type="button" aria-pressed="@(picked == other ? "true" : "false")" @onpointerenter="e => Point(e, other)" @onpointerleave="() => pointed = null"
+                        @onclick="() => picked = picked == other ? null : other">@Lower(other.Type)</button>
+            }
+        </p>
+    }
 </div>
 
 @code {
-    private WrappedViewer Viewer => Recap.Viewer!;
+    private WrappedViewerType? pointed;
+    private WrappedViewerType? picked;
 
-    private double NameSize => Math.Min((Tall ? 560.0 : 1000.0) / Lines(Viewer.Type).Max(l => l.Length), Tall ? 128 : 200);
+    private WrappedViewer Viewer => Recap.Viewer!;
 
     private static string Article(ViewerType type) => type is ViewerType.AllRounder or ViewerType.Explorer ? "an" : "a";
 
+    /// <summary>"Night owl".</summary>
+    internal static string NameOf(ViewerType type) => type switch
+    {
+        ViewerType.NightOwl => "Night owl",
+        ViewerType.ClipLooper => "Clip looper",
+        ViewerType.LoyalFan => "Loyal fan",
+        ViewerType.AllRounder => "All-rounder",
+        _ => type.ToString(),
+    };
+
+    private static string Lower(ViewerType type) => NameOf(type).ToLowerInvariant();
+
+    private static string Why(WrappedViewerType viewer)
+    {
+        var share = WrappedText.Percent(viewer.Share);
+        return viewer.Type switch
+        {
+            ViewerType.NightOwl => $"{share} of your time ran between 22:00 and 04:00.",
+            ViewerType.Weekender => $"{share} of your time was on Saturdays and Sundays.",
+            ViewerType.Rewatcher => $"{share} of your plays were movies you had played before.",
+            ViewerType.Explorer => $"{share} of your plays were movies you had never played.",
+            ViewerType.ClipLooper => $"{share} of your time was in clips.",
+            ViewerType.LoyalFan => $"{viewer.Actor} was in {share} of your time.",
+            ViewerType.Marathoner => $"You sat down for {WrappedText.Duration(viewer.Share)} at a time.",
+            _ => "A bit of everything: no habit stood out.",
+        };
+    }
+
+    // A finger enters with every tap, which picks already.
+    private void Point(PointerEventArgs e, WrappedViewerType other)
+    {
+        if (e.PointerType == "mouse") pointed = other;
+    }
+
+    // Each line has a length of 1, which draws all of them at the same pace.
+    private RenderFragment Drawing => @<text>
+        @foreach (var line in Lines(Viewer.Main.Type))
+        {
+            <path pathLength="1" d="@line" />
+        }
+    </text>;
+
     private static string[] Lines(ViewerType type) => type switch
     {
-        ViewerType.NightOwl => ["Night", "owl"],
-        ViewerType.ClipLooper => ["Clip", "looper"],
-        ViewerType.LoyalFan => ["Loyal", "fan"],
-        ViewerType.AllRounder => ["All-", "rounder"],
-        _ => [type.ToString()],
-    };
-
-    /// <summary>"Night owl".</summary>
-    internal static string NameOf(ViewerType type) => type == ViewerType.AllRounder ? "All-rounder" : string.Join(' ', Lines(type));
-
-    private string Share => WrappedText.Percent(Viewer.Share);
-
-    private string Why => Viewer.Type switch
-    {
-        ViewerType.NightOwl => $"{Share} of your time ran between 22:00 and 04:00.",
-        ViewerType.Weekender => $"{Share} of your time was on Saturdays and Sundays.",
-        ViewerType.Rewatcher => $"{Share} of your plays were movies you had played before.",
-        ViewerType.Explorer => $"{Share} of your plays were movies you had never played.",
-        ViewerType.ClipLooper => $"{Share} of your time was in clips.",
-        ViewerType.LoyalFan => $"{Viewer.Actor} was in {Share} of your time.",
-        ViewerType.Marathoner => $"You sat down for {WrappedText.Duration(Viewer.Share)} at a time.",
-        _ => "A bit of everything: no habit stood out.",
-    };
-
-    private RenderFragment Picture => Viewer.Type switch
-    {
-        ViewerType.NightOwl => @<g><circle cx="100" cy="100" r="92" fill="var(--wr-hi)" /><circle cx="66" cy="78" r="82" fill="var(--wr-bg)" /><circle cx="60" cy="50" r="3" fill="var(--wr-ink)" /><circle cx="92" cy="96" r="2.4" fill="var(--wr-ink)" /><circle cx="50" cy="128" r="2.4" fill="var(--wr-ink)" /></g>,
-        ViewerType.Weekender => @<g fill="var(--wr-hi)"><path opacity=".35" d="M12 128h20v52H12zM38 120h20v60H38zM64 112h20v68H64zM90 128h20v52H90zM116 120h20v60h-20z" /><path d="M142 20h20v160h-20zM168 20h20v160h-20z" /></g>,
-        ViewerType.Rewatcher => @<g fill="none" stroke="var(--wr-hi)" stroke-width="13"><path d="M100 14a86 86 0 1 1-74 42M100 46a54 54 0 1 1-46 26M100 78a22 22 0 1 1-19 11" /></g>,
-        ViewerType.Explorer => @<g><circle cx="100" cy="100" r="86" fill="none" stroke="var(--wr-hi)" stroke-width="10" /><path d="M146 54 116 116 54 146 84 84z" fill="var(--wr-hi)" /><circle cx="100" cy="100" r="9" fill="var(--wr-bg)" /></g>,
-        ViewerType.ClipLooper => @<path d="M100 100C70 55 14 55 14 100s56 45 86 0 86-45 86 0-56 45-86 0z" fill="none" stroke="var(--wr-hi)" stroke-width="22" />,
-        ViewerType.LoyalFan => @<path d="M100 178C20 118 14 76 26 52c16-32 58-28 74 6 16-34 58-38 74-6 12 24 6 66-74 126z" fill="var(--wr-hi)" />,
-        ViewerType.Marathoner => @<g fill="none" stroke="var(--wr-hi)" stroke-width="10"><rect x="8" y="42" width="184" height="116" rx="58" /><rect x="27" y="61" width="146" height="78" rx="39" /><rect x="46" y="80" width="108" height="40" rx="20" /></g>,
-        _ => @<g fill="var(--wr-hi)"><path d="M14 14h80v80H14zM106 186v-80h80a80 80 0 0 1-80 80z" /><circle cx="146" cy="54" r="40" opacity=".7" /><path d="M14 186 54 106 94 186z" opacity=".7" /></g>,
+        ViewerType.NightOwl => ["M128 22a80 80 0 1 0 48 118A66 66 0 0 1 128 22z", "M150 60l5 12 12 5-12 5-5 12-5-12-12-5 12-5z", "M176 102l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"],
+        // A week of days, the last two the longest.
+        ViewerType.Weekender =>
+        [
+            "M10 182v-46h18v46z", "M37 182v-56h18v56z", "M64 182v-64h18v64z", "M91 182v-52h18v52z", "M118 182v-60h18v60z", "M145 182V20h18v162z", "M172 182V20h18v162z",
+        ],
+        ViewerType.Rewatcher => ["M100 14a86 86 0 1 1-74 42", "M100 46a54 54 0 1 1-46 26", "M100 78a22 22 0 1 1-19 11"],
+        ViewerType.Explorer => ["M100 14a86 86 0 1 1 0 172a86 86 0 1 1 0-172z", "M146 54 116 116 54 146 84 84z", "M100 94a6 6 0 1 1 0 12a6 6 0 1 1 0-12z"],
+        ViewerType.ClipLooper => ["M100 100C70 55 14 55 14 100s56 45 86 0 86-45 86 0-56 45-86 0z"],
+        ViewerType.LoyalFan => ["M100 178C20 118 14 76 26 52c16-32 58-28 74 6 16-34 58-38 74-6 12 24 6 66-74 126z"],
+        ViewerType.Marathoner =>
+        [
+            "M66 42h68a58 58 0 0 1 0 116H66a58 58 0 0 1 0-116z", "M66 61h68a39 39 0 0 1 0 78H66a39 39 0 0 1 0-78z", "M66 80h68a20 20 0 0 1 0 40H66a20 20 0 0 1 0-40z",
+        ],
+        _ => ["M16 16h76v76H16z", "M146 16a38 38 0 1 1 0 76a38 38 0 1 1 0-76z", "M16 184 54 108 92 184z", "M108 184v-76h76a76 76 0 0 1-76 76z"],
     };
 }

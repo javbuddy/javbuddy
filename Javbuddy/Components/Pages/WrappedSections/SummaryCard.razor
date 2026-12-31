@@ -40,7 +40,7 @@ else
             ("Top tag", Recap.Taste?.Tags[0].Name),
             ("Best month", Recap.Calendar is { } calendar && calendar.ActiveMonths >= WrappedLimits.MonthsWatched ? WrappedText.Month(calendar.BestMonth) : null),
             ("Longest streak", Recap.Calendar is { StreakDays: > 1 and var days } ? WrappedText.Count(days, "day") : null),
-            ("Viewer type", Recap.Viewer is { } viewer ? ViewerCard.NameOf(viewer.Type) : null),
+            ("Viewer type", Recap.Viewer is { } viewer ? ViewerCard.NameOf(viewer.Main.Type) : null),
         }.Where(row => row.Item2 is not null).Select(row => (row.Item1, row.Item2!)),
     ];
 }
