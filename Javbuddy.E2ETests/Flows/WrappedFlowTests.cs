@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
 using Javbuddy.Models;
+using Javbuddy.Services.Images;
+using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Statistics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -82,6 +84,7 @@ public sealed class WrappedFlowTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await using var db = await fixture.DbFactory.CreateDbContextAsync();
+        await db.CachedImages.Where(i => i.Code.StartsWith(Prefix)).ExecuteDeleteAsync();
         await db.MoviePlaybacks.Where(p => p.MovieCode.StartsWith(Prefix)).ExecuteDeleteAsync();
         await db.Movies.Where(m => m.Code.StartsWith(Prefix)).ExecuteDeleteAsync();
         await db.Actors.Where(a => a.FirstName!.StartsWith(Prefix)).ExecuteDeleteAsync();
@@ -283,6 +286,51 @@ public sealed class WrappedFlowTests : IAsyncLifetime
     }
 
     /// <summary>In a high window a click on the card turns it.</summary>
+    /// <summary>The cards have rules of their own for the video, so what ScenePreviewMedia.razor.css says doesn't reach it.</summary>
+    [Theory]
+    [InlineData("clips", ".wr-clips .wr-still")]
+    [InlineData("calendar", ".wr-picked-item .wr-still")]
+    public async Task ARestingPointer_PlaysAClipsPreview_OffTheHardwareOverlay(string card, string clip)
+    {
+        await SavePreviewAsync();
+        var page = await NewPageAsync();
+        await OpenAsync(page, card);
+        if (card == "calendar") await page.GetByRole(AriaRole.Button, new() { NameRegex = new(@"^1\sJul:") }).ClickAsync();
+        await page.WaitForSelectorAsync("[data-hover-bound]", new() { State = WaitForSelectorState.Attached });
+
+        await page.Locator(clip).First.HoverAsync();
+
+        var video = page.Locator($"{clip} video");
+        await Expect(video).ToHaveCountAsync(1);
+        await Expect(video).ToHaveCSSAsync("filter", "opacity(0.999)");
+    }
+
+    /// <summary>Its bytes don't matter: only the element is looked at.</summary>
+    private async Task SavePreviewAsync()
+    {
+        await using var db = await fixture.DbFactory.CreateDbContextAsync();
+        var scene = await db.Scenes.Include(s => s.Movie).SingleAsync(s => s.Movie!.Code.StartsWith(Prefix));
+        var window = SceneMediaService.Window(scene.StartSeconds, scene.EndSeconds, default);
+        var row = new CachedImage
+        {
+            Code = scene.Movie!.Code,
+            Role = SceneMediaService.Role,
+            Index = scene.Id,
+            Variant = SceneMediaService.VariantPreview,
+            StorageId = Guid.NewGuid(),
+            SceneStartMs = window.StartMs,
+            SceneEndMs = window.EndMs,
+            PreviewCodec = ClipMediaGenerator.PreviewCodec,
+            UpdatedAt = DateTime.UtcNow,
+        };
+        var path = fixture.App.Services.GetRequiredService<ILocalImageCache>().GetStoragePath(row);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, "x");
+        db.Add(row);
+        await db.SaveChangesAsync();
+        await ForgetAsync();
+    }
+
     [Fact]
     public async Task SelectingText_DoesNotTurnTheCard()
     {

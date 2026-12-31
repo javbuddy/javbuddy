@@ -379,7 +379,8 @@
 .wr-card ::deep .wr-picked-item .wr-still { width: auto; height: 100px; margin-bottom: 4px; aspect-ratio: 16 / 9; align-self: flex-start; }
 /* As on the Scenes page while its screenshot is made. */
 .wr-card ::deep .wr-still-waits { background: #212529; }
-.wr-card ::deep .wr-picked-item .scene-preview-live video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+/* The filter keeps the video off a hardware overlay, as in ScenePreviewMedia.razor.css. */
+.wr-card ::deep .wr-picked-item .scene-preview-live video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; filter: opacity(0.999); }
 .wr-tall ::deep .wr-picked-item .wr-still { height: 146px; aspect-ratio: 1; }
 
 /* What stands for a day or a weekday, over it while the pointer is there */
@@ -728,7 +729,7 @@
 .wr-card ::deep .wr-clips .wr-clips-next .wr-still { height: 78px; }
 .wr-tall ::deep .wr-clips .wr-clips-next .wr-still { height: 48px; }
 .wr-card ::deep .wr-clips .wr-still:focus-visible { outline: 3px solid var(--wr-ink); outline-offset: 2px; }
-.wr-card ::deep .wr-clips .scene-preview-live video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.wr-card ::deep .wr-clips .scene-preview-live video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; filter: opacity(0.999); }
 .wr-card ::deep .wr-clip-text { display: flex; align-items: center; gap: 12px; height: 46px; font-size: 17px; line-height: 1.15; }
 .wr-card ::deep .wr-clip-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wr-card ::deep .wr-clip-count { flex: none; box-sizing: border-box; font-size: 40px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
