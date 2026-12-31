@@ -1,0 +1,37 @@
+@using Javbuddy.Components.Pages.MoviesSections
+@using Javbuddy.Services.Statistics.Wrapped
+
+@* A movie's poster. The tile with its code is under it, for a movie without one, and for a deleted movie. *@
+@if (Linked && !Movie.Deleted)
+{
+    <a class="wr-cover wr-tone-@(Tone % 5)" href="@($"/movies/{Uri.EscapeDataString(Movie.Code)}")" style="@Style" aria-label="@Movie.Code">@Picture</a>
+}
+else
+{
+    <span class="wr-cover wr-tone-@(Tone % 5)" style="@Style" aria-hidden="true">@Picture</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public WrappedMovie Movie { get; set; } = default!;
+
+    /// <summary>Which of the five colors the tile has.</summary>
+    [Parameter] public int Tone { get; set; }
+
+    /// <summary>In pixels; none fills its place.</summary>
+    [Parameter] public int? Width { get; set; }
+
+    /// <summary>Shown so large that the small picture would be blurred.</summary>
+    [Parameter] public bool Large { get; set; }
+
+    [Parameter] public bool Linked { get; set; } = true;
+
+    private string? Style => Width is { } width ? $"width:{width}px" : null;
+
+    private RenderFragment Picture => @<text>
+        <span class="wr-cover-code">@Movie.Code</span>
+        @if (!Movie.Deleted)
+        {
+            <img @key="Movie.Code" class="wr-cover-image" src="@(Large ? $"/image-cache/{Uri.EscapeDataString(Movie.Code)}/poster/full" : MoviePosterText.ThumbUrl(Movie.Code, null))" alt="" decoding="async" onerror="this.style.visibility='hidden'" />
+        }
+    </text>;
+}

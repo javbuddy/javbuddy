@@ -1,0 +1,39 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits WrappedCard
+
+<div class="wr-first-movie">
+    <WrappedCover Movie="First" Width="@(Tall ? 196 : 329)" Large="true" />
+    @if (Tall)
+    {
+        <span class="wr-huge wr-hi" aria-hidden="true">1</span>
+    }
+</div>
+<div class="wr-movies-title">
+    <h2>@(First.Plays > 1 ? $"{First.Code} pulled you back {First.Plays} times" : "You never watched the same movie twice")</h2>
+    @if (!Tall)
+    {
+        @foreach (var extra in Movies.Extras)
+        {
+            <p><b class="wr-hi">@extra.Value</b> @extra.Text</p>
+        }
+    }
+</div>
+<div class="wr-next-movies">
+    @foreach (var (index, movie) in Movies.Top.Skip(1).Index())
+    {
+        <div>
+            <WrappedCover @key="movie.Code" Movie="movie" Tone="index + 1" />
+            <p><b>@(index + 2)</b><span>@WrappedText.Count(movie.Plays, "play")</span></p>
+        </div>
+    }
+</div>
+@if (Tall && Movies.Extras.Count > 0)
+{
+    <div class="wr-rule"><WrappedFacts Facts="Movies.Extras" Columns="1" /></div>
+}
+
+@code {
+    private WrappedMovies Movies => Recap.Movies!;
+
+    private WrappedMovie First => Movies.Top[0];
+}

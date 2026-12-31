@@ -1,0 +1,13 @@
+@inherits WrappedCard
+
+<h2>Your records @(Recap.Until is null ? "of the year" : "so far")</h2>
+<div class="wr-records wr-push">
+    @foreach (var record in Recap.Records!)
+    {
+        <div class="wr-record">
+            <p class="wr-hi">@record.Value</p>
+            <span>@record.Text</span>
+            <span class="wr-dim">@record.Detail</span>
+        </div>
+    }
+</div>

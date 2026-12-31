@@ -1,0 +1,128 @@
+// The yearly recap (Wrapped.razor): fits the card to the window, takes swipes and taps, and saves a card as an image.
+const WIDE = [1120, 630];
+const TALL = [390, 780];
+const SWIPE = 50;
+
+export function bind(story, page) {
+    let tall = null;
+    const fit = () => {
+        const { clientWidth: width, clientHeight: height } = story;
+        if (!width || !height) return;
+        // Both, as the card of the other shape stands until the server has rendered this one.
+        story.style.setProperty('--wr-scale-wide', Math.min(width / WIDE[0], height / WIDE[1]));
+        story.style.setProperty('--wr-scale-tall', Math.min(width / TALL[0], height / TALL[1]));
+        if (tall === (tall = width < height)) return;
+        page.invokeMethodAsync('SetTall', tall).catch(() => { });
+    };
+    const press = key => page.invokeMethodAsync('HandleBoundKey', key).catch(() => { });
+
+    let start = null;
+    const onTouchStart = e => { start = e.touches.length === 1 ? e.touches[0] : null; };
+    const onTouchEnd = e => {
+        if (!start) return;
+        const x = e.changedTouches[0].clientX - start.clientX;
+        const y = e.changedTouches[0].clientY - start.clientY;
+        start = null;
+        if (Math.abs(x) >= SWIPE && Math.abs(x) > Math.abs(y)) press(x < 0 ? 'ArrowRight' : 'ArrowLeft');
+    };
+    // The tall card has no arrows beside it: its left third goes back, the rest goes on.
+    const onClick = e => {
+        if (!tall || e.target.closest('a, button, [role=alert]')) return;
+        press(e.clientX < story.clientWidth / 3 ? 'ArrowLeft' : 'ArrowRight');
+    };
+
+    const observer = new ResizeObserver(fit);
+    observer.observe(story);
+    story.addEventListener('touchstart', onTouchStart, { passive: true });
+    story.addEventListener('touchend', onTouchEnd);
+    story.addEventListener('click', onClick);
+    fit();
+    return {
+        unbind() {
+            observer.disconnect();
+            story.removeEventListener('touchstart', onTouchStart);
+            story.removeEventListener('touchend', onTouchEnd);
+            story.removeEventListener('click', onClick);
+        }
+    };
+}
+
+// Not through NavigationManager, which would render the page again. Blazor keeps its own things in history.state.
+export function showInAddress(card) {
+    const url = new URL(location.href);
+    url.searchParams.set('card', card);
+    history.replaceState(history.state, '', url);
+}
+
+// The latest year opened in this browser, for the sidebar's badge.
+export function markOpened(year) {
+    const opened = Number(window.lsJsonCookie.get('wrapped-opened')) || 0;
+    if (year > opened) window.lsJsonCookie.set('wrapped-opened', String(year), 400 * 24 * 60 * 60);
+}
+
+const asDataUrl = blob => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+});
+
+// The rules the card is drawn with: those with a class of its own (see Wrapped.razor.css).
+function cardStyles() {
+    const rules = [];
+    for (const sheet of document.styleSheets) {
+        let all;
+        try { all = sheet.cssRules; } catch { continue; /* another site's, such as a browser extension's */ }
+        for (const rule of all) if (rule.selectorText?.includes('.wr-')) rules.push(rule.cssText);
+    }
+    return rules.join('\n');
+}
+
+// Saves the card on the stage as a PNG, 1920 by 1080 or 1080 by 2160. The browser draws it once more, inside an SVG image,
+// which can load nothing by itself: the styles and the pictures go in with it. A picture that another site doesn't hand out
+// is left away, so its tile shows.
+export async function save(stage, fileName) {
+    const card = stage.querySelector('.wr-card');
+    if (!card) return;
+    const [width, height] = card.classList.contains('wr-tall') ? TALL : WIDE;
+    const scale = card.classList.contains('wr-tall') ? 1080 / width : 1920 / width;
+
+    // Without its transform, and without the controls.
+    const root = stage.cloneNode(false);
+    root.style.cssText = `position:relative;left:0;top:0;transform:none;overflow:hidden;width:${width}px;height:${height}px;background:var(--wr-bg)`;
+    const copy = card.cloneNode(true);
+    copy.style.animation = 'none';
+    root.append(copy);
+    const pictures = new Map();
+    await Promise.all([...copy.querySelectorAll('img')].map(async (image, i) => {
+        const shown = card.querySelectorAll('img')[i];
+        image.removeAttribute('onerror');
+        if (shown.style.visibility === 'hidden') return image.remove();
+        if (!pictures.has(shown.src)) {
+            pictures.set(shown.src, fetch(shown.src).then(r => r.ok ? r.blob() : Promise.reject(new Error(r.status))).then(asDataUrl));
+        }
+        try { image.src = await pictures.get(shown.src); } catch { image.remove(); }
+    }));
+
+    const style = document.createElement('style');
+    style.textContent = cardStyles();
+    root.prepend(style);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}" viewBox="0 0 ${width} ${height}">`
+        + `<foreignObject width="${width}" height="${height}">${new XMLSerializer().serializeToString(root)}</foreignObject></svg>`;
+    const drawing = new Image();
+    drawing.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    await drawing.decode();
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    canvas.getContext('2d').drawImage(drawing, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('The browser made no image.');
+
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = fileName;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}

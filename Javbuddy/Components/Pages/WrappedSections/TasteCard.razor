@@ -1,0 +1,13 @@
+@inherits WrappedCard
+
+<h2>What you went for</h2>
+<div class="wr-tags">
+    @foreach (var (index, tag) in Recap.Taste!.Tags.Index())
+    {
+        <div class="wr-tag wr-tag-@index">
+            <b style="width:@Percent(0.35 + 0.5 * tag.Share / Recap.Taste.Tags[0].Share)">@tag.Name</b>
+            <span>@Services.Statistics.Wrapped.WrappedText.Percent(tag.Share)</span>
+        </div>
+    }
+</div>
+<div class="wr-push wr-taste-facts"><WrappedFacts Facts="@Recap.Taste.Facts.Concat(Recap.Taste.Extras)" /></div>

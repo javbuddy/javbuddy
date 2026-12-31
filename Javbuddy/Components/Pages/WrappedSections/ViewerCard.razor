@@ -1,0 +1,68 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits WrappedCard
+
+<div class="wr-viewer wr-viewer-@Viewer.Type.ToString().ToLowerInvariant()">
+    <div class="wr-viewer-name">
+        <p>You are @Article(Viewer.Type)</p>
+        <h2 class="wr-huge wr-hi" style="font-size:@Px(NameSize)">
+            @foreach (var line in Lines(Viewer.Type))
+            {
+                <span>@line</span>
+            }
+        </h2>
+    </div>
+    <svg viewBox="0 0 200 200" aria-hidden="true">@Picture</svg>
+    <div class="wr-viewer-why">
+        <p>@Why</p>
+        @if (Viewer.Next is { } next)
+        {
+            <p class="wr-dim">Close behind: @(NameOf(next).ToLowerInvariant()).</p>
+        }
+    </div>
+</div>
+
+@code {
+    private WrappedViewer Viewer => Recap.Viewer!;
+
+    private double NameSize => Math.Min((Tall ? 560.0 : 1000.0) / Lines(Viewer.Type).Max(l => l.Length), Tall ? 128 : 200);
+
+    private static string Article(ViewerType type) => type is ViewerType.AllRounder or ViewerType.Explorer ? "an" : "a";
+
+    private static string[] Lines(ViewerType type) => type switch
+    {
+        ViewerType.NightOwl => ["Night", "owl"],
+        ViewerType.ClipLooper => ["Clip", "looper"],
+        ViewerType.LoyalFan => ["Loyal", "fan"],
+        ViewerType.AllRounder => ["All-", "rounder"],
+        _ => [type.ToString()],
+    };
+
+    /// <summary>"Night owl".</summary>
+    internal static string NameOf(ViewerType type) => type == ViewerType.AllRounder ? "All-rounder" : string.Join(' ', Lines(type));
+
+    private string Share => WrappedText.Percent(Viewer.Share);
+
+    private string Why => Viewer.Type switch
+    {
+        ViewerType.NightOwl => $"{Share} of your time ran between 22:00 and 04:00.",
+        ViewerType.Weekender => $"{Share} of your time was on Saturdays and Sundays.",
+        ViewerType.Rewatcher => $"{Share} of your plays were movies you had played before.",
+        ViewerType.Explorer => $"{Share} of your plays were movies you had never played.",
+        ViewerType.ClipLooper => $"{Share} of your time was in clips.",
+        ViewerType.LoyalFan => $"{Viewer.Actor} was in {Share} of your time.",
+        ViewerType.Marathoner => $"You sat down for {WrappedText.Duration(Viewer.Share)} at a time.",
+        _ => "A bit of everything: no habit stood out.",
+    };
+
+    private RenderFragment Picture => Viewer.Type switch
+    {
+        ViewerType.NightOwl => @<g><circle cx="100" cy="100" r="92" fill="var(--wr-hi)" /><circle cx="66" cy="78" r="82" fill="var(--wr-bg)" /><circle cx="60" cy="50" r="3" fill="var(--wr-ink)" /><circle cx="92" cy="96" r="2.4" fill="var(--wr-ink)" /><circle cx="50" cy="128" r="2.4" fill="var(--wr-ink)" /></g>,
+        ViewerType.Weekender => @<g fill="var(--wr-hi)"><path opacity=".35" d="M12 128h20v52H12zM38 120h20v60H38zM64 112h20v68H64zM90 128h20v52H90zM116 120h20v60h-20z" /><path d="M142 20h20v160h-20zM168 20h20v160h-20z" /></g>,
+        ViewerType.Rewatcher => @<g fill="none" stroke="var(--wr-hi)" stroke-width="13"><path d="M100 14a86 86 0 1 1-74 42M100 46a54 54 0 1 1-46 26M100 78a22 22 0 1 1-19 11" /></g>,
+        ViewerType.Explorer => @<g><circle cx="100" cy="100" r="86" fill="none" stroke="var(--wr-hi)" stroke-width="10" /><path d="M146 54 116 116 54 146 84 84z" fill="var(--wr-hi)" /><circle cx="100" cy="100" r="9" fill="var(--wr-bg)" /></g>,
+        ViewerType.ClipLooper => @<path d="M100 100C70 55 14 55 14 100s56 45 86 0 86-45 86 0-56 45-86 0z" fill="none" stroke="var(--wr-hi)" stroke-width="22" />,
+        ViewerType.LoyalFan => @<path d="M100 178C20 118 14 76 26 52c16-32 58-28 74 6 16-34 58-38 74-6 12 24 6 66-74 126z" fill="var(--wr-hi)" />,
+        ViewerType.Marathoner => @<g fill="none" stroke="var(--wr-hi)" stroke-width="10"><rect x="8" y="42" width="184" height="116" rx="58" /><rect x="27" y="61" width="146" height="78" rx="39" /><rect x="46" y="80" width="108" height="40" rx="20" /></g>,
+        _ => @<g fill="var(--wr-hi)"><path d="M14 14h80v80H14zM106 186v-80h80a80 80 0 0 1-80 80z" /><circle cx="146" cy="54" r="40" opacity=".7" /><path d="M14 186 54 106 94 186z" opacity=".7" /></g>,
+    };
+}

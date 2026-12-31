@@ -1,0 +1,54 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits WrappedCard
+
+<div class="wr-dial">
+    <svg viewBox="-150 -138 262 262" role="img" aria-label="Time watched by hour of the day">
+        @for (var hour = 0; hour < 24; hour++)
+        {
+            var (x, y) = Direction(hour);
+            var end = 58 + Clock.Hours[hour] / Clock.Hours.Max() * 76;
+            <line x1="@N(x * 54)" y1="@N(y * 54)" x2="@N(x * end)" y2="@N(y * end)" class="@(hour == TopHour ? "wr-top" : null)" />
+        }
+        @foreach (var hour in new[] { 0, 6, 12, 18 })
+        {
+            var (x, y) = Direction(hour);
+            @((MarkupString)$"<text x=\"{N(x * 39)}\" y=\"{N(y * 39 + 4)}\">{hour}</text>")
+        }
+    </svg>
+</div>
+<div class="wr-clock-side">
+    <h2>Mostly @WrappedText.Hour(TopHour)</h2>
+    <div class="wr-weekdays" aria-hidden="true">
+        @foreach (var weekday in Weekdays)
+        {
+            <div>
+                <i class="@(weekday == TopWeekday ? "wr-top" : null)" style="height:@Px(Clock.Weekdays[(int)weekday] / Clock.Weekdays.Max() * (Tall ? 66 : 110))"></i>
+                <span>@weekday.ToString()[..3]</span>
+            </div>
+        }
+    </div>
+    <div class="wr-push"><WrappedFacts Facts="Facts" /></div>
+</div>
+
+@code {
+    private static readonly DayOfWeek[] Weekdays =
+        [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday];
+
+    private WrappedClock Clock => Recap.Clock!;
+
+    private int TopHour => Clock.Hours.Index().MaxBy(h => h.Item).Index;
+
+    private DayOfWeek TopWeekday => Weekdays.MaxBy(d => Clock.Weekdays[(int)d]);
+
+    private IEnumerable<WrappedFact> Facts =>
+    [
+        new WrappedFact(WrappedText.Percent(Clock.NightShare), "between 22:00 and 04:00"),
+        new WrappedFact($"{TopWeekday}", $"favorite weekday, {Hours(Clock.Weekdays[(int)TopWeekday])}"),
+        .. Clock.Extras,
+    ];
+
+    // Midnight is on top.
+    private static (double X, double Y) Direction(int hour) => (Math.Sin(hour / 12.0 * Math.PI), -Math.Cos(hour / 12.0 * Math.PI));
+
+    private static string N(double value) => FormattableString.Invariant($"{value:0.##}");
+}

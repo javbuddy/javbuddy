@@ -1,0 +1,26 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits WrappedCard
+
+<div class="wr-new">
+    <h2>@Found.NewActors.Count actors you had never watched before</h2>
+    <div class="wr-new-actors">
+        @foreach (var (index, actor) in Found.NewActors.Take(24).Index())
+        {
+            <WrappedAvatar @key="actor.Id" Actor="actor" Size="@(Tall ? 37 : 61)" Tone="index" />
+        }
+    </div>
+    <p class="wr-stuck"><b>@Found.NewActors[0].Name</b> stuck: @Hours(Found.NewActors[0].Value) since the first time in @WrappedText.Month(Found.FirstWatched.Month).</p>
+</div>
+<div class="wr-stories">
+    @foreach (var (index, story) in Found.Movies.Index())
+    {
+        <div class="wr-story-movie">
+            <WrappedCover Movie="story.Movie" Tone="index + 1" Width="@(Tall ? 66 : 98)" />
+            <div class="wr-fact"><b class="wr-hi">@story.Value</b><span>@story.Text</span></div>
+        </div>
+    }
+</div>
+
+@code {
+    private WrappedDiscoveries Found => Recap.Discoveries!;
+}

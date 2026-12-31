@@ -1,0 +1,34 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits WrappedCard
+
+<h2>The clips you kept replaying</h2>
+<div class="wr-clips">
+    @foreach (var (index, (name, kind, clip)) in Top.Index())
+    {
+        <div class="wr-clip" @key="kind">
+            <a class="wr-still wr-tone-@index" href="@PlayerClip.EditUrlFor(kind, clip.Id, clip.Code, clip.StartSeconds)" aria-label="@($"{clip.Code}, {clip.Title}")">
+                <span class="wr-cover-code">@clip.Code</span>
+                @if (clip.ThumbVersion is { } version)
+                {
+                    <img class="wr-cover-image" src="@($"/{name.ToLowerInvariant()}-image/{clip.Id}/thumb?v={version}")" alt="" decoding="async" onerror="this.style.visibility='hidden'" />
+                }
+            </a>
+            <div class="wr-clip-text">
+                <b class="wr-hi">@(clip.Plays)×</b>
+                <span class="wr-dim">@name</span>
+                <span class="wr-clip-name">@clip.Code, @clip.Title</span>
+            </div>
+        </div>
+    }
+</div>
+@if (Recap.Clips!.Extras.Count > 0)
+{
+    <div class="wr-push wr-rule"><WrappedFacts Facts="Recap.Clips.Extras" Columns="@(Tall ? 2 : 3)" /></div>
+}
+
+@code {
+    private IEnumerable<(string Name, PlayerClipKind Kind, WrappedClip Clip)> Top =>
+        new[] { ("Scene", PlayerClipKind.Scene, Recap.Clips!.Scene), ("Highlight", PlayerClipKind.Highlight, Recap.Clips.Highlight), ("Apex", PlayerClipKind.Apex, Recap.Clips.Apex) }
+            .Where(c => c.Item3 is not null)
+            .Select(c => (c.Item1, c.Item2, c.Item3!));
+}

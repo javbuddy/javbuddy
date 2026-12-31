@@ -1,0 +1,20 @@
+@using Javbuddy.Components.Pages.MovieDetailSections
+@using Javbuddy.Services.Statistics
+
+@* An actor's round photo, or their initials without one. *@
+<a class="wr-avatar wr-tone-@(Tone % 5)" href="@($"/actors/{Uri.EscapeDataString(Actor.Name)}")" title="@Actor.Name" aria-label="@Actor.Name" style="@($"width:{Size}px;height:{Size}px;font-size:{Size * 0.36:0}px")">
+    @ActorMatching.Initials(Actor.Name)
+    @if (Actor.ImageVersion is not null)
+    {
+        <img @key="Actor.Id" class="wr-cover-image" src="@(Size > 150 ? $"/actor-image/{Actor.Id}/full?v={Actor.ImageVersion}" : MovieDetailText.ActorThumbUrl(Actor.Id, Actor.ImageVersion))" alt="" decoding="async" onerror="this.style.visibility='hidden'" />
+    }
+</a>
+
+@code {
+    [Parameter, EditorRequired] public ActorStat Actor { get; set; } = default!;
+
+    /// <summary>In pixels.</summary>
+    [Parameter, EditorRequired] public int Size { get; set; }
+
+    [Parameter] public int Tone { get; set; }
+}

@@ -1,0 +1,57 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits WrappedCard
+
+<h2>@(ByMonth ? $"{WrappedText.Month(Calendar.BestMonth)} was your month" : $"You watched on {Calendar.ActiveDays} days")</h2>
+<div class="wr-days" role="img" aria-label="@($"Watched on {Calendar.ActiveDays} days of {Recap.Year}")">
+    @if (Tall)
+    {
+        @for (var month = 1; month <= 12; month++)
+        {
+            <span style="@($"grid-row:{month};grid-column:1")">@WrappedText.ShortMonth(month)</span>
+        }
+    }
+    else
+    {
+        @for (var month = 1; month <= 12; month++)
+        {
+            var week = (new DateTime(Recap.Year, month, 1).DayOfYear - 1 + FirstWeekday) / 7;
+            <span style="@($"grid-row:1;grid-column:{week + 1}/span 4")">@WrappedText.ShortMonth(month)</span>
+        }
+    }
+    @for (var i = 0; i < Calendar.Days.Count; i++)
+    {
+        var day = new DateTime(Recap.Year, 1, 1).AddDays(i);
+        var place = Tall ? $"grid-row:{day.Month};grid-column:{day.Day + 1}" : $"grid-row:{(i + FirstWeekday) % 7 + 2};grid-column:{(i + FirstWeekday) / 7 + 1}";
+        <i class="@Level(Calendar.Days[i], day)" style="@place"></i>
+    }
+</div>
+<div class="wr-push"><WrappedFacts Facts="Facts" Columns="@(Tall ? 2 : Facts.Count)" /></div>
+
+@code {
+    private WrappedCalendar Calendar => Recap.Calendar!;
+
+    // The best of two or three months says little.
+    private bool ByMonth => Calendar.ActiveMonths >= WrappedLimits.MonthsWatched;
+
+    // Monday is the first row.
+    private int FirstWeekday => ((int)new DateTime(Recap.Year, 1, 1).DayOfWeek + 6) % 7;
+
+    private List<WrappedFact> Facts =>
+    [
+        .. ByMonth
+            ? [new WrappedFact($"{Calendar.ActiveDays}", "days watched"), new WrappedFact(Hours(Calendar.BestMonthSeconds), $"in {WrappedText.Month(Calendar.BestMonth)}")]
+            : Array.Empty<WrappedFact>(),
+        new WrappedFact(WrappedText.Day(Calendar.BusiestDay), $"busiest day, {Hours(Calendar.BusiestDaySeconds)}"),
+        new WrappedFact(WrappedText.Count(Calendar.StreakDays, "day"), "longest streak"),
+        .. Calendar.Extras,
+    ];
+
+    private string Level(double seconds, DateTime day) => seconds switch
+    {
+        <= 0 => day > Recap.Until ? "wr-day-ahead" : "wr-day-none",
+        < 1800 => "wr-day-1",
+        < 3600 => "wr-day-2",
+        < 7200 => "wr-day-3",
+        _ => "wr-day-4",
+    };
+}

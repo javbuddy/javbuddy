@@ -1,0 +1,38 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits WrappedCard
+
+<div class="wr-actors-head">
+    <h2>@First.Name was in @Hours(First.Value) of it</h2>
+    @if (!Tall)
+    {
+        <WrappedFacts Facts="Recap.Actors!.Extras" />
+    }
+</div>
+@if (Tall)
+{
+    <div class="wr-first-actor"><WrappedAvatar Actor="First" Size="176" /></div>
+    @foreach (var (index, actor) in Recap.Actors!.Top.Skip(1).Index())
+    {
+        <div class="wr-row" @key="actor.Id"><WrappedAvatar Actor="actor" Size="40" Tone="index + 1" /><b>@actor.Name</b><span class="wr-dim">@Hours(actor.Value)</span></div>
+    }
+    <div class="wr-push"><WrappedFacts Facts="Recap.Actors!.Extras" /></div>
+}
+else
+{
+    <div class="wr-actors">
+        @foreach (var (index, actor) in Recap.Actors!.Top.Index())
+        {
+            <div @key="actor.Id">
+                <WrappedAvatar Actor="actor" Size="Sizes[index]" Tone="index" />
+                <b>@actor.Name</b>
+                <span class="wr-dim">@Hours(actor.Value)</span>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private static readonly int[] Sizes = [250, 190, 175, 145, 125];
+
+    private Services.Statistics.ActorStat First => Recap.Actors!.Top[0];
+}

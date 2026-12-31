@@ -1,0 +1,28 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits WrappedCard
+
+<h2>You added @Library.Added.ToString("N0") movies and watched @(Library.Watched == Library.Added ? "all" : Library.Watched == 0 ? "none" : Library.Watched.ToString("N0")) of them</h2>
+<div class="wr-added" style="@($"grid-template-columns:repeat({Columns},1fr)")" aria-hidden="true">
+    @for (var i = 0; i < Shown; i++)
+    {
+        <i class="@(i < Math.Round((double)Shown * Library.Watched / Library.Added) ? "wr-top" : null)"></i>
+    }
+</div>
+<div class="wr-push"><WrappedFacts Facts="Facts" Columns="@(Tall ? 2 : 4)" /></div>
+
+@code {
+    private WrappedLibrary Library => Recap.Library!;
+
+    // A square stands for several movies when there are too many to draw.
+    private int Shown => Math.Min(Library.Added, Tall ? 171 : 148);
+
+    private int Columns => Tall ? Shown > 60 ? 19 : 11 : 37;
+
+    private IEnumerable<WrappedFact> Facts =>
+        new[]
+        {
+            Library.FavoriteMovies > 0 ? new WrappedFact($"{Library.FavoriteMovies:N0}", Library.FavoriteMovies == 1 ? "new favorite movie" : "new favorite movies") : null,
+            Library.FavoriteActors > 0 ? new WrappedFact($"{Library.FavoriteActors:N0}", Library.FavoriteActors == 1 ? "new favorite actor" : "new favorite actors") : null,
+            Library.FreedBytes > 0 ? new WrappedFact(ByteSizeFormatter.Format(Library.FreedBytes), "freed by deleting and trimming") : null,
+        }.OfType<WrappedFact>().Concat(Library.Extras);
+}

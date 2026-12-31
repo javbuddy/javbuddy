@@ -1,0 +1,14 @@
+@using Javbuddy.Services.Statistics.Wrapped
+
+<div class="wr-facts" style="@($"grid-template-columns:repeat({Columns},minmax(0,1fr))")">
+    @foreach (var fact in Facts)
+    {
+        <div class="wr-fact"><b class="@(fact.Value.Length > 14 ? "wr-long" : null)">@fact.Value</b><span>@fact.Text</span></div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<WrappedFact> Facts { get; set; } = [];
+
+    [Parameter] public int Columns { get; set; } = 2;
+}

@@ -1,0 +1,208 @@
+@page "/system/wrapped/{Year:int}"
+@using Javbuddy.Components.Pages.WrappedSections
+@using Javbuddy.Services.Playback
+@using Javbuddy.Services.Statistics
+@using Javbuddy.Services.Statistics.Wrapped
+@inject ILibraryStatisticsService StatisticsService
+@inject IWatchHistorySettingsService WatchHistory
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject ILogger<Wrapped> Logger
+@implements IAsyncDisposable
+@rendermode InteractiveServer
+
+<PageTitle>Wrapped @Year · Javbuddy</PageTitle>
+
+@* A story of cards over the whole window. A card is drawn at a fixed size, wide or tall like the window, and the script
+   scales it; the script also saves the one in view as an image. *@
+<div class="wr-story wr-theme-@(Card?.Name ?? "opening") @(tall is true ? "wr-is-tall" : "wr-is-wide")" tabindex="-1" role="dialog" aria-modal="true" aria-label="@($"Wrapped {Year}")"
+     aria-busy="@(loading ? "true" : null)" data-modal-root @ref="storyRef">
+    <InertBackground Root="() => storyRef" />
+    <div class="wr-stage wr-theme-@(Card?.Name ?? "opening")" @ref="stageRef">
+        @if (recap is not null && Card is not null && tall is not null)
+        {
+            <article class="wr-card @(tall.Value ? "wr-tall" : "wr-wide")" @key="Card">
+                <DynamicComponent Type="Card.Content" Parameters="@(new Dictionary<string, object> { [nameof(WrappedCard.Recap)] = recap, [nameof(WrappedCard.Tall)] = tall.Value })" />
+                <span class="wr-brand">Wrapped @Year@(recap.Until is { } until ? $", until {(tall.Value ? WrappedText.Day(until) : $"{until.Day} {WrappedText.Month(until.Month)}")}" : "")</span>
+            </article>
+        }
+        else
+        {
+            <div class="wr-message">
+                <h2 class="wr-huge">@Year</h2>
+                @if (historyOff)
+                {
+                    <p>The watch history is off, so there is nothing to look back on. You can turn it on in <a href="/settings/ui">Settings &gt; UI</a>.</p>
+                }
+                else if (loadFailed)
+                {
+                    <p role="alert">Couldn't load your year. Reload the page to try again.</p>
+                }
+                else if (!loading && recap is null)
+                {
+                    <p>Nothing was watched in @Year.</p>
+                }
+                else
+                {
+                    <p>Looking back…</p>
+                }
+            </div>
+        }
+        <div class="wr-chrome">
+            @if (cards.Count > 0)
+            {
+                <StoryProgress Count="cards.Count" Current="index" Label="@(i => $"Go to card {i + 1} of {cards.Count}: {cards[i].Title}")" OnSelect="GoToAsync" />
+            }
+            <div class="wr-controls">
+                @if (recap is not null)
+                {
+                    <button type="button" class="wr-control" title="Save as image" aria-label="Save as image" disabled="@saving" @onclick="SaveAsync">
+                        <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.7 7 8 10.3 11.3 7M2.5 13.5h11" /></svg>
+                    </button>
+                }
+                <button type="button" class="wr-control" title="Close" aria-label="Close" @onclick="Close">
+                    <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13" /></svg>
+                </button>
+            </div>
+        </div>
+        @if (cards.Count > 0)
+        {
+            <button type="button" class="wr-nav wr-nav-previous" aria-label="Previous card" disabled="@(index == 0)" @onclick="() => GoToAsync(index - 1)">
+                <svg viewBox="0 0 16 16" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5 5 8l5.5 5.5" /></svg>
+            </button>
+            <button type="button" class="wr-nav wr-nav-next" aria-label="Next card" disabled="@(index == cards.Count - 1)" @onclick="() => GoToAsync(index + 1)">
+                <svg viewBox="0 0 16 16" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5 11 8l-5.5 5.5" /></svg>
+            </button>
+        }
+    </div>
+    <p class="visually-hidden" aria-live="polite">@(Card is null ? "" : $"Card {index + 1} of {cards.Count}: {Card.Title}")</p>
+    <ActionErrorNotice @bind-Message="saveError" />
+</div>
+
+@code {
+    private static readonly string[] ArrowKeys = ["ArrowLeft", "ArrowRight"];
+
+    private readonly JsModule jsModule = new("./Components/Pages/Wrapped.razor.js");
+    private readonly CancellationTokenSource cts = new();
+    private ElementReference storyRef;
+    private ElementReference stageRef;
+    private DotNetObjectReference<Wrapped>? selfRef;
+
+    private WrappedYear? recap;
+    private IReadOnlyList<WrappedCardInfo> cards = [];
+    private int index;
+
+    // Null until the script has measured the window.
+    private bool? tall;
+    private bool loading = true;
+    private bool loadFailed;
+    private bool historyOff;
+    private bool saving;
+    private string? saveError;
+
+    [Parameter] public int Year { get; set; }
+
+    /// <summary>The card to open at; none, or one this year doesn't have, is the first.</summary>
+    [SupplyParameterFromQuery(Name = "card")] public string? OpenAt { get; set; }
+
+    private WrappedCardInfo? Card => index < cards.Count ? cards[index] : null;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        selfRef = DotNetObjectReference.Create(this);
+        try
+        {
+            await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", storyRef, selfRef, new { keys = ArrowKeys });
+        }
+        catch (JSDisconnectedException)
+        {
+            return;
+        }
+        // Both take a round trip or more, and neither needs the other.
+        await Task.WhenAll(jsModule.BindAsync(JS, "bind", () => [storyRef, selfRef]), LoadAsync());
+        if (recap is not null) await jsModule.InvokeVoidAsync(JS, "markOpened", () => [Year]);
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            historyOff = !await WatchHistory.IsEnabledAsync(cts.Token);
+            if (!historyOff) recap = await StatisticsService.GetWrappedAsync(Year, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // page disposed while loading
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading the recap of {Year} failed", Year);
+            loadFailed = true;
+        }
+        loading = false;
+        if (recap is not null)
+        {
+            cards = WrappedCardInfo.For(recap);
+            index = Math.Max(0, cards.Index().FirstOrDefault(c => c.Item.Name == OpenAt).Index);
+        }
+        StateHasChanged();
+    }
+
+    private async Task GoToAsync(int card)
+    {
+        if (card < 0 || card >= cards.Count || card == index) return;
+        index = card;
+        saveError = null;
+        await jsModule.InvokeVoidAsync(JS, "showInAddress", () => [cards[index].Name]);
+    }
+
+    private void Close() => Navigation.NavigateTo("/system/statistics?view=watched");
+
+    private async Task SaveAsync()
+    {
+        if (saving || Card is null) return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await jsModule.InvokeVoidAsync(JS, "save", () => [stageRef, $"wrapped-{Year}-{Card.Name}.png"]);
+        }
+        catch (Exception ex) when (ex is JSException or OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Saving a card as an image failed");
+            saveError = "This browser couldn't make the image.";
+        }
+        saving = false;
+    }
+
+    /// <summary>Called from app-shell.js (javbuddyKeys), and from this page's script for a swipe or a tap.</summary>
+    [JSInvokable]
+    public async Task HandleBoundKey(string key)
+    {
+        switch (key)
+        {
+            case "ArrowRight": await GoToAsync(index + 1); break;
+            case "ArrowLeft": await GoToAsync(index - 1); break;
+            case "Escape": Close(); break;
+        }
+        StateHasChanged();
+    }
+
+    /// <summary>Called from this page's script when the window is measured, and when it is turned.</summary>
+    [JSInvokable]
+    public void SetTall(bool value)
+    {
+        tall = value;
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        cts.Cancel();
+        cts.Dispose();
+        await jsModule.DisposeAsync();
+        selfRef?.Dispose();
+    }
+}

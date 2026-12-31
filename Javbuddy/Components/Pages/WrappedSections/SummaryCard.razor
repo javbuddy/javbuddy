@@ -1,0 +1,46 @@
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits WrappedCard
+
+@{ var (value, unit) = WrappedText.Total(Recap.Time.Seconds); }
+<h2 class="wr-huge wr-summary-year">@Recap.Year</h2>
+<p class="wr-summary-hours">@value @unit</p>
+@if (Rows.Count > 1)
+{
+    <div class="wr-summary-covers">
+        @foreach (var (index, movie) in (Recap.Movies?.Top ?? Recap.Covers).Take(3).Index())
+        {
+            <WrappedCover @key="movie.Code" Movie="movie" Tone="index" />
+        }
+    </div>
+    <div class="wr-push wr-summary-rows">
+        @foreach (var (name, text) in Rows)
+        {
+            <div class="wr-row"><span>@name</span><b>@text</b></div>
+        }
+    </div>
+}
+else
+{
+    <p class="wr-push wr-summary-early">
+        @if (Recap.Since is { } since)
+        {
+            @:Recording started on @(since.Day) @WrappedText.Month(since.Month).
+        }
+        @(Recap.Until is null ? "There isn't more to tell about this year." : "Come back when there is more to tell.")
+    </p>
+}
+
+@code {
+    private List<(string Name, string Text)> Rows =>
+    [
+        .. new (string, string?)[]
+        {
+            ("Top movie", Recap.Movies?.Top[0].Code),
+            ("Top actor", Recap.Actors?.Top[0].Name),
+            ("Top tag", Recap.Taste?.Tags[0].Name),
+            ("Best month", Recap.Calendar is { } calendar && calendar.ActiveMonths >= WrappedLimits.MonthsWatched ? WrappedText.Month(calendar.BestMonth) : null),
+            ("Longest streak", Recap.Calendar is { StreakDays: > 1 and var days } ? WrappedText.Count(days, "day") : null),
+            ("Viewer type", Recap.Viewer is { } viewer ? ViewerCard.NameOf(viewer.Type) : null),
+        }.Where(row => row.Item2 is not null).Select(row => (row.Item1, row.Item2!)),
+    ];
+}

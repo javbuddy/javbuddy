@@ -1,0 +1,17 @@
+@inherits WrappedCard
+
+@if (Recap.Covers.Count > 0)
+{
+    <div class="wr-wall">
+        @for (var i = 0; i < (Tall ? 20 : 48); i++)
+        {
+            @* Each row starts further on, so a short list doesn't stand in columns. *@
+            <WrappedCover Movie="@Recap.Covers[(i * 3 + i / (Tall ? 4 : 8)) % Recap.Covers.Count]" Tone="i * 3 + i / 4" Linked="false" />
+        }
+    </div>
+}
+<div class="wr-opening-top"></div>
+<div class="wr-opening-title">
+    <p>@(Recap.Until is null ? "Your year in Javbuddy" : "Your year so far")</p>
+    <h2 class="wr-huge">@Recap.Year</h2>
+</div>
