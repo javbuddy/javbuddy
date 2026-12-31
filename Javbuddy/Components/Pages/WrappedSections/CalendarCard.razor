@@ -25,12 +25,12 @@
         // The days come in as a wave: from the first week to the last, or on the tall card from the top left corner.
         var turn = Tall ? day.Day + day.Month * 2 : (i + FirstWeekday) / 7 + (i + FirstWeekday) % 7 / 2;
         var seconds = Calendar.Days[i];
-        var look = $"wr-day {Level(seconds, day)} {(day == picked ? "wr-day-picked" : null)} {(Tall ? null : i < 56 ? "wr-tip-right" : i > 308 ? "wr-tip-left" : null)}";
+        var look = $"wr-day {Level(seconds, day)} {(day == picked ? "wr-day-picked" : null)} {Light(seconds, day)} {(Tall ? null : i < 56 ? "wr-tip-right" : i > 308 ? "wr-tip-left" : null)}";
         if (seconds > 0)
         {
             // Only one can be reached with Tab; the others by the buttons beside what was watched.
             <button type="button" class="@look" style="@place;--wr-turn:@turn" tabindex="@(day == (picked ?? Calendar.BusiestDay) ? 0 : -1)" data-tip="@($"{WrappedText.Day(day)}: {Hours(seconds)}")"
-                    aria-label="@($"{WrappedText.Day(day)}: {Hours(seconds)}")" aria-pressed="@(day == picked ? "true" : "false")" @onclick="() => picked = picked == day ? null : day"></button>
+                    aria-label="@($"{WrappedText.Day(day)}: {Hours(seconds)}")" aria-pressed="@(day == picked ? "true" : "false")" @onclick="() => Pick(picked == day ? null : day)"></button>
         }
         else
         {
@@ -41,11 +41,12 @@
 <div class="wr-push">
     @if (picked is { } open)
     {
-        <WrappedDay Day="open" Seconds="Calendar.Days[open.DayOfYear - 1]" Previous="Watched(open, -1)" Next="Watched(open, 1)" OnPick="day => picked = day" />
+        <WrappedDay Day="open" Seconds="Calendar.Days[open.DayOfYear - 1]" Previous="Watched(open, -1)" Next="Watched(open, 1)" OnPick="Pick" />
     }
     else
     {
-        <WrappedFacts Facts="Facts" Columns="@(Tall ? 2 : Facts.Count)" />
+        <WrappedFacts Facts="Facts" Columns="@(Tall ? 2 : Facts.Count)" Picked="pickedFact"
+                      OnPick="fact => pickedFact = pickedFact == fact ? null : fact" OnPoint="fact => pointedFact = fact" />
     }
 </div>
 
@@ -53,7 +54,25 @@
     // Whose movies and clips stand in the place of the facts.
     private DateTime? picked;
 
+    // Whose days light up: the one under the mouse, or else the one clicked or tapped.
+    private WrappedFact? pointedFact;
+    private WrappedFact? pickedFact;
+
     private WrappedCalendar Calendar => Recap.Calendar!;
+
+    private void Pick(DateTime? day)
+    {
+        picked = day;
+        // Their place is taken, so the mouse never leaves them.
+        pointedFact = pickedFact = null;
+    }
+
+    private string? Light(double seconds, DateTime day) => (pointedFact ?? pickedFact)?.Days switch
+    {
+        null => null,
+        var days when day >= days.From && day <= days.To && (seconds > 0 || !days.Watched) => seconds > 0 ? "wr-day-lit" : "wr-day-lit-none",
+        _ => seconds > 0 ? "wr-day-off" : "wr-day-off-none",
+    };
 
     /// <summary>The nearest day with something watched before (-1) or after (1) another.</summary>
     private DateTime? Watched(DateTime from, int step)
@@ -68,16 +87,18 @@
     // The best of two or three months says little.
     private bool ByMonth => Calendar.ActiveMonths >= WrappedLimits.MonthsWatched;
 
+    private DateTime BestMonth => new(Recap.Year, Calendar.BestMonth, 1);
+
     // Monday is the first row.
     private int FirstWeekday => ((int)new DateTime(Recap.Year, 1, 1).DayOfWeek + 6) % 7;
 
     private List<WrappedFact> Facts =>
     [
         .. ByMonth
-            ? [new WrappedFact($"{Calendar.ActiveDays}", "days watched"), new WrappedFact(Hours(Calendar.BestMonthSeconds), $"in {WrappedText.Month(Calendar.BestMonth)}")]
+            ? [new WrappedFact($"{Calendar.ActiveDays}", "days watched", new WrappedDays(new DateTime(Recap.Year, 1, 1), new DateTime(Recap.Year, 12, 31), Watched: true)), new WrappedFact(Hours(Calendar.BestMonthSeconds), $"in {WrappedText.Month(Calendar.BestMonth)}", new WrappedDays(BestMonth, BestMonth.AddMonths(1).AddDays(-1)))]
             : Array.Empty<WrappedFact>(),
-        new WrappedFact(WrappedText.Day(Calendar.BusiestDay), $"busiest day, {Hours(Calendar.BusiestDaySeconds)}"),
-        new WrappedFact(WrappedText.Count(Calendar.StreakDays, "day"), "longest streak"),
+        new WrappedFact(WrappedText.Day(Calendar.BusiestDay), $"busiest day, {Hours(Calendar.BusiestDaySeconds)}", new WrappedDays(Calendar.BusiestDay, Calendar.BusiestDay)),
+        new WrappedFact(WrappedText.Count(Calendar.StreakDays, "day"), "longest streak", new WrappedDays(Calendar.StreakStart, Calendar.StreakStart.AddDays(Calendar.StreakDays - 1))),
         .. Calendar.Extras,
     ];
 

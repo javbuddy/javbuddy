@@ -240,6 +240,13 @@
 .wr-card ::deep .wr-fact b { display: block; font-size: 30px; letter-spacing: -0.025em; line-height: 1.1; overflow-wrap: break-word; }
 .wr-card ::deep .wr-fact b.wr-long { font-size: 24px; line-height: 1.375; }
 .wr-card ::deep .wr-fact span { display: block; color: var(--wr-dim); font-size: 17px; overflow-wrap: break-word; }
+.wr-card ::deep button.wr-fact { align-self: start; padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: 1.25; text-align: left; cursor: pointer; }
+.wr-card ::deep button.wr-fact b { transition: color 0.2s; }
+.wr-card ::deep button.wr-fact[aria-pressed=true] b { color: var(--wr-hi); }
+@media (hover: hover) {
+    .wr-card ::deep button.wr-fact:hover b { color: var(--wr-hi); }
+}
+.wr-card ::deep button.wr-fact:focus-visible { outline: 2px solid var(--wr-ink); outline-offset: 6px; }
 .wr-tall ::deep .wr-fact b { font-size: 23px; }
 .wr-tall ::deep .wr-fact b.wr-long { font-size: 18px; line-height: 1.4; }
 .wr-tall ::deep .wr-fact span { font-size: 13px; }
@@ -321,13 +328,18 @@
 .wr-wide ::deep .wr-days { grid-template-rows: 20px repeat(7, 1fr); grid-auto-columns: 1fr; gap: 3px; height: 210px; margin-top: 38px; font-size: 15px; line-height: 1; }
 .wr-tall ::deep .wr-days { grid-template-columns: 28px repeat(31, 1fr); gap: 2px; align-items: center; margin-top: 24px; font-size: 12px; }
 .wr-tall ::deep .wr-day { height: 23px; }
-.wr-card ::deep .wr-day { position: relative; min-width: 0; padding: 0; border: 0; border-radius: 0; background: color-mix(in srgb, var(--wr-hi) var(--wr-level), transparent); animation: wrapped-day-in 0.35s calc(0.1s + var(--wr-turn) * 16ms) backwards ease-out; }
+.wr-card ::deep .wr-day { position: relative; min-width: 0; padding: 0; border: 0; border-radius: 0; background: color-mix(in srgb, var(--wr-hi) var(--wr-level), transparent); transition: background-color 0.2s; animation: wrapped-day-in 0.35s calc(0.1s + var(--wr-turn) * 16ms) backwards ease-out; }
 .wr-card ::deep .wr-day-ahead { --wr-level: 5%; }
 .wr-card ::deep .wr-day-none { --wr-level: 13%; }
 .wr-card ::deep .wr-day-1 { --wr-level: 40%; }
 .wr-card ::deep .wr-day-2 { --wr-level: 60%; }
 .wr-card ::deep .wr-day-3 { --wr-level: 80%; }
 .wr-card ::deep .wr-day-4 { --wr-level: 100%; }
+/* Those the number under the mouse is about, and the others. */
+.wr-card ::deep .wr-day-lit { --wr-level: 100%; }
+.wr-card ::deep .wr-day-lit-none { background: color-mix(in srgb, var(--wr-ink) 45%, transparent); }
+.wr-card ::deep .wr-day-off { --wr-level: 22%; }
+.wr-card ::deep .wr-day-off-none { --wr-level: 6%; }
 .wr-card ::deep button.wr-day { cursor: pointer; }
 .wr-card ::deep .wr-day-picked, .wr-card ::deep button.wr-day:focus-visible { z-index: 1; outline: 3px solid var(--wr-ink); outline-offset: 0; }
 

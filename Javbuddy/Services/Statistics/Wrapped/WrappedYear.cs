@@ -30,11 +30,16 @@ public sealed record WrappedYear(
 public sealed record WrappedMovie(string Code, bool Deleted, int Plays = 0);
 
 /// <summary>A number with what it says, such as "10 days" and "longest break".</summary>
-public sealed record WrappedFact(string Value, string Text);
+/// <param name="Days">Those it is about, which the calendar lights up.</param>
+public sealed record WrappedFact(string Value, string Text, WrappedDays? Days = null);
+
+/// <summary>Days of the year, the last one included.</summary>
+/// <param name="Watched">Only those with something watched.</param>
+public sealed record WrappedDays(DateTime From, DateTime To, bool Watched = false);
 
 /// <summary>A fact that shows only when it is worth telling.</summary>
 /// <param name="Score">How far it is above the least it needs: below 1 it is left out, and the highest ones show.</param>
-public sealed record WrappedExtra(string Value, string Text, double Score);
+public sealed record WrappedExtra(string Value, string Text, double Score, WrappedDays? Days = null);
 
 /// <param name="ChangePercent">Against the same days of the year before; null when the history doesn't cover those.</param>
 public sealed record WrappedTime(
@@ -44,7 +49,7 @@ public sealed record WrappedTime(
 /// <param name="BestMonth">From 1 to 12.</param>
 public sealed record WrappedCalendar(
     IReadOnlyList<double> Days, int ActiveDays, int ActiveMonths, int BestMonth, double BestMonthSeconds, DateTime BusiestDay, double BusiestDaySeconds,
-    int StreakDays, IReadOnlyList<WrappedFact> Extras);
+    int StreakDays, DateTime StreakStart, IReadOnlyList<WrappedFact> Extras);
 
 /// <param name="Hours">The seconds watched in each hour of the day.</param>
 /// <param name="Weekdays">The same by <see cref="DayOfWeek"/>.</param>

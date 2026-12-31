@@ -69,23 +69,26 @@ public static class WrappedRhythm
         var bestMonth = Array.IndexOf(months, months.Max());
         var busiest = Array.IndexOf(days, days.Max());
 
-        int streak = 1, longestStreak = 1, longestBreak = 0;
+        int streak = 1, longestStreak = 1, streakStart = active[0], longestBreak = 0, breakStart = 0;
         for (var i = 1; i < active.Count; i++)
         {
             var gap = active[i] - active[i - 1] - 1;
             streak = gap == 0 ? streak + 1 : 1;
-            longestStreak = Math.Max(longestStreak, streak);
-            longestBreak = Math.Max(longestBreak, gap);
+            if (streak > longestStreak) (longestStreak, streakStart) = (streak, active[i] - streak + 1);
+            if (gap > longestBreak) (longestBreak, breakStart) = (gap, active[i - 1] + 1);
         }
         // The break still going on counts, too.
-        longestBreak = Math.Max(longestBreak, (input.End - DateOf(active[^1])).Days - 2);
+        var goingOn = (input.End - DateOf(active[^1])).Days - 2;
+        if (goingOn > longestBreak) (longestBreak, breakStart) = (goingOn, active[^1] + 1);
 
         var week = active.GroupBy(d => WeekOf(DateOf(d))).Select(g => (Start: g.Key, Seconds: g.Sum(d => days[d]))).MaxBy(w => w.Seconds);
         return new WrappedCalendar(
-            days, active.Count, months.Count(m => m > 0), bestMonth + 1, months[bestMonth], DateOf(busiest), days[busiest], longestStreak,
+            days, active.Count, months.Count(m => m > 0), bestMonth + 1, months[bestMonth], DateOf(busiest), days[busiest], longestStreak, DateOf(streakStart),
             WrappedInput.Best(
-                new WrappedExtra(WrappedText.Count(longestBreak, "day"), "longest break", longestBreak / 7.0),
-                new WrappedExtra(WrappedText.Duration(week.Seconds), $"busiest week, from {WrappedText.Day(week.Start)}", week.Seconds / (5 * 3600))));
+                new WrappedExtra(WrappedText.Count(longestBreak, "day"), "longest break", longestBreak / 7.0,
+                    new WrappedDays(DateOf(breakStart), DateOf(breakStart + longestBreak - 1))),
+                new WrappedExtra(WrappedText.Duration(week.Seconds), $"busiest week, from {WrappedText.Day(week.Start)}", week.Seconds / (5 * 3600),
+                    new WrappedDays(week.Start, week.Start.AddDays(6)))));
 
         DateTime DateOf(int day) => input.Start.AddDays(day);
     }
