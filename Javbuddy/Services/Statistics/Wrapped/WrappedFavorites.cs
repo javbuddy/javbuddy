@@ -117,10 +117,9 @@ public static class WrappedFavorites
     /// <summary>The actors watched on their birthday, or null when there was none.</summary>
     public static WrappedBirthdays? Birthdays(WrappedInput input)
     {
-        const int Shown = 4, Movies = 4, Favorites = 10;
-        var actors = input.ActorSeconds(input.Playbacks).Where(a => input.Birthdays.ContainsKey(a.Id)).ToList();
-        var watched = actors.Select(Watched).OfType<WrappedBirthday>().Take(Shown).ToList();
-        return watched.Count == 0 ? null : new WrappedBirthdays(watched, [.. actors.Take(Favorites).Select(a => (a.Name, input.Birthdays[a.Id]))]);
+        const int Shown = 4, Movies = 4;
+        var watched = input.ActorSeconds(input.Playbacks).Where(a => input.Birthdays.ContainsKey(a.Id)).Select(Watched).OfType<WrappedBirthday>().Take(Shown).ToList();
+        return watched.Count == 0 ? null : new WrappedBirthdays(watched);
 
         WrappedBirthday? Watched(ActorStat actor)
         {

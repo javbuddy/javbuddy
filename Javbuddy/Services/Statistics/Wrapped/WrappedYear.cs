@@ -84,15 +84,10 @@ public sealed record WrappedTopActor(ActorStat Actor, WrappedTogether Together);
 public sealed record WrappedTogether(string Who, int MovieCount, double MostSeconds, IReadOnlyList<WrappedMovie> Movies);
 
 /// <param name="Watched">Up to four, the actor watched longest in the year first.</param>
-/// <param name="Favorites">When the actors watched longest were born, to tell whose birthday is next.</param>
-public sealed record WrappedBirthdays(IReadOnlyList<WrappedBirthday> Watched, IReadOnlyList<(string Name, DateTime Born)> Favorites)
+public sealed record WrappedBirthdays(IReadOnlyList<WrappedBirthday> Watched)
 {
     /// <summary>The birthday in a year; that of 29 February is a day earlier when there is none.</summary>
     public static DateTime In(int year, DateTime born) => new(year, born.Month, Math.Min(born.Day, DateTime.DaysInMonth(year, born.Month)));
-
-    /// <summary>Whose birthday comes next, <paramref name="today"/> included.</summary>
-    public (string Name, DateTime Day) Next(DateTime today) =>
-        Favorites.Select(f => (f.Name, Day: In(today.Year, f.Born) is var day && day >= today.Date ? day : In(today.Year + 1, f.Born))).MinBy(f => f.Day);
 }
 
 /// <summary>An actor watched on their birthday.</summary>

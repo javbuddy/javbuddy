@@ -1,6 +1,5 @@
 @using Javbuddy.Services.Statistics.Wrapped
 @inherits EntranceCard
-@inject TimeProvider TimeProvider
 
 <div @ref="Pictures" class="wr-birthday @(isOut ? "wr-candle-out" : null) @Entrance">
     <div class="wr-candle-glow" aria-hidden="true"></div>
@@ -45,7 +44,6 @@
             }
         </div>
     }
-    <p class="wr-party-next">Next birthday: <b>@Next.Name.Replace(' ', '\u00a0')</b>, @(Next.Day == Today ? "today" : $"{Next.Day.Day}\u00a0{WrappedText.Month(Next.Day.Month)}")</p>
 </div>
 
 @code {
@@ -53,10 +51,6 @@
     private bool isOut;
 
     private WrappedBirthdays Birthdays => Recap.Birthdays!;
-
-    private DateTime Today => TimeProvider.GetLocalNow().Date;
-
-    private (string Name, DateTime Day) Next => Birthdays.Next(Today);
 
     protected override void OnParametersSet() => shown ??= Birthdays.Watched[0];
 
