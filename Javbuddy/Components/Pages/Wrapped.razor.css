@@ -210,6 +210,13 @@
 .wr-wide .wr-brand { left: 56px; top: 38px; font-size: 17px; }
 .wr-tall .wr-brand { left: 24px; top: 31px; }
 
+/* Saving a card shows it (Wrapped.razor.js). */
+.wr-saved-logo { position: absolute; display: none; align-items: center; font-weight: 700; line-height: 36px; }
+.wr-wide .wr-saved-logo { right: 56px; top: 38px; gap: 10px; font-size: 17px; }
+.wr-tall .wr-saved-logo { right: 24px; top: 31px; gap: 8px; font-size: 15px; }
+.wr-wide .wr-saved-logo img { width: 32px; height: 32px; }
+.wr-tall .wr-saved-logo img { width: 26px; height: 26px; }
+
 .wr-card ::deep p { margin: 0; }
 .wr-card ::deep b { font-weight: 700; }
 .wr-card ::deep i { display: block; }
@@ -288,6 +295,11 @@
 .wr-wide ::deep .wr-wall-fade { background: linear-gradient(var(--wr-bg) 2068px, transparent 2150px), linear-gradient(90deg, var(--wr-bg) 2425px, color-mix(in srgb, var(--wr-bg) 90%, transparent) 2582px, transparent 2874px); }
 .wr-tall ::deep .wr-wall-fade { background: linear-gradient(var(--wr-bg) 2063px, transparent 2150px, transparent 2310px, var(--wr-bg) 2535px); }
 .wr-card ::deep .wr-opening-title { position: absolute; }
+.wr-card ::deep .wr-opening-title .wr-logo { display: flex; align-items: center; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+.wr-wide ::deep .wr-opening-title .wr-logo { gap: 15px; margin-bottom: 30px; font-size: 34px; }
+.wr-tall ::deep .wr-opening-title .wr-logo { gap: 11px; margin-bottom: 20px; font-size: 25px; }
+.wr-wide ::deep .wr-opening-title .wr-logo img { width: 64px; height: 64px; }
+.wr-tall ::deep .wr-opening-title .wr-logo img { width: 46px; height: 46px; }
 .wr-wide ::deep .wr-opening-title { left: 56px; bottom: 52px; font-size: 30px; }
 .wr-tall ::deep .wr-opening-title { left: 24px; bottom: 44px; font-size: 20px; }
 .wr-wide ::deep .wr-opening-title h2 { margin: 26px 0 0 -14px; font-size: 300px; line-height: 0.8; letter-spacing: -0.055em; }

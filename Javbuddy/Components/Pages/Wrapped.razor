@@ -29,6 +29,11 @@
                     </CascadingValue>
                 </CascadingValue>
                 <span class="wr-brand">@Brand(recap.Until, tall.Value)</span>
+                @* Only a saved image shows it, where the buttons are on the page. The first card has the logo itself. *@
+                @if (Card.Name != "opening")
+                {
+                    <span class="wr-logo wr-saved-logo" aria-hidden="true"><img src="/logo.webp" alt="" />Javbuddy</span>
+                }
             </article>
         }
         else if (IsFuture && tall is not null)

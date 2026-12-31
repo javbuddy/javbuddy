@@ -175,7 +175,7 @@ export async function save(stage, fileName) {
 
     const style = document.createElement('style');
     // As it stands once everything has moved in.
-    style.textContent = `${cardStyles()}\n* { animation: none !important; }\n.wr-picked-list { overflow: hidden !important; }`;
+    style.textContent = `${cardStyles()}\n* { animation: none !important; }\n.wr-picked-list { overflow: hidden !important; }\n.wr-saved-logo { display: flex !important; }`;
     root.prepend(style);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}" viewBox="0 0 ${width} ${height}">`
         + `<foreignObject width="${width}" height="${height}">${new XMLSerializer().serializeToString(root)}</foreignObject></svg>`;
