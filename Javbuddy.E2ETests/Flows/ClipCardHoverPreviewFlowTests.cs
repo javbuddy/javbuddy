@@ -102,6 +102,8 @@ public class ClipCardHoverPreviewFlowTests(E2EFixture fixture)
         Assert.True(await video.EvaluateAsync<bool>("v => v.muted && v.loop && v.autoplay"));
         // It plays inside the card the pointer is on, over that card's screenshot.
         Assert.Equal(1, await page.Locator(".scene-wall-card").Nth(0).Locator("video").CountAsync());
+        // The filter that keeps it off a hardware overlay, where its colours jumped (ScenePreviewMedia.razor.css).
+        await Expect(video).ToHaveCSSAsync("filter", "opacity(0.999)");
 
         await page.Mouse.MoveAsync(5, 5);
 
