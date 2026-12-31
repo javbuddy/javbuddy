@@ -22,7 +22,7 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 
     [McpServerTool(Name = "update_actor", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Change some of an actor's profile in Javbuddy. Only the fields given change; an empty string clears a text field or the birth date. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; no .nfo file is written. A name another actor has, as their name or an alias, is refused, and so is a new first or last name with a comma or a semicolon. Returns the actor afterwards.")]
+    [Description("Change some of an actor's profile in Javbuddy. Only the fields given change; an empty string clears a text field or the birth date. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always. A name another actor has, as their name or an alias, is refused, and so is a new first or last name with a comma or a semicolon. Returns the actor afterwards.")]
     public async Task<CallToolResult> UpdateActor(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The given name (can't be cleared). Javbuddy shows the name family name first.")] string? firstName = null,
@@ -111,7 +111,7 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 
     [McpServerTool(Name = "update_tag", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagItem))]
-    [Description("Rename a tag or change its parent. Only what's given changes. Renaming also approves the tag. The movies carrying it get their genres updated in Javbuddy; no .nfo file is written. A name another tag has is refused. Returns the tag afterwards.")]
+    [Description("Rename a tag or change its parent. Only what's given changes. Renaming also approves the tag. The movies carrying it get their genres updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always. A name another tag has is refused. Returns the tag afterwards.")]
     public async Task<CallToolResult> UpdateTag(
         [Description("The tag's id (id in list_tags).")] int tagId,
         [Description("The new name (can't be cleared).")] string? name = null,

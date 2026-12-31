@@ -33,7 +33,7 @@ public sealed class UnreadableNfoTests : IDisposable
         var prober = Substitute.For<IMediaInfoProber>();
         prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaProbeResult { Success = true, DurationSeconds = 5400 });
         library = TestLocalLibrary.Over(factory, root, prober);
-        nfoSync = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
+        nfoSync = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System, Substitute.For<INfoAutoResolveQueue>());
         javinizer.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://javinizer");
         javinizer.ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Scraped", Director = "Scraped", SourceName = "javinizer-go" }, null));

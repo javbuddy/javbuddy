@@ -57,6 +57,8 @@ internal static class MovieVersioning
         nameof(Movie.NfoBaselineJson),
         nameof(Movie.NfoBaselineLastWriteUtc),
         nameof(Movie.NfoBaselineSize),
+        nameof(Movie.NfoImportedLastWriteUtc),
+        nameof(Movie.NfoImportedSize),
     };
 
     /// <summary>Worked out from the movie's other fields, so only right for the version they were read at.</summary>
@@ -67,6 +69,8 @@ internal static class MovieVersioning
         nameof(Movie.NfoDriftKind),
         nameof(Movie.NfoConflictDetails),
         nameof(Movie.NfoBaselineJson),
+        nameof(Movie.NfoImportedLastWriteUtc),
+        nameof(Movie.NfoImportedSize),
     ];
 
     /// <summary>Whether the field says what files the movie has, or mirrors its primary one: "Got" because of a file that

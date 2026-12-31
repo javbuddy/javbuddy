@@ -9,6 +9,7 @@ using Javbuddy.Services.MinnanoAv;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.MovieDiscovery;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Settings;
 using Javbuddy.Services.Tasks;
@@ -55,6 +56,11 @@ public class SettingsMetadataTests : InteractiveBunitContext
         newMovieArtworkSettings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new NewMovieArtworkSettings());
         newMovieArtworkSettings.GetStoredAsync(Arg.Any<CancellationToken>()).Returns(new NewMovieArtworkSettings());
         Services.AddSingleton(newMovieArtworkSettings);
+
+        var nfoSettings = Substitute.For<INfoSettingsService>();
+        nfoSettings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new NfoSettings());
+        nfoSettings.GetStoredAsync(Arg.Any<CancellationToken>()).Returns(new NfoSettings());
+        Services.AddSingleton(nfoSettings);
     }
 
     private static TaskActivityTracker NewTaskActivityTracker() =>

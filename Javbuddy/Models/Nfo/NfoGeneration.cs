@@ -16,5 +16,9 @@ public sealed class NfoGeneration
     /// <summary>The write that replaced this version.</summary>
     public NfoWriteTrigger Trigger { get; set; }
 
+    /// <summary>Whether an automatic write (<see cref="NfoWriteTrigger.AutoResolve"/>) made this version, so another one may
+    /// push it out of the history.</summary>
+    public bool MadeAutomatically { get; set; }
+
     public string Content { get; set; } = "";
 }

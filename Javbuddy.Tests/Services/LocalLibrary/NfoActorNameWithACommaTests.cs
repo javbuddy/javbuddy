@@ -39,7 +39,7 @@ public sealed class NfoActorNameWithACommaTests : IDisposable
         var prober = Substitute.For<IMediaInfoProber>();
         prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaProbeResult { Success = true, DurationSeconds = 5400 });
         var library = TestLocalLibrary.Over(factory, root, prober);
-        var nfoSync = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
+        var nfoSync = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System, Substitute.For<INfoAutoResolveQueue>());
         var javinizer = Substitute.For<IJavinizerClient>();
         var jellyfin = Substitute.For<IJellyfinClient>();
         jellyfin.LookupMovieAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaServerLookupResult(true, [], null));

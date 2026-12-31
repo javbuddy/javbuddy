@@ -22,6 +22,10 @@ public sealed class LocalMovieMetadata
     /// below are then empty because they're unknown, so they must not replace anything stored.</summary>
     public string? NfoReadError { get; set; }
 
+    /// <summary>The .nfo's write time and size from before it was read, so an edit made meanwhile gives another file.</summary>
+    public DateTime? NfoLastWriteUtc { get; set; }
+    public long? NfoSize { get; set; }
+
     /// <summary>Whether the descriptive fields below come from an .nfo that was read.</summary>
     public bool HasNfoMetadata => !IsGenerated && NfoReadError is null;
 

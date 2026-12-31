@@ -9,4 +9,7 @@ public enum NfoWriteTrigger
     MetadataSync,
     DriftPush,
     Restore,
+
+    /// <summary>The "Resolve .nfo drift automatically" setting.</summary>
+    AutoResolve,
 }

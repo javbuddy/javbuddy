@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230110939_AddMovieReleaseChecks";
+    public override string LastMigrationId => "20261231103001_AddNfoSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1471,6 +1471,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .HasColumnType("TEXT");
 
+                b.Property<DateTime?>("NfoImportedLastWriteUtc")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("NfoImportedSize")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("Notes")
                     .HasMaxLength(2000)
                     .HasColumnType("TEXT");
@@ -2090,6 +2096,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<bool>("MadeAutomatically")
+                    .HasColumnType("INTEGER");
+
                 b.Property<int>("MovieId")
                     .HasColumnType("INTEGER");
 
@@ -2106,6 +2115,22 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MovieId", "ReplacedAtUtc");
 
                 b.ToTable("NfoGenerations");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.NfoSettings", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("AutoResolveDrift")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.ToTable("NfoSettings");
             });
 
         modelBuilder.Entity("Javbuddy.Models.PathMapping", b =>

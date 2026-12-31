@@ -60,7 +60,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPatch("/{id:int}/metadata", PatchMetadataAsync)
             .WithSummary("Change some of the movie's metadata: only the fields sent change, null clears one")
-            .WithDescription("Saves to Javbuddy and re-checks the .nfo drift; an existing .nfo isn't rewritten (see /nfo/sync). A movie folder with no .nfo gets one, as when saving in the app. A 409 means a field sent was changed elsewhere while this was saved: read the movie again, then retry.")
+            .WithDescription("Saves to Javbuddy and re-checks the .nfo drift; an existing .nfo isn't rewritten (see /nfo/sync), unless automatic .nfo drift resolution is set to Always. A movie folder with no .nfo gets one, as when saving in the app. A 409 means a field sent was changed elsewhere while this was saved: read the movie again, then retry.")
             .Accepts<MovieMetadataPatch>("application/json")
             .Produces<MovieMetadataPatchResult>()
             .ProducesValidationProblem()
@@ -156,7 +156,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPost("/{id:int}/nfo/check", CheckNfoAsync)
             .WithSummary("Check the movie's .nfo against Javbuddy's metadata and record the drift on the movie")
-            .WithDescription("Answers what GET /movies/{id}/nfo does, and also records the drift (as a metadata edit does), so nfoDrift and the Movies page's .nfo drift filter see it. Never writes the .nfo.")
+            .WithDescription("Answers what GET /movies/{id}/nfo does, and also records the drift (as a metadata edit does), so nfoDrift and the Movies page's .nfo drift filter see it. Doesn't write the .nfo, unless automatic .nfo drift resolution is set to Always and only Javbuddy's side changed.")
             .Produces<NfoStatus>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 

@@ -7,6 +7,7 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.QBittorrent;
 using Microsoft.EntityFrameworkCore;
 using SkiaSharp;
@@ -159,6 +160,7 @@ public sealed class TorrentSortService(
     ILocalLibraryClient localLibraryClient,
     ILibraryFolderResolver folderResolver,
     IMovieLocalRefreshService localRefresh,
+    INfoSyncService nfoSync,
     IPathMappingService pathMappingService,
     IQBittorrentClient qBittorrentClient,
     IDbContextFactory<AppDbContext> dbFactory,
@@ -1472,6 +1474,7 @@ public sealed class TorrentSortService(
                     await db.SaveChangesAsync(ct);
                     movieChangeNotifier.NotifyChanged();
                 });
+                await nfoSync.CheckMovieNfoConflictAsync(movieId, ct);
                 return;
             }
             catch (Exception ex) when (attempt < LibraryRefreshAttempts && !ct.IsCancellationRequested)

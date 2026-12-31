@@ -137,13 +137,19 @@ public static class NfoDriftDetector
     /// <paramref name="preWriteDisk"/> is the .nfo's values just before a Javbuddy write that
     /// produced <paramref name="disk"/>: a field that write changed has its baseline disk value
     /// moved to the written one, so Javbuddy's own write to a still-drifting field (e.g. an actor
-    /// sync that fixes one actor but not another) is never mistaken for an outside edit.
+    /// sync that fixes one actor but not another) is never mistaken for an outside edit. Not when that
+    /// field was edited outside before the write: what is left of that edit still is one.
+    ///
+    /// <paramref name="settled"/> is given when it's known what both sides last settled on: each drifting field then reads
+    /// as changed by the side that differs from it, now and at later checks. After an import that is what the file held,
+    /// after a conflict review what Javbuddy had then.
     /// </summary>
     public static NfoDriftOutcome Evaluate(
         Movie movie,
         NfoFieldValues disk,
         NfoBaselineState? baseline,
-        NfoFieldValues? preWriteDisk = null)
+        NfoFieldValues? preWriteDisk = null,
+        NfoFieldValues? settled = null)
     {
         var db = ReadMovie(movie);
         var drifts = new List<(NfoField Field, string Message)>();
@@ -167,7 +173,9 @@ public static class NfoDriftDetector
 
             if (preWriteDisk is not null
                 && fields.TryGetValue(field, out var written)
-                && ValueKey(preWriteDisk, field) != diskKey)
+                && ValueKey(preWriteDisk, field) is var preWriteKey
+                && preWriteKey != diskKey
+                && preWriteKey == written.Disk)
             {
                 fields[field] = written with { Disk = diskKey };
             }
@@ -176,6 +184,12 @@ public static class NfoDriftDetector
             {
                 fields[field] = new NfoFieldBaseline(dbKey, diskKey);
                 continue;
+            }
+
+            if (settled is not null)
+            {
+                var settledKey = ValueKey(settled, field);
+                fields[field] = new NfoFieldBaseline(settledKey, settledKey);
             }
 
             directions[field] = fields.TryGetValue(field, out var entry)
@@ -192,6 +206,10 @@ public static class NfoDriftDetector
 
         return new NfoDriftOutcome(kind, details, new NfoBaselineState(fields, disk));
     }
+
+    /// <summary>Whether the .nfo holds the same compared values in both.</summary>
+    public static bool AreSame(NfoFieldValues a, NfoFieldValues b) =>
+        Enum.GetValues<NfoField>().All(field => ValueKey(a, field) == ValueKey(b, field));
 
     private static NfoDriftKind Classify(bool dbChanged, bool diskChanged, string? diskKey) =>
         (dbChanged, diskChanged) switch

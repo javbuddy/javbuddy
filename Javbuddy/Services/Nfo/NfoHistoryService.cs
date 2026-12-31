@@ -62,11 +62,14 @@ public interface INfoHistoryService
 /// <see cref="AddGenerationAsync"/>. History is lost with the database, which is accepted.</summary>
 public sealed class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocalNfoStore nfoStore, DatabaseMaintenanceGate maintenanceGate, TimeProvider timeProvider) : INfoHistoryService
 {
+    /// <summary>How many versions a movie keeps. Automatic writes (<see cref="NfoWriteTrigger.AutoResolve"/>) can leave it
+    /// more until the next other write: they only ever remove versions an automatic write made.</summary>
     public const int GenerationsKept = 5;
 
     /// <summary>Stages <paramref name="previousContent"/> as the movie's newest generation on
-    /// <paramref name="db"/> and removes the ones beyond <see cref="GenerationsKept"/>; the caller's
-    /// SaveChangesAsync persists both. Nothing is staged for a write that didn't change the file.</summary>
+    /// <paramref name="db"/> and removes the ones beyond <see cref="GenerationsKept"/>, those an automatic write made first; the caller's
+    /// SaveChangesAsync persists both. Nothing is staged for a write that didn't change the file. With
+    /// <paramref name="imported"/> the content is a file the movie was imported from, so Javbuddy didn't make it.</summary>
     public static async Task AddGenerationAsync(
         AppDbContext db,
         int movieId,
@@ -74,23 +77,27 @@ public sealed class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory,
         string? newContent,
         NfoWriteTrigger trigger,
         DateTime now,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool imported = false)
     {
         if (previousContent is null || string.Equals(previousContent, newContent, StringComparison.Ordinal)) return;
 
-        var stale = await db.NfoGenerations
+        var stored = await db.NfoGenerations
             .Where(g => g.MovieId == movieId)
-            .OrderByDescending(g => g.ReplacedAtUtc)
-            .ThenByDescending(g => g.Id)
-            .Skip(GenerationsKept - 1)
+            .OrderBy(g => g.ReplacedAtUtc)
+            .ThenBy(g => g.Id)
             .ToListAsync(ct);
-        db.NfoGenerations.RemoveRange(stale);
+        var madeAutomatically = stored.Where(g => g.MadeAutomatically).ToList();
+        var removable = trigger == NfoWriteTrigger.AutoResolve ? madeAutomatically : [.. madeAutomatically, .. stored.Where(g => !g.MadeAutomatically)];
+        db.NfoGenerations.RemoveRange(removable.Take(stored.Count - (GenerationsKept - 1)));
 
         db.NfoGenerations.Add(new NfoGeneration
         {
             MovieId = movieId,
             ReplacedAtUtc = now,
             Trigger = trigger,
+            // The newest stored version is the one the last write replaced.
+            MadeAutomatically = !imported && stored is [.., { Trigger: NfoWriteTrigger.AutoResolve }],
             Content = previousContent,
         });
     }

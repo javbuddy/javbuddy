@@ -1108,7 +1108,7 @@ public class LibraryRescanTaskTests
     {
         var client = CreateRealClient(factory, libraries);
         var logger = new ListLogger<LibraryRescanTask>();
-        var nfoSync = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
+        var nfoSync = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System, Substitute.For<INfoAutoResolveQueue>());
         var summary = await TestServices.LibraryRescanTask(factory, client, client, client, logger, nfoSync).RunAsync(CancellationToken.None, NoopProgress);
         return (summary, [.. logger.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Message)]);
     }

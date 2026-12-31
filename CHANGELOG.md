@@ -15,6 +15,7 @@ Conventions:
 
 - **Filter movies by VR / 3D format.** The **Filter** menu has a **VR / 3D format** group, under **Video**, with the formats your movies have, such as **VR180 SBS** or **3D HSBS**, plus **Flat** for videos that are neither VR nor 3D. It goes by a movie's primary version, and is there on the Movies page, on an actor's page and in the DeoVR list editor. **VR** moved there from **Features** and is now **Any VR / 3D**; saved filters that use it keep working. (#778)
 - **VR 2D plays full-size 3D films.** Movies in the format **3D FTAB** or **3D FSBS** open with one eye as a normal, flat picture instead of both at once. The **VR** button's menu has them as **3D full top-bottom** and **3D full side-by-side**, for films tagged only **3D TAB** or **3D SBS** too. As in the other VR 2D views, subtitles show only with the view off. (#776)
+- **Javbuddy can resolve `.nfo` drift by itself.** **Settings > Metadata > Local Library** has a new choice, **Resolve .nfo drift automatically**, also settable as `Nfo__AutoResolveDrift`. **On import** writes the actor names, genres and runtime back into the `.nfo` the way Javbuddy stores them, right after a sort or a rescan imports a movie. **Always** also does so after every later change in Javbuddy, and the next library rescan then writes all drift marked "Javbuddy changed" that is there already. A file edited outside Javbuddy is never overwritten this way, and each replaced version goes into the movie's `.nfo` history, where automatic writes only ever push out versions that were written automatically too. It is set to **Never**, so nothing changes until you choose otherwise.
 
 ### Changed
 
@@ -24,6 +25,7 @@ Conventions:
 
 ### Fixed
 
+- **A newly sorted or imported movie no longer shows `.nfo` drift as an outside edit.** Importing turns actor aliases into main names, applies the tag rules and fills in a missing runtime. The difference that leaves to the file is now marked "Javbuddy changed", so **Write Javbuddy metadata to .nfo** includes it without its option for outside edits. Movies already marked keep their mark.
 - **The Queue no longer flickers when it opens with a few dozen downloads.** From about 30 of them, **Activity > Queue** showed its rows, replaced them with loading placeholders and then showed them again. (#780)
 - **Thumbnails of VR and 3D videos show one eye in more formats.** Seek-bar thumbnails, scene, highlight and apex pictures and hover previews were cropped by the frame's shape alone, so top-bottom video and half-size 3D showed both eyes, and 360° video with one picture for both eyes only its left half. They now follow the version's VR / 3D format, and changing the format of the main version by hand replaces them. Pictures that were already right are kept. The others are made again as they're needed, except seek-bar thumbnails: those come back with the next trickplay generation, and until then the seek bar of these movies has none. (#777)
 

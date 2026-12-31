@@ -151,6 +151,13 @@ public sealed class Movie : IMediaTechnicalInfo
     public DateTime? NfoBaselineLastWriteUtc { get; set; }
     public long? NfoBaselineSize { get; set; }
 
+    /// <summary>The .nfo file the metadata was imported from, while what that import normalized (actor names, genres, a
+    /// missing runtime) still differs from it. As long as the file is this one, nobody edited it since, so every difference
+    /// is Javbuddy's. A drift check clears both once nothing differs or the file is another one, so they also say which
+    /// movies "On import" still has to write (NfoAutoResolveMode).</summary>
+    public DateTime? NfoImportedLastWriteUtc { get; set; }
+    public long? NfoImportedSize { get; set; }
+
     /// <summary>True when at least one name in MetaActresses doesn't match any tracked Actor
     /// (see MovieActorAssociation, which computes this alongside the MovieActor links it
     /// maintains). False when MetaActresses is empty — that's the separate "no cast at all"

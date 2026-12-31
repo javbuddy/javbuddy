@@ -13,7 +13,7 @@ Javbuddy uses standard .NET configuration (`IConfiguration`), supporting both `a
 | Settings | Keys | How environment variables apply |
 |---|---|---|
 | javinizer-go, Prowlarr, Jellyfin, qBittorrent, challenge solver | `Javinizer__BaseUrl`/`ExternalUrl`/`ApiKey`, `Prowlarr__…`, `Jellyfin__Enabled`/`BaseUrl`/`ExternalUrl`/`ApiKey`, `QBittorrent__BaseUrl`/`ExternalUrl`/`ApiKey`/`Category`, `ChallengeSolver__BaseUrl`/`MaxTimeoutMs` | Per field |
-| Backups, automatic sorting, DeoVR, trickplay, new-movie artwork, apex playback, watch history, r18.dev, minnano-av.com | `Backup__*`, `AutomaticSorting__*`, `DeoVr__Enabled`, `Trickplay__*`, `NewMovieArtwork__*`, `ApexPlayback__*`, `WatchHistory__Enabled`, `R18Dev__Enabled`, `MinnanoAv__UseChallengeSolver` | Per field |
+| Backups, automatic sorting, DeoVR, trickplay, new-movie artwork, automatic `.nfo` drift resolution, apex playback, watch history, r18.dev, minnano-av.com | `Backup__*`, `AutomaticSorting__*`, `DeoVr__Enabled`, `Trickplay__*`, `NewMovieArtwork__*`, `Nfo__AutoResolveDrift`, `ApexPlayback__*`, `WatchHistory__Enabled`, `R18Dev__Enabled`, `MinnanoAv__UseChallengeSolver` | Per field |
 | Local library roots | `LocalLibrary__RootPaths__0`, `__1`, … | The whole list: any entry set replaces the saved list |
 | Path mappings | `PathMapping__QBittorrentPrefix`/`JavinizerPrefix`/`AppPrefix` | As one mapping: once the first two are set, it replaces every mapping saved in the UI. With only one of them it is ignored, and Javbuddy logs a warning at startup |
 | Everything else (database, storage paths, image cache and upload, intervals, `Api__Key`, `Mcp__*` including `Mcp__Key`, destination aliases, ffmpeg, tracing) | | Environment or `appsettings.json` only; no UI form |
@@ -25,7 +25,7 @@ Javbuddy uses standard .NET configuration (`IConfiguration`), supporting both `a
 
 - **Switches** (`DeoVr__Enabled`, `Backup__Enabled`, `Mcp__AllowDestructive` and the like) take `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`, in any case.
 - **Numbers** use a `.` as the decimal point (`ImageCache__TtlHours=1.5`) and no thousands separator, whatever the container's language or `LANG`.
-- **Choices** (`ImageCache__Mode`) take one of the listed names, in any case.
+- **Choices** (`ImageCache__Mode`, `Nfo__AutoResolveDrift`) take one of the listed names, in any case.
 
 A value that doesn't fit, or a number outside the range given for its setting, is ignored, and the setting's saved value or default applies instead. Javbuddy logs one warning per such variable at startup, naming it and what it accepts, e.g. `Ignoring ImageCache__Mode="localmovie": expected Disabled, Thumbnails, LocalMovies, AllMovies.`
 
@@ -237,6 +237,14 @@ Javbuddy syncs download status from qBittorrent once a minute (this isn't config
 |---|---|---|---|
 | `LocalLibrary:RootPaths` | `LocalLibrary__RootPaths__0`, `__1`, … | `[]` | Filesystem paths containing existing organized JAV movie libraries, one per index. Any entry set replaces the list saved on **Settings > Metadata**. |
 | | `LocalLibrary__RootPaths` | | The same list as one value instead of indexed entries: a JSON list (`["/media","/media2"]`), or paths separated by commas or newlines. Used only when no indexed entry is set. |
+
+### .nfo files
+
+It overrides, and locks, **Resolve .nfo drift automatically** under **.nfo files** on **Settings > Metadata > Local Library**. Writing needs a library mounted read/write (see [Folder permissions](getting-started.md#folder-permissions)).
+
+| Key | Environment Variable | Default | Description |
+|---|---|---|---|
+| `Nfo:AutoResolveDrift` | `Nfo__AutoResolveDrift` | `Never` | When Javbuddy writes its own changes into a movie's `.nfo` without being asked: `Never`, `OnImport` (after a sort or a rescan imported the movie, for the actor names, genres and runtime the import normalized) or `Always` (also after every later change in Javbuddy). See [What Javbuddy writes](local-library-format.md#what-javbuddy-writes). |
 
 ### Trickplay
 
