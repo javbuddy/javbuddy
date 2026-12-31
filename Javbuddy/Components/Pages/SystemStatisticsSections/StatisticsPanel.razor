@@ -11,6 +11,10 @@
 else
 {
     <div class="stats-panel" aria-busy="@(stats is null ? "true" : null)">
+        @if (Banner is not null)
+        {
+            @Banner(stats)
+        }
         @if (Tiles is not null)
         {
             <div class="stats-tiles">@Tiles(stats)</div>
@@ -28,6 +32,9 @@ else
     [CascadingParameter] public TabLoad? TabLoad { get; set; }
 
     [Parameter, EditorRequired] public Func<CancellationToken, Task<TStats>> Load { get; set; } = default!;
+
+    /// <summary>Over the tiles.</summary>
+    [Parameter] public RenderFragment<TStats?>? Banner { get; set; }
 
     [Parameter] public RenderFragment<TStats?>? Tiles { get; set; }
 

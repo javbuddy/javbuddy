@@ -24,6 +24,11 @@
                     {
                         <span class="nav-badge" title="Wanted movies with new releases">@newReleaseCount</span>
                     }
+                    @* On the page's own link once the section is open. *@
+                    @if (!active && menu.Pages.Any(page => page.Href == StatisticsHref))
+                    {
+                        <WrappedBadge />
+                    }
                 </a>
                 @* Shown instead of the link above while the sidebar is collapsed, which only the browser knows (CSS). *@
                 <a class="nav-link nav-cycle-link @(active ? "active" : null)" href="@next.Href" title="@nextLabel" aria-label="@nextLabel" aria-current="@(active ? "true" : null)">
@@ -34,7 +39,13 @@
                     <div class="nav-subitems">
                         @foreach (var item in pages)
                         {
-                            <NavLink @key="item" class="nav-sublink" href="@item.Href">@item.Label</NavLink>
+                            <div class="nav-subitem" @key="item">
+                                <NavLink class="nav-sublink" href="@item.Href">@item.Label</NavLink>
+                                @if (item.Href == StatisticsHref)
+                                {
+                                    <WrappedBadge Linked="true" />
+                                }
+                            </div>
                         }
                     </div>
                 }
@@ -64,6 +75,7 @@
     private const string DiscoverHref = "movies/discover";
     private const string MissingHref = "missing";
     private const string QueueHref = "activity/queue";
+    private const string StatisticsHref = "system/statistics";
 
     private sealed record NavPage(string Label, string Href);
 
@@ -109,7 +121,7 @@
             new("Status", "system/status"),
             new("Tasks", "system/tasks"),
             new("Backups", "system/backups"),
-            new("Statistics", "system/statistics"),
+            new("Statistics", StatisticsHref),
         ]),
     ];
 

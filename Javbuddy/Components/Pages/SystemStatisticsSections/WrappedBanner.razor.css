@@ -1,0 +1,55 @@
+/* In the colors of the recap's first card, in both themes. */
+.wrapped-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 1.1rem;
+    min-height: 4.25rem;
+    margin-bottom: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: 4px;
+    background: #ff5a36;
+    color: #1c0a05;
+}
+
+.wrapped-banner-year {
+    font-size: 2.1rem;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1;
+}
+
+.wrapped-banner-text {
+    flex: 1 1 11rem;
+}
+
+.wrapped-banner-other {
+    padding: 0.4rem 0.2rem;
+    color: inherit;
+}
+
+    .wrapped-banner-other:hover {
+        text-decoration-thickness: 2px;
+    }
+
+.wrapped-banner-open {
+    padding: 0.45rem 0.85rem;
+    border-radius: 4px;
+    background: #1c0a05;
+    color: #fff1e6;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+    .wrapped-banner-open:hover {
+        background: #43190d;
+    }
+
+.wrapped-banner a:focus-visible {
+    outline: 2px solid #1c0a05;
+    outline-offset: 2px;
+}
+
+.wrapped-banner-slot {
+    margin-bottom: 0.75rem;
+}

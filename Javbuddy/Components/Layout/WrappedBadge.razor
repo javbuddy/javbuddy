@@ -1,0 +1,71 @@
+@using Javbuddy.Services.Playback
+@using Javbuddy.Services.Statistics
+@using Javbuddy.Services.Statistics.Wrapped
+@inject ILibraryStatisticsService Statistics
+@inject IWatchHistorySettingsService WatchHistory
+@inject NavigationManager Nav
+@inject TimeProvider TimeProvider
+@inject IJSRuntime JS
+@inject ILogger<WrappedBadge> Logger
+@implements IDisposable
+
+@* Points out the yearly recap from 15 December through January, until this browser has opened it (its script then leaves a
+   cookie). *@
+@if (year is { } due)
+{
+    if (Linked)
+    {
+        <a class="wrapped-badge" href="@($"system/wrapped/{due}")" title="@($"Your {due} in Javbuddy")">Wrapped</a>
+    }
+    else
+    {
+        <span class="wrapped-badge" title="@($"Your {due} in Javbuddy")">Wrapped</span>
+    }
+}
+
+@code {
+    /// <summary>False inside another link.</summary>
+    [Parameter] public bool Linked { get; set; }
+
+    private int? year;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        Nav.LocationChanged += OnLocationChanged;
+        await UiGuard.DispatchAsync(InvokeAsync, RefreshAsync, Logger, "Looking for a new yearly recap");
+    }
+
+    // The recap may just have been opened.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) =>
+        UiGuard.Dispatch(InvokeAsync, RefreshAsync, Logger, "Looking for a new yearly recap");
+
+    private async Task RefreshAsync()
+    {
+        var before = year;
+        year = await FindAsync();
+        if (year != before) StateHasChanged();
+    }
+
+    // The cheapest first: for most of the year the date answers it.
+    private async Task<int?> FindAsync() =>
+        WrappedSeason.YearOn(TimeProvider.GetLocalNow().DateTime) is { } due
+        && !await WasOpenedAsync(due)
+        && await WatchHistory.IsEnabledAsync()
+        && (await Statistics.GetWrappedYearsAsync()).Contains(due) ? due : null;
+
+    private async Task<bool> WasOpenedAsync(int due)
+    {
+        try
+        {
+            return int.TryParse(await JS.InvokeAsync<string?>("lsJsonCookie.get", "wrapped-opened"), out var opened) && opened >= due;
+        }
+        catch (JSDisconnectedException)
+        {
+            return true;
+        }
+    }
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+}
