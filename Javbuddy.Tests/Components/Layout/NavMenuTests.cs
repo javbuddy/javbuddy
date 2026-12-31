@@ -39,6 +39,9 @@ public class NavMenuTests : InteractiveBunitContext
     {
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(discoverySettings);
+        // For the badge of the yearly recap (WrappedBadgeTests).
+        Services.AddSingleton(Substitute.For<Javbuddy.Services.Statistics.ILibraryStatisticsService>());
+        Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IWatchHistorySettingsService>());
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(notifier ?? TestServices.TorrentChangeNotifier());

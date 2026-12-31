@@ -1,11 +1,11 @@
 namespace Javbuddy.Components.Pages.WrappedSections;
 
 /// <summary>Where a tile is on the last card, counted from 0, and how many columns and rows it takes.</summary>
-internal readonly record struct SummaryPlace(int Column, int Row, int Columns, int Rows);
+public readonly record struct SummaryPlace(int Column, int Row, int Columns, int Rows);
 
 /// <summary>Lays out the tiles of the last card so that they fill it without a hole, also when some are missing: others are
 /// widened then.</summary>
-internal static class SummaryTiles
+public static class SummaryTiles
 {
     /// <param name="sizes">In the order to place them in. The first one stays first, the others as far as they fit.</param>
     /// <returns>The number of rows, and the place of each tile in the order given.</returns>
