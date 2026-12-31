@@ -31,7 +31,14 @@
                 <span class="wr-brand">@Brand(recap.Until, tall.Value)</span>
             </article>
         }
-        else if (loading || recap is not null)
+        else if (IsFuture && tall is not null)
+        {
+            <article class="wr-card @(tall.Value ? "wr-tall" : "wr-wide")">
+                <FutureYear Year="Year" Latest="latest" />
+                <span class="wr-brand">@Brand(null, tall.Value)</span>
+            </article>
+        }
+        else if (loading || recap is not null || IsFuture)
         {
             @* What the card opened at will have in the same places, in both layouts, as only the browser knows its window yet. *@
             @foreach (var shape in new[] { "wr-wide", "wr-tall" })
@@ -107,6 +114,10 @@
     private DotNetObjectReference<Wrapped>? selfRef;
 
     private WrappedYear? recap;
+
+    // What a year that hasn't begun is guessed from.
+    private WrappedYear? latest;
+    private int? loadedYear;
     private IReadOnlyList<WrappedCardInfo> cards = [];
     private int index;
 
@@ -130,11 +141,13 @@
     [SupplyParameterFromQuery(Name = "card")] public string? OpenAt { get; set; }
 
     // Before the year is loaded, the colors of the card the address asks for.
-    private string Theme => Card?.Name ?? (loading && WrappedCardInfo.IsName(OpenAt) ? OpenAt! : "opening");
+    private string Theme => IsFuture ? "future" : Card?.Name ?? (loading && WrappedCardInfo.IsName(OpenAt) ? OpenAt! : "opening");
 
     private DateTime Now => TimeProvider.GetLocalNow().DateTime;
 
     private bool IsThisYear => Year == Now.Year;
+
+    private bool IsFuture => Year > Now.Year;
 
     private string Brand(DateTime? until, bool isTall) =>
         until is { } day ? $"Wrapped {Year}, until {(isTall ? WrappedText.Day(day) : $"{day.Day} {WrappedText.Month(day.Month)}")}" : $"Wrapped {Year}";
@@ -156,15 +169,37 @@
         }
         // Both take a round trip or more, and neither needs the other.
         await Task.WhenAll(jsModule.BindAsync(JS, "bind", () => [storyRef, selfRef]), LoadAsync());
+        await MarkOpenedAsync();
+    }
+
+    // From a year that hasn't begun to the latest one, and back in the browser's history: the page stays.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedYear is null || loadedYear == Year) return;
+        (recap, latest, cards, index) = (null, null, [], 0);
+        (loading, loadFailed, turned, saveError) = (true, false, false, null);
+        await LoadAsync();
+        // The link that was followed is gone, and the keys only work with the focus in the story.
+        await storyRef.FocusAsync(preventScroll: true);
+        await MarkOpenedAsync();
+    }
+
+    private async Task MarkOpenedAsync()
+    {
         if (recap is not null) await jsModule.InvokeVoidAsync(JS, "markOpened", () => [Year]);
     }
 
     private async Task LoadAsync()
     {
+        var year = Year;
+        loadedYear = year;
+        WrappedYear? loaded = null;
         try
         {
             historyOff = !await WatchHistory.IsEnabledAsync(cts.Token);
-            if (!historyOff) recap = await StatisticsService.GetWrappedAsync(Year, cts.Token);
+            // A year that hasn't begun has none of its own.
+            int? of = !IsFuture ? year : WrappedSeason.Featured(await StatisticsService.GetWrappedYearsAsync(cts.Token), Now);
+            if (!historyOff && of is { } shown) loaded = await StatisticsService.GetWrappedAsync(shown, cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -175,6 +210,9 @@
             Logger.LogError(ex, "Loading the recap of {Year} failed", Year);
             loadFailed = true;
         }
+        if (year != Year) return; // another one was opened in the meantime
+        if (IsFuture) latest = loaded;
+        else recap = loaded;
         loading = false;
         if (recap is not null)
         {

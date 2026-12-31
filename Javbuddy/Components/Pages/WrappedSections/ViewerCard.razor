@@ -41,7 +41,7 @@
 
     private WrappedViewer Viewer => Recap.Viewer!;
 
-    private static string Article(ViewerType type) => type is ViewerType.AllRounder or ViewerType.Explorer ? "an" : "a";
+    internal static string Article(ViewerType type) => type is ViewerType.AllRounder or ViewerType.Explorer ? "an" : "a";
 
     /// <summary>"Night owl".</summary>
     internal static string NameOf(ViewerType type) => type switch
@@ -56,7 +56,7 @@
     /// <summary>Gives it the type's color.</summary>
     internal static string ClassOf(ViewerType type) => $"wr-viewer-{type.ToString().ToLowerInvariant()}";
 
-    private static string Lower(ViewerType type) => NameOf(type).ToLowerInvariant();
+    internal static string Lower(ViewerType type) => NameOf(type).ToLowerInvariant();
 
     private static string Why(WrappedViewerType viewer)
     {

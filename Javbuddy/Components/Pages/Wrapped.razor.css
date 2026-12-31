@@ -59,6 +59,7 @@
 .wr-theme-library, .wr-card ::deep .wr-theme-library { --wr-bg: #17181c; --wr-ink: #f3f1ec; --wr-hi: #ffb547; --wr-dim: #aeb0b8; }
 .wr-theme-records, .wr-card ::deep .wr-theme-records { --wr-bg: #1b0d14; --wr-ink: #ffeedd; --wr-hi: #ffb547; --wr-dim: #dca9a4; }
 .wr-theme-viewer, .wr-card ::deep .wr-theme-viewer { --wr-bg: #0c0c0e; --wr-ink: #fff6e0; --wr-hi: #ffd23f; --wr-dim: #a9a392; }
+.wr-theme-future { --wr-bg: #171030; --wr-ink: #efe9ff; --wr-hi: #cdbcff; --wr-dim: #c4b8e8; }
 .wr-theme-summary { --wr-bg: #121114; --wr-ink: #fdeee4; --wr-hi: #ff5a36; --wr-dim: #b5aaa6; }
 
 /* The controls */
@@ -1177,6 +1178,52 @@
 .wr-tall ::deep .wr-summary-hours { margin-top: 24px; font-size: 52px; }
 .wr-wide ::deep .wr-summary-early { right: auto; width: 560px; font-size: 26px; }
 .wr-tall ::deep .wr-summary-early { font-size: 20px; }
+
+/* A year that hasn't begun: a crystal ball with fog in it */
+.wr-card ::deep .wr-future > * { position: absolute; margin: 0; }
+.wr-card ::deep .wr-ball { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.wr-wide ::deep .wr-ball { left: 110px; top: 112px; width: 400px; height: 450px; }
+.wr-tall ::deep .wr-ball { left: 45px; top: 92px; width: 300px; height: 338px; }
+.wr-card ::deep .wr-ball::before { content: ''; position: absolute; left: -45%; top: -45%; width: 190%; height: 172%; background: radial-gradient(closest-side, #4b379066, #3a2a7030 60%, transparent); pointer-events: none; }
+.wr-card ::deep .wr-ball svg { position: absolute; inset: 0; height: 100%; fill: none; stroke: #e8dfff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.wr-card ::deep .wr-ball .wr-ball-shine { stroke-width: 5; stroke-opacity: 0.8; }
+.wr-card ::deep .wr-ball:focus-visible { outline: 2px solid var(--wr-ink); outline-offset: 6px; border-radius: 12px; }
+.wr-card ::deep .wr-ball-glass { position: absolute; left: 7%; top: 2.7%; width: 86%; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: radial-gradient(circle at 38% 30%, #7d68b8, #4a3787 48%, #241748 90%); }
+.wr-card ::deep .wr-ball-glass i { position: absolute; width: 95%; height: 38%; background: radial-gradient(closest-side, rgb(230 220 255 / 0.42), rgb(230 220 255 / 0.18) 50%, transparent); will-change: transform; }
+.wr-card ::deep .wr-ball-glass i:nth-child(1) { left: -18%; top: 56%; }
+.wr-card ::deep .wr-ball-glass i:nth-child(2) { left: 32%; top: 8%; }
+.wr-card ::deep .wr-ball-glass i:nth-child(3) { left: 22%; top: 68%; background: radial-gradient(closest-side, rgb(181 156 255 / 0.5), rgb(181 156 255 / 0.2) 50%, transparent); }
+.wr-card ::deep .wr-vision { display: grid; place-content: center; color: #fff; font: italic 700 23px/1.25 Georgia, 'Noto Serif', serif; text-align: center; text-wrap: balance; overflow-wrap: anywhere; pointer-events: none; }
+.wr-wide ::deep .wr-vision { left: 172px; top: 196px; width: 276px; height: 200px; }
+.wr-tall ::deep .wr-vision { left: 92px; top: 152px; width: 206px; height: 156px; font-size: 18px; }
+.wr-wide ::deep .wr-future-text { left: 600px; right: 56px; top: 176px; }
+.wr-tall ::deep .wr-future-text { left: 24px; right: 24px; top: 468px; }
+.wr-wide ::deep .wr-future-text h2 { font-size: 64px; }
+.wr-tall ::deep .wr-future-text h2 { font-size: 42px; }
+.wr-card ::deep .wr-future-text p { margin: 16px 0 28px; color: var(--wr-dim); font-size: 20px; }
+.wr-tall ::deep .wr-future-text p { margin: 12px 0 22px; font-size: 16px; }
+.wr-card ::deep .wr-future-latest { display: inline-block; padding: 13px 22px; border-radius: 99px; background: var(--wr-ink); color: var(--wr-bg); font-size: 17px; font-weight: 700; line-height: 1; transition: background-color 0.15s; }
+.wr-tall ::deep .wr-future-latest { padding: 12px 18px; font-size: 15px; }
+@media (hover: hover) {
+    .wr-card ::deep .wr-future-latest:hover { background: #fff; }
+}
+
+.wr-card ::deep .wr-ball path { animation: wrapped-line-is-drawn 1.4s 0.15s backwards ease-in-out; }
+.wr-card ::deep .wr-ball-glass { animation: wrapped-wall-in 1.2s 0.5s backwards; }
+.wr-card ::deep .wr-ball-glass i { animation: wrapped-fog-drifts 8s infinite alternate ease-in-out; }
+.wr-card ::deep .wr-ball-glass i:nth-child(2) { animation-duration: 10s; animation-direction: alternate-reverse; }
+.wr-card ::deep .wr-ball-glass i:nth-child(3) { animation-duration: 12s; }
+.wr-card ::deep .wr-vision span { animation: wrapped-mist-lifts 1.1s backwards; }
+.wr-card ::deep .wr-future-latest { animation: wrapped-wall-in 0.4s backwards; }
+
+@keyframes wrapped-fog-drifts {
+    from { transform: translateX(-9%); }
+    to { transform: translateX(11%); }
+}
+
+@keyframes wrapped-mist-lifts {
+    from { opacity: 0; filter: blur(12px); }
+}
 
 @media (prefers-reduced-motion: reduce) {
     .wr-story { transition: none; }
