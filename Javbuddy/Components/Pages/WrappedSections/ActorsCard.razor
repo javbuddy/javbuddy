@@ -2,7 +2,7 @@
 @inherits EntranceCard
 
 <div @ref="Pictures" class="wr-top-actors @Entrance @(Actors.Extras.Count > 2 ? "wr-many-facts" : null)">
-    <h2 class="@(First.Actor.Name.Length > 16 ? "wr-long" : null)">You spent @(Hours(First.Actor.Value).Replace(' ', '\u00a0')) with @First.Actor.Name</h2>
+    <h2 class="@(First.Actor.Name.Length > 16 ? "wr-long" : null)">You spent @(Hours(First.Actor.Value).Replace(' ', '\u00a0')) watching @First.Actor.Name</h2>
     @if (Tall)
     {
         <div class="wr-first-actor @Look(First)" @onpointerenter="e => Point(e, First.Together)" @onpointerleave="() => pointed = null">

@@ -543,6 +543,7 @@
 .wr-card ::deep .wr-top-actors { display: contents; }
 .wr-wide ::deep .wr-top-actors h2 { width: 476px; }
 .wr-wide ::deep .wr-top-actors h2.wr-long { font-size: 34px; }
+.wr-tall ::deep .wr-top-actors h2 { min-height: 73px; font-size: 29px; }
 .wr-tall ::deep .wr-top-actors h2.wr-long { font-size: 24px; }
 .wr-wide ::deep .wr-many-facts .wr-fact b { font-size: 24px; }
 .wr-wide ::deep .wr-many-facts .wr-fact span { font-size: 15px; }
