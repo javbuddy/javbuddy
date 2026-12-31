@@ -428,7 +428,7 @@
 .wr-wide ::deep .wr-month-bar { order: 2; height: var(--wr-share); margin: 4px 0 10px; background: var(--wr-hi); }
 .wr-wide ::deep .wr-month-cover { order: 3; aspect-ratio: 2 / 3; }
 .wr-wide ::deep .wr-month-actor { order: 4; position: relative; display: grid; justify-content: center; height: 50px; margin-top: -22px; }
-.wr-wide ::deep .wr-month-name { order: 5; margin-top: 6px; font-weight: 800; }
+.wr-wide ::deep .wr-month-name { order: 5; margin-top: 6px; }
 .wr-tall ::deep .wr-months { margin-top: auto; }
 .wr-tall ::deep .wr-month { display: flex; align-items: center; gap: 8px; height: 44px; border-top: 1px solid color-mix(in srgb, var(--wr-ink) 18%, transparent); }
 .wr-tall ::deep .wr-month-name { width: 34px; }
@@ -437,8 +437,54 @@
 .wr-tall ::deep .wr-month-actor { width: 36px; }
 .wr-tall ::deep .wr-month-bar { order: 1; flex: 1; height: 18px; background: linear-gradient(var(--wr-hi), var(--wr-hi)) 0 / var(--wr-share) 100% no-repeat; }
 .wr-tall ::deep .wr-month-hours { order: 2; width: 44px; font-size: 14px; text-align: right; white-space: nowrap; }
-.wr-card ::deep .wr-month-bar { opacity: 0.45; }
+.wr-card ::deep .wr-month-bar { opacity: 0.45; transition: opacity 0.2s; }
 .wr-card ::deep .wr-month.wr-top .wr-month-bar { opacity: 1; }
+.wr-card ::deep .wr-month-name { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 800; text-align: inherit; }
+.wr-card ::deep .wr-month-name:focus-visible { outline: 2px solid var(--wr-ink); outline-offset: 3px; }
+.wr-card ::deep .wr-month { transition: opacity 0.2s; }
+.wr-card ::deep .wr-month:has(.wr-month-name:enabled) { cursor: pointer; }
+.wr-card ::deep .wr-has-month .wr-month { opacity: 0.35; }
+.wr-card ::deep .wr-has-month .wr-month-on, .wr-card ::deep .wr-month-on .wr-month-bar { opacity: 1; }
+.wr-card ::deep .wr-month-story { margin: 14px 0 0; color: var(--wr-dim); font-size: 21px; line-height: 1.35; }
+.wr-card ::deep .wr-month-story b { color: var(--wr-ink); }
+.wr-tall ::deep .wr-month-story { margin-top: 8px; font-size: 14px; }
+
+/* From January on: a bar rises, then its movie and actor come in. The best month gets its full color last. */
+.wr-wide ::deep .wr-month-bar { animation: wrapped-month-rises 0.45s calc(0.15s + var(--wr-turn) * 70ms) backwards cubic-bezier(0.3, 1.3, 0.6, 1); }
+.wr-tall ::deep .wr-month-bar { animation: wrapped-month-grows 0.45s calc(0.15s + var(--wr-turn) * 70ms) backwards ease-out; }
+.wr-wide ::deep .wr-top .wr-month-bar { animation: wrapped-month-rises 0.45s calc(0.15s + var(--wr-turn) * 70ms) backwards cubic-bezier(0.3, 1.3, 0.6, 1), wrapped-month-best 0.5s 1.5s backwards; }
+.wr-tall ::deep .wr-top .wr-month-bar { animation: wrapped-month-grows 0.45s calc(0.15s + var(--wr-turn) * 70ms) backwards ease-out, wrapped-month-best 0.5s 1.5s backwards; }
+.wr-card ::deep .wr-month-hours { animation: wrapped-month-shows 0.3s calc(0.3s + var(--wr-turn) * 70ms) backwards; }
+.wr-card ::deep .wr-month-cover { animation: wrapped-month-unrolls 0.4s calc(0.3s + var(--wr-turn) * 70ms) backwards ease-out; }
+.wr-card ::deep .wr-month-actor .wr-avatar { animation: wrapped-month-opens 0.35s calc(0.55s + var(--wr-turn) * 70ms) backwards ease-out; }
+
+@keyframes wrapped-month-rises {
+    from { height: 0; }
+}
+
+@keyframes wrapped-month-grows {
+    from { background-size: 0 100%; }
+}
+
+@keyframes wrapped-month-best {
+    from { opacity: 0.45; }
+}
+
+@keyframes wrapped-month-shows {
+    from { opacity: 0; }
+}
+
+/* Neither moves nor fades: a picture would jump to whole pixels when that ends. The shapes end outside of it, or its edge
+   would be smoothed twice until then. */
+@keyframes wrapped-month-unrolls {
+    from { clip-path: inset(-2px -2px 100%); }
+    to { clip-path: inset(-2px); }
+}
+
+@keyframes wrapped-month-opens {
+    from { clip-path: circle(0); }
+    to { clip-path: circle(60%); }
+}
 
 /* Movies */
 .wr-wide ::deep .wr-first-movie { position: absolute; left: 56px; top: 92px; }

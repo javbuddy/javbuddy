@@ -18,11 +18,18 @@ public static class WrappedFavorites
     {
         var months = input.Playbacks.ToLookup(p => p.StartedAt.Month);
         if (months.Count < WrappedLimits.MonthsWatched) return null;
-        return [.. Enumerable.Range(1, 12).Select(month => new WrappedMonth(
-            month,
-            months[month].Sum(p => p.Seconds),
-            WrappedInput.ByMovie(months[month]).OrderByDescending(g => g.Sum(p => p.Seconds)).Select(WrappedInput.Movie).FirstOrDefault(),
-            input.ActorSeconds(months[month]).FirstOrDefault()))];
+        return [.. Enumerable.Range(1, 12).Select(Month)];
+
+        WrappedMonth Month(int month)
+        {
+            var movie = WrappedInput.ByMovie(months[month]).MaxBy(g => g.Sum(p => p.Seconds));
+            return new WrappedMonth(
+                month,
+                months[month].Sum(p => p.Seconds),
+                movie is null ? null : WrappedInput.Movie(movie),
+                movie?.Sum(p => p.Seconds) ?? 0,
+                input.ActorSeconds(months[month]).FirstOrDefault());
+        }
     }
 
     public static WrappedMovies? Movies(WrappedInput input)

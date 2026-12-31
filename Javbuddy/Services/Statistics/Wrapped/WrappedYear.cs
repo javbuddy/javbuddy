@@ -57,7 +57,8 @@ public sealed record WrappedCalendar(
 public sealed record WrappedClock(IReadOnlyList<double> Hours, IReadOnlyList<double> Weekdays, double NightShare, IReadOnlyList<WrappedFact> Extras);
 
 /// <summary>A month with the movie and the actor watched longest in it, both null when nothing was.</summary>
-public sealed record WrappedMonth(int Month, double Seconds, WrappedMovie? Movie, ActorStat? Actor);
+/// <param name="Actor">With the seconds watched as its value.</param>
+public sealed record WrappedMonth(int Month, double Seconds, WrappedMovie? Movie, double MovieSeconds, ActorStat? Actor);
 
 /// <param name="Top">By plays.</param>
 public sealed record WrappedMovies(IReadOnlyList<WrappedMovie> Top, IReadOnlyList<WrappedFact> Extras);

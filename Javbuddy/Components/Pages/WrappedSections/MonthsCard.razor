@@ -2,12 +2,24 @@
 @inherits WrappedCard
 
 <h2>What each month was about</h2>
-<div class="wr-months">
-    @foreach (var month in Recap.Months!)
+<p class="wr-month-story">
+    @if (Shown is { } shown)
+    {
+        <text><b>@($"{WrappedText.Month(shown.Month)}, {Hours(shown.Seconds)}.")</b> @Story(shown)</text>
+    }
+    else
+    {
+        <text>The movie and the actor you watched longest in each month.</text>
+    }
+</p>
+<div class="wr-months @(Shown is null ? null : "wr-has-month")" @onpointerleave="() => pointed = null">
+    @foreach (var (index, month) in Recap.Months!.Index())
     {
         var share = month.Seconds / Most;
-        <div class="wr-month @(month.Seconds == Most ? "wr-top" : null)">
-            <b class="wr-month-name">@WrappedText.ShortMonth(month.Month)</b>
+        <div class="wr-month @(month.Seconds == Most ? "wr-top" : null) @(month == Shown ? "wr-month-on" : null)" style="--wr-turn:@index"
+             @onpointerenter="e => Point(e, month)" @onclick="() => Pick(month)">
+            @* The click of the button is that of the month around it. *@
+            <button type="button" class="wr-month-name" disabled="@(month.Seconds <= 0)" aria-pressed="@(month == picked ? "true" : "false")" aria-label="@Label(month)">@WrappedText.ShortMonth(month.Month)</button>
             <span class="wr-month-hours">@(month.Seconds > 0 ? Hours(month.Seconds) : "")</span>
             <i class="wr-month-bar" style="@(Tall ? $"--wr-share:{Percent(share)}" : $"--wr-share:{Px(share * 170)}")"></i>
             <span class="wr-month-cover">
@@ -27,5 +39,35 @@
 </div>
 
 @code {
+    // Whose line stands under the title: the month under the mouse, or else the one clicked or tapped.
+    private WrappedMonth? pointed;
+    private WrappedMonth? picked;
+
+    private WrappedMonth? Shown => pointed ?? picked;
+
     private double Most => Recap.Months!.Max(m => m.Seconds);
+
+    // A finger enters with every tap, which picks already.
+    private void Point(PointerEventArgs e, WrappedMonth month)
+    {
+        if (e.PointerType == "mouse") pointed = month.Seconds > 0 ? month : null;
+    }
+
+    private void Pick(WrappedMonth month)
+    {
+        if (month.Seconds > 0) picked = picked == month ? null : month;
+    }
+
+    private static string Label(WrappedMonth month) =>
+        month.Seconds > 0 ? $"{WrappedText.Month(month.Month)}, {Hours(month.Seconds)}. {Story(month)}" : $"{WrappedText.Month(month.Month)}, nothing watched";
+
+    private static string Story(WrappedMonth month)
+    {
+        var longest = new[]
+        {
+            month.Movie is { } movie ? $"{movie.Code} for {Hours(month.MovieSeconds)}" : null,
+            month.Actor is { } actor ? $"{actor.Name} for {Hours(actor.Value)}" : null,
+        };
+        return $"Most watched: {string.Join(" and ", longest.OfType<string>())}";
+    }
 }
