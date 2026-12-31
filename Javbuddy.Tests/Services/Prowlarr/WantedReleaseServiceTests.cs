@@ -61,6 +61,33 @@ public class WantedReleaseServiceTests
     }
 
     [Fact]
+    public async Task OnlyReleasesOfTheChosenIndexersWithEnoughSeedersCount_WhoeverSearched()
+    {
+        using var factory = new TestDbContextFactory();
+        var (searched, newest) = (new Movie { Code = "ABC-123" }, new Movie { Code = "NEW-001" });
+        factory.AddRange(searched, newest);
+        var service = TestServices.WantedReleaseService(factory,
+            options: TestServices.WantedReleaseOptionsCache(factory, settings: [("MinimumSeeders", "3"), ("SearchIndexers", "Alpha")]));
+        static ReleaseResourceDto At(string title, string indexer, int seeders) => new() { Title = title, Indexer = indexer, Seeders = seeders };
+
+        await service.RecordSearchAsync("ABC-123", [At("ABC-123", "alpha", 3), At("ABC-123", "Alpha", 2), At("ABC-123", "Beta", 50)]);
+        await service.RecordNewestAsync([At("NEW-001", "Beta", 50), At("NEW-001", "Alpha", 2)]);
+
+        Assert.Equal((1, 3), ((await CheckAsync(factory, searched.Id))!.ReleaseCount, (await CheckAsync(factory, searched.Id))!.BestSeeders));
+        Assert.Null(await CheckAsync(factory, newest.Id));
+    }
+
+    [Fact]
+    public async Task CountSearchAll_CountsTheMoviesItWouldSearch()
+    {
+        using var factory = new TestDbContextFactory();
+        factory.AddRange(new Movie { Code = "AAA-001" }, new Movie { Code = "AAA-002" }, new Movie { Code = "FUT-001", MetaReleaseDate = new DateTime(2999, 1, 1) });
+
+        Assert.Equal(2, await TestServices.WantedReleaseService(factory).CountSearchAllAsync());
+        Assert.Null(await TestServices.WantedReleaseService(factory, enabled: false).CountSearchAllAsync());
+    }
+
+    [Fact]
     public async Task RecordSearch_IgnoresACodeThatIsNotWanted()
     {
         using var factory = new TestDbContextFactory();

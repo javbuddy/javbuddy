@@ -8,6 +8,7 @@
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
 @inject IConfiguration Configuration
 @inject IServiceProvider ServiceProvider
+@inject ILogger<ProwlarrConnectionSection> Logger
 @implements IDisposable
 
 <ConnectionSettingsCard TSettings="ProwlarrSettings"
@@ -22,7 +23,7 @@
                          Testing="connection.Testing"
                          TestResult="connection.TestSummary"
                          Saved="connection.Saved"
-                         Error="@form.UrlError">
+                         Error="@form.Error">
     <TestResultDetails>
         @if (!string.IsNullOrWhiteSpace(connection.TestResult?.Version))
         {
@@ -50,18 +51,78 @@
         <div class="mb-3">
             <div class="form-check">
                 <input class="form-check-input" type="checkbox" id="prowlarr-search-wanted"
-                       @bind="form.Settings!.SearchWantedMovies"
+                       @bind="form.Settings!.SearchWantedMovies" @bind:after="OnSearchToggled"
                        disabled="@form.IsLocked(nameof(ProwlarrSettings.SearchWantedMovies))" />
                 <label class="form-check-label" for="prowlarr-search-wanted">
                     Search for wanted movies regularly
                 </label>
             </div>
             <div class="form-text">
-                Every hour, checks your indexers' newest releases and searches up to @WantedReleaseSearchTask.SearchesPerRun wanted
-                movies one by one, then shows on Missing which ones have a release. Nothing is downloaded by itself. These
-                searches count towards your indexers' limits.
+                Shows on Missing which movies have a release. Never downloads by itself. The searches count towards your indexers' limits.
             </div>
         </div>
+        @if (form.Settings!.SearchWantedMovies)
+        {
+            <fieldset class="wanted-search mb-3">
+                <legend class="visually-hidden">Search for wanted movies</legend>
+                <div class="wanted-search-row">
+                    <label for="prowlarr-search-interval">Check every</label>
+                    <InputSelect id="prowlarr-search-interval" class="form-select" @bind-Value="form.Settings.SearchIntervalHours" disabled="@form.IsLocked(nameof(ProwlarrSettings.SearchIntervalHours))">
+                        @foreach (var hours in WithCurrent(IntervalChoices, form.Settings.SearchIntervalHours))
+                        {
+                            <option value="@hours">@(hours == 1 ? "hour" : hours == 24 ? "day" : $"{hours} hours")</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="wanted-search-row">
+                    <label for="prowlarr-minimum-seeders">Minimum seeders</label>
+                    <InputNumber id="prowlarr-minimum-seeders" class="form-control" @bind-Value="form.Settings.MinimumSeeders" min="1" max="1000" disabled="@form.IsLocked(nameof(ProwlarrSettings.MinimumSeeders))" />
+                </div>
+                <ValidationMessage For="() => form.Settings.MinimumSeeders" />
+                <details open="@advancedOpen">
+                    <summary>Advanced</summary>
+                    <div class="wanted-search-row">
+                        <label for="prowlarr-searches-per-run">Movies per check</label>
+                        <InputSelect id="prowlarr-searches-per-run" class="form-select" @bind-Value="form.Settings.SearchesPerRun" disabled="@form.IsLocked(nameof(ProwlarrSettings.SearchesPerRun))">
+                            @foreach (var count in WithCurrent(PerRunChoices, form.Settings.SearchesPerRun))
+                            {
+                                <option value="@count">@(count == 0 ? "None, only check newest releases" : $"Up to {count}")</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="wanted-search-row">
+                        <label for="prowlarr-search-again">Search a movie again</label>
+                        <InputSelect id="prowlarr-search-again" class="form-select" @bind-Value="form.Settings.SearchAgain" disabled="@form.IsLocked(nameof(ProwlarrSettings.SearchAgain))">
+                            <option value="@WantedSearchAgain.LessOften">Less often over time</option>
+                            <option value="@WantedSearchAgain.Daily">Every day</option>
+                            <option value="@WantedSearchAgain.Weekly">Every week</option>
+                            <option value="@WantedSearchAgain.Monthly">Every month</option>
+                        </InputSelect>
+                    </div>
+                    <div class="wanted-search-row wanted-search-indexers">
+                        <span id="prowlarr-indexers-label">Indexers</span>
+                        <div role="group" aria-labelledby="prowlarr-indexers-label">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="prowlarr-indexers-all" checked="@allIndexers" @onchange="e => SetAllIndexers(e.Value is true)"
+                                       disabled="@(form.IsLocked(nameof(ProwlarrSettings.SearchIndexers)) || Indexers.Count == 0)" />
+                                <label class="form-check-label" for="prowlarr-indexers-all">All</label>
+                            </div>
+                            @if (!allIndexers)
+                            {
+                                @foreach (var (indexer, index) in Indexers.Select((name, i) => (name, i)))
+                                {
+                                    <div class="form-check" @key="indexer">
+                                        <input class="form-check-input" type="checkbox" id="@($"prowlarr-indexer-{index}")" checked="@IsChosen(indexer)"
+                                               @onchange="e => SetChosen(indexer, e.Value is true)" disabled="@form.IsLocked(nameof(ProwlarrSettings.SearchIndexers))" />
+                                        <label class="form-check-label" for="@($"prowlarr-indexer-{index}")">@indexer</label>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </div>
+                </details>
+            </fieldset>
+        }
     </FormFields>
 </ConnectionSettingsCard>
 
@@ -69,14 +130,86 @@
     private EnvFieldForm<ProwlarrSettings> form = null!;
     private ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult> connection = null!;
 
+    private IReadOnlyList<string> prowlarrIndexers = [];
+    private int indexerLoads;
+    private bool advancedOpen;
+
+    private static readonly int[] IntervalChoices = [1, 2, 3, 6, 12, 24];
+    private static readonly int[] PerRunChoices = [0, 5, 10, 25, 50, 100];
+
+    // An environment variable can set a number that isn't among the choices.
+    private static IEnumerable<int> WithCurrent(int[] choices, int current) => choices.Append(current).Distinct().Order();
+
+    // Saved as an empty list, which includes the indexers added to Prowlarr later. Of its own, so that all of them can be
+    // unticked to pick one.
+    private bool allIndexers = true;
+
+    // Starts with each one ticked, to untick those to leave out.
+    private void SetAllIndexers(bool all)
+    {
+        allIndexers = all;
+        form.Settings!.SearchIndexers = all ? [] : [.. Indexers];
+    }
+
+    // The fields are hidden while the search is off, so a wrong one couldn't be corrected and would stop the save.
+    private void OnSearchToggled()
+    {
+        var settings = form.Settings!;
+        if (settings.SearchWantedMovies) return;
+        if (settings.MinimumSeeders is < 1 or > 1000) settings.MinimumSeeders = new ProwlarrSettings().MinimumSeeders;
+        allIndexers = settings.SearchIndexers.Count == 0;
+    }
+
+    private string? NoIndexerError(ProwlarrSettings settings) =>
+        settings.SearchWantedMovies && !allIndexers && settings.SearchIndexers.Count == 0 ? "Tick at least one indexer under Advanced, or All." : null;
+
+    // Something changed under Advanced shouldn't be hidden.
+    private static bool HasAdvanced(ProwlarrSettings settings)
+    {
+        var defaults = new ProwlarrSettings();
+        return settings.SearchesPerRun != defaults.SearchesPerRun || settings.SearchAgain != defaults.SearchAgain || settings.SearchIndexers.Count > 0;
+    }
+
+    // With the chosen ones, which Prowlarr may not have any more, or not be there to name.
+    private List<string> Indexers =>
+        [.. prowlarrIndexers.Concat(form.Settings!.SearchIndexers).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+
+    private bool IsChosen(string indexer) => form.Settings!.SearchIndexers.Contains(indexer, StringComparer.OrdinalIgnoreCase);
+
+    private void SetChosen(string indexer, bool chosen)
+    {
+        var others = form.Settings!.SearchIndexers.Where(n => !n.Equals(indexer, StringComparison.OrdinalIgnoreCase));
+        form.Settings.SearchIndexers = chosen ? [.. others, indexer] : [.. others];
+    }
+
+    // Not with the rest: the form is usable without Prowlarr, which can take a while to answer, or not to.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) LoadIndexers();
+    }
+
+    private void LoadIndexers() => UiGuard.Dispatch(InvokeAsync, LoadIndexersAsync, Logger, "Loading Prowlarr's indexers");
+
+    private async Task LoadIndexersAsync()
+    {
+        var load = ++indexerLoads;
+        var indexers = await ProwlarrClient.GetTorrentIndexersAsync();
+        // One started since has the newer address.
+        if (load != indexerLoads) return;
+        prowlarrIndexers = indexers;
+        StateHasChanged();
+    }
+
     protected override async Task OnInitializedAsync()
     {
-        form = new EnvFieldForm<ProwlarrSettings>(ProwlarrEnvConfig.Fields, Configuration, new SecretField<ProwlarrSettings>(nameof(ProwlarrSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
+        form = new EnvFieldForm<ProwlarrSettings>(ProwlarrEnvConfig.Fields, Configuration, new SecretField<ProwlarrSettings>(nameof(ProwlarrSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.ExternalUrl), "External URL", x => x.ExternalUrl)], NoIndexerError);
         connection = new ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult>(ServiceProvider, form,
             () => ConnectionSettingsSaveService.GetProwlarrAsync(),
             SaveAsync,
             () => ProwlarrClient.TestConnectionAsync());
         await connection.LoadAsync();
+        advancedOpen = HasAdvanced(form.Settings!);
+        allIndexers = form.Settings!.SearchIndexers.Count == 0;
     }
 
     // Turned on, the first search starts now rather than when the task next looks, up to a day later.
@@ -84,6 +217,8 @@
     {
         var wasOn = await WantedReleases.IsEnabledAsync();
         await ConnectionSettingsSaveService.SaveProwlarrAsync(row);
+        // The address or key may be new. Prowlarr can be slow to answer, which "Saved." shouldn't wait for.
+        LoadIndexers();
         if (!wasOn && await WantedReleases.IsEnabledAsync()) _ = TaskLauncher.Queue(WantedReleaseSearchTask.TaskName);
     }
 

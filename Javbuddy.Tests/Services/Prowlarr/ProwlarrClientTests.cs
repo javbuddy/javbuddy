@@ -300,15 +300,84 @@ public class ProwlarrClientTests
             : $$"""[{"indexerId":3,"disabledTill":"{{DateTime.UtcNow.AddHours(2):o}}"}]"""));
         using var _ = factory;
 
-        Assert.Equal(expected, await client.HasSearchableIndexerAsync());
+        Assert.Equal(expected, await client.HasSearchableIndexerAsync([]));
+    }
+
+    [Theory]
+    [InlineData("alpha", true)]
+    [InlineData("Blocked", false)]
+    [InlineData("Gone", false)]
+    public async Task HasSearchableIndexerAsync_OnlyCountsTheNamedOnes(string name, bool expected)
+    {
+        var (client, factory) = await CreateClientAsync(req => Json(req.RequestUri!.AbsolutePath == "/api/v1/indexer"
+            ? """[{"id":1,"name":"Alpha","enable":true},{"id":3,"name":"Blocked","enable":true}]"""
+            : $$"""[{"indexerId":3,"disabledTill":"{{DateTime.UtcNow.AddHours(2):o}}"}]"""));
+        using var _ = factory;
+
+        Assert.Equal(expected, await client.HasSearchableIndexerAsync([name]));
+    }
+
+    private const string ThreeIndexers = """
+        [{"id":1,"name":"Alpha","enable":true,"protocol":"torrent"},{"id":2,"name":"Beta","enable":true,"protocol":"torrent"},
+         {"id":3,"name":"Gamma","enable":true,"protocol":"torrent"},{"id":4,"name":"News","enable":true,"protocol":"usenet"}]
+        """;
+
+    [Fact]
+    public async Task SearchAsync_WithChosenIndexers_SendsTheirIds()
+    {
+        string? query = null;
+        var (client, factory) = await CreateClientAsync(req =>
+        {
+            if (req.RequestUri!.AbsolutePath == "/api/v1/indexer") return Json(ThreeIndexers);
+            query = req.RequestUri.Query;
+            return Json("[]");
+        });
+        using var _ = factory;
+
+        Assert.True((await client.SearchAsync("ABCD-123", ["gamma", "Alpha", "News", "Gone"])).Success);
+
+        Assert.Equal("?query=ABCD-123&type=search&indexerIds=1&indexerIds=3", query);
+    }
+
+    [Theory]
+    [InlineData(true, "none of the indexers chosen")]
+    [InlineData(false, "indexers could not be read")]
+    public async Task SearchAsync_WithoutAChosenIndexerToAsk_Fails_InsteadOfSearchingAll(bool listed, string expected)
+    {
+        var (client, factory) = await CreateClientAsync(req =>
+        {
+            Assert.Equal("/api/v1/indexer", req.RequestUri!.AbsolutePath);
+            return listed ? Json(ThreeIndexers) : new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        });
+        using var _ = factory;
+
+        var result = await client.SearchAsync("ABCD-123", ["Gone"]);
+
+        Assert.False(result.Success);
+        Assert.Contains(expected, result.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData("Search failed due to all selected indexers being unavailable", true)]
+    [InlineData("Something else", false)]
+    public async Task SearchAsync_EveryChosenIndexerSkipped_IsNoFailure(string message, bool success)
+    {
+        var (client, factory) = await CreateClientAsync(req => req.RequestUri!.AbsolutePath == "/api/v1/indexer"
+            ? Json(ThreeIndexers)
+            : new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent($$"""{"message":"{{message}}"}""") });
+        using var _ = factory;
+
+        var result = await client.SearchAsync("ABCD-123", ["Alpha"]);
+
+        Assert.Equal((success, !success), (result.Success, result.AnyIndexerSearched));
     }
 
     [Fact]
-    public async Task HasSearchableIndexerAsync_WhenProwlarrFails_IsFalse()
+    public async Task HasSearchableIndexerAsync_WhenProwlarrFails_IsUnknown()
     {
         var (client, factory) = await CreateClientAsync(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
         using var _ = factory;
 
-        Assert.False(await client.HasSearchableIndexerAsync());
+        Assert.Null(await client.HasSearchableIndexerAsync([]));
     }
 }

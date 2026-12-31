@@ -46,6 +46,9 @@ public class ConfigurationDiagnosticsTests
     [InlineData("ImageCache:QualityThumb", "0")]
     [InlineData("Jellyfin:LinkSyncIntervalHours", "six")]
     [InlineData("ApexPlayback:LeadInSeconds", "abc")]
+    [InlineData("Prowlarr:SearchWantedMovies", "maybe")]
+    [InlineData("Prowlarr:SearchAgain", "yearly")]
+    [InlineData("Prowlarr:SearchIntervalHours", "169")]
     public void AValueItsReaderRejects_IsReported(string key, string value) =>
         Assert.Single(ConfigurationDiagnostics.FindProblems(TestConfig.Of((key, value))));
 

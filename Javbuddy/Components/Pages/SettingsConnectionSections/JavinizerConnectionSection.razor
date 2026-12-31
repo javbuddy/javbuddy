@@ -19,7 +19,7 @@
                          Testing="connection.Testing"
                          TestResult="connection.TestSummary"
                          Saved="connection.Saved"
-                         Error="@form.UrlError"
+                         Error="@form.Error"
                          IsFirst="true">
     <TestResultDetails>
         @if (!string.IsNullOrWhiteSpace(connection.TestResult?.Version))

@@ -5,6 +5,7 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Mcp;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tasks;
 
@@ -43,6 +44,7 @@ public static class ConfigurationDiagnostics
         Bool("MinnanoAv:UseChallengeSolver"),
         Bool("NewMovieArtwork:GenerateExtraFanart"),
         Bool("NewMovieArtwork:GeneratePosterAndFanart"),
+        Bool("Prowlarr:SearchWantedMovies"),
         Bool("R18Dev:Enabled"),
         Bool("Trickplay:GenerateForNewFiles"),
         Bool("Trickplay:KeyframeOnly"),
@@ -68,6 +70,9 @@ public static class ConfigurationDiagnostics
             c => ApexPlaybackEnvConfig.GetSeconds(c, nameof(ApexPlaybackSettings.TailSeconds)) is not null),
         new("ChallengeSolver:MaxTimeoutMs", PositiveWholeNumber + " of milliseconds", c => EnvConfig.GetInt(c, "ChallengeSolver:MaxTimeoutMs", minimum: 1) is not null),
         new("FlareSolverr:MaxTimeoutMs", PositiveWholeNumber + " of milliseconds", c => EnvConfig.GetInt(c, "FlareSolverr:MaxTimeoutMs", minimum: 1) is not null),
+        new("Prowlarr:SearchAgain", string.Join(", ", Enum.GetNames<WantedSearchAgain>()), c => EnvConfig.GetEnum<WantedSearchAgain>(c, "Prowlarr:SearchAgain") is not null),
+        .. ProwlarrEnvConfig.NumberRanges.Select(n =>
+            new TypedSetting(n.Key, $"a whole number from {n.Minimum} to {n.Maximum}", c => EnvConfig.GetInt(c, n.Key, n.Minimum, n.Maximum) is not null)),
     ];
 
     private static TypedSetting Bool(string key) =>

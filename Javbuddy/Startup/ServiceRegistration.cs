@@ -204,7 +204,7 @@ public static class ServiceRegistration
         services.AddScoped<IJavinizerLayoutProfileService, JavinizerLayoutProfileService>();
         services.AddScoped<IProwlarrClient, ProwlarrClient>();
         services.AddScoped<IReleaseSearchService, ReleaseSearchService>();
-        services.AddSingleton<WantedReleaseEnabledCache>();
+        services.AddSingleton<WantedReleaseOptionsCache>();
         services.AddSingleton<WantedReleaseNotifier>();
         services.AddScoped<IWantedReleaseService, WantedReleaseService>();
         services.AddScoped<IChallengeSolverClient, FlareSolverrClient>();

@@ -152,7 +152,30 @@ public sealed class OlderSchemaUpgradeTests : IDisposable
 
         var ex = Assert.Throws<NotSupportedException>(() => schema.ForWritingInto(withoutDefaults));
 
-        Assert.Matches(@"(NfoGenerations\.MadeAutomatically|TorrentDownloads\.(DeleteWhenSeeded|SortByHand)|ProwlarrSettings\.SearchWantedMovies)", ex.Message);
+        Assert.Matches(@"(NfoGenerations\.MadeAutomatically|TorrentDownloads\.(DeleteWhenSeeded|SortByHand)|ProwlarrSettings\.\w+)", ex.Message);
+    }
+
+    /// <summary>EF Core would give the new columns 0 and "", which none of these settings can be.</summary>
+    [Theory]
+    [InlineData(DatabaseProvider.Sqlite)]
+    [InlineData(DatabaseProvider.Postgres)]
+    public void TheSearchSettingsOfAnExistingInstall_AreTheDefaults(DatabaseProvider provider)
+    {
+        using var db = provider == DatabaseProvider.Sqlite ? factory.CreateDbContext() : OpenPostgresOffline();
+        var migrations = db.GetService<IMigrationsAssembly>();
+        var columns = migrations.Migrations.Where(m => m.Key.EndsWith("_AddWantedReleaseSearchSettings", StringComparison.Ordinal))
+            .SelectMany(m => migrations.CreateMigration(m.Value, db.Database.ProviderName!).UpOperations.Cast<AddColumnOperation>())
+            .ToDictionary(c => c.Name, c => c.DefaultValue);
+
+        var defaults = new ProwlarrSettings();
+        Assert.Equal(5, columns.Count);
+        Assert.All(columns, c => Assert.Equal(
+            c.Key switch
+            {
+                nameof(ProwlarrSettings.SearchIndexers) => "[]",
+                nameof(ProwlarrSettings.SearchAgain) => defaults.SearchAgain.ToString(),
+                _ => typeof(ProwlarrSettings).GetProperty(c.Key)!.GetValue(defaults),
+            }, c.Value));
     }
 
     /// <summary>Stands in for migrations that give their columns no default.</summary>

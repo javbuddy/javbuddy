@@ -219,6 +219,12 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 .Metadata.SetValueComparer(stringListComparer);
         });
 
+        modelBuilder.Entity<ProwlarrSettings>().Property(s => s.SearchAgain).HasConversion<string>().HasMaxLength(20);
+        modelBuilder.Entity<ProwlarrSettings>().Property(s => s.SearchIndexers)
+            .HasConversion(
+                names => JsonSerializer.Serialize(names, (JsonSerializerOptions?)null),
+                json => JsonSerializer.Deserialize<List<string>>(json, (JsonSerializerOptions?)null) ?? new List<string>())
+            .Metadata.SetValueComparer(stringListComparer);
         modelBuilder.Entity<AutomaticSortSettings>().Property(s => s.ExcludedIndexers)
             .HasConversion(
                 names => JsonSerializer.Serialize(names, (JsonSerializerOptions?)null),

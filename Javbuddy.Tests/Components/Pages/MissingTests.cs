@@ -4,8 +4,10 @@ using Javbuddy.Components.Shared;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
+using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Http;
@@ -331,6 +333,78 @@ public class MissingTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task SearchAll_SaysHowManyMovies_AndStartsOnlyWhenConfirmed()
+    {
+        using var factory = SetUpServices();
+        AddDatedMissingMovies(factory, 3);
+        SearchForWantedMoviesOn(factory);
+        var cut = Render<Missing>();
+
+        await cut.Find(".missing-search-all").ClickAsync();
+        var dialog = cut.Find(".modal-shell-panel").TextContent;
+        Assert.Contains("3 movies", dialog);
+
+        await cut.FindAll(".modal-shell-footer button")[0].ClickAsync();
+        Assert.Empty(cut.FindAll(".modal-shell-panel"));
+        Assert.False(cut.Find(".missing-search-all").HasAttribute("disabled"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SearchAll_Confirmed_StartsARun_UnlessOneIsGoing(bool going)
+    {
+        using var factory = SetUpServices();
+        AddDatedMissingMovies(factory, 1);
+        var wanted = SearchForWantedMoviesOn(factory);
+        var search = new WantedReleaseSearchTask(factory, Substitute.For<IProwlarrClient>(), Substitute.For<IReleaseSearchService>(), wanted,
+            TestServices.WantedReleaseOptionsCache(factory), TimeProvider.System);
+        Services.AddSingleton<IScheduledTask>(search);
+        var cut = Render<Missing>();
+        await cut.Find(".missing-search-all").ClickAsync();
+        // Started after the dialog opened, such as by the schedule.
+        if (going) Services.GetRequiredService<ScheduledTaskRunTracker>().TryBegin(WantedReleaseSearchTask.TaskName);
+
+        await cut.Find("#missing-search-all-confirm").ClickAsync();
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".modal-shell-panel")));
+        Assert.Equal(going, cut.Markup.Contains("being searched already", StringComparison.Ordinal));
+        if (!going) cut.WaitForAssertion(() => Assert.True(search.All));
+        else Assert.False(search.All);
+    }
+
+    [Fact]
+    public async Task SearchAll_WithNothingToSearch_SaysSo()
+    {
+        using var factory = SetUpServices();
+        AddDatedMissingMovies(factory, 1);
+        await SearchForWantedMoviesOn(factory).RecordSearchAsync("MIS-001", []);
+        var cut = Render<Missing>();
+
+        await cut.Find(".missing-search-all").ClickAsync();
+
+        Assert.Contains("nothing to search", cut.Find(".modal-shell-panel").TextContent);
+        Assert.Empty(cut.FindAll("#missing-search-all-confirm"));
+    }
+
+    [Fact]
+    public void WhileARunIsGoing_SearchAllIsDisabled_UntilItEnds()
+    {
+        using var factory = SetUpServices();
+        AddDatedMissingMovies(factory, 1);
+        SearchForWantedMoviesOn(factory);
+        var cut = Render<Missing>();
+        var tracker = Services.GetRequiredService<ScheduledTaskRunTracker>();
+
+        tracker.TryBegin(WantedReleaseSearchTask.TaskName);
+        Services.GetRequiredService<ScheduledTaskChangeNotifier>().NotifyChanged();
+        cut.WaitForAssertion(() => Assert.True(cut.Find(".missing-search-all").HasAttribute("disabled")));
+
+        tracker.Release(WantedReleaseSearchTask.TaskName);
+        cut.WaitForAssertion(() => Assert.False(cut.Find(".missing-search-all").HasAttribute("disabled")));
+    }
+
+    [Fact]
     public async Task ShowsWhatIsAvailable_AndFiltersByIt()
     {
         using var factory = SetUpServices();
@@ -342,12 +416,12 @@ public class MissingTests : InteractiveBunitContext
         var cut = Render<Missing>();
 
         Assert.Equal(["Not searched yet", "New 1 release, 4 seeds", "None, searched just now"], AvailableTexts(cut));
-        Assert.Equal(["All (3)", "Available (1)"], cut.FindAll(".missing-filter button").Select(b => b.TextContent.Trim()));
+        Assert.Equal(["All (3)", "Available (1)"], cut.FindAll(".missing-filter .btn-group button").Select(b => b.TextContent.Trim()));
 
-        await cut.FindAll(".missing-filter button")[1].ClickAsync();
+        await cut.FindAll(".missing-filter .btn-group button")[1].ClickAsync();
         cut.WaitForAssertion(() => Assert.Equal(["MIS-002"], Codes(cut)));
 
-        await cut.FindAll(".missing-filter button")[0].ClickAsync();
+        await cut.FindAll(".missing-filter .btn-group button")[0].ClickAsync();
         cut.WaitForAssertion(() => Assert.Equal(3, Codes(cut).Count));
     }
 
@@ -359,11 +433,11 @@ public class MissingTests : InteractiveBunitContext
         SearchForWantedMoviesOn(factory);
         var cut = Render<Missing>();
 
-        await cut.FindAll(".missing-filter button")[1].ClickAsync();
+        await cut.FindAll(".missing-filter .btn-group button")[1].ClickAsync();
 
         cut.WaitForAssertion(() => Assert.Contains("None of your wanted movies has a release right now.", cut.Markup));
         Assert.DoesNotContain("No wanted movies", cut.Markup);
-        Assert.Equal(2, cut.FindAll(".missing-filter button").Count);
+        Assert.Equal(2, cut.FindAll(".missing-filter .btn-group button").Count);
     }
 
     [Fact]
@@ -394,7 +468,7 @@ public class MissingTests : InteractiveBunitContext
             .Returns(call => enabled ? on.GetOverviewAsync(call.Arg<IReadOnlyCollection<int>>()) : Task.FromResult<WantedReleaseOverview?>(null));
         Services.AddSingleton(wanted);
         var cut = Render<Missing>();
-        await cut.FindAll(".missing-filter button")[1].ClickAsync();
+        await cut.FindAll(".missing-filter .btn-group button")[1].ClickAsync();
         cut.WaitForAssertion(() => Assert.Equal(["MIS-001"], Codes(cut)));
 
         enabled = false;

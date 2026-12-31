@@ -187,7 +187,12 @@ Javbuddy doesn't check these versions; the **Status** page shows the ones it's c
 | `Prowlarr:BaseUrl` | `Prowlarr__BaseUrl` | *(none)* | Base URL of the Prowlarr instance (e.g. `http://prowlarr:9696`). |
 | `Prowlarr:ExternalUrl` | `Prowlarr__ExternalUrl` | *(none)* | Optional browser-facing URL if different from `BaseUrl`. |
 | `Prowlarr:ApiKey` | `Prowlarr__ApiKey` | *(none)* | API key for Prowlarr access. |
-| `Prowlarr:SearchWantedMovies` | `Prowlarr__SearchWantedMovies` | `false` | Look for releases of wanted movies every hour and show them on Missing (see [Releases of wanted movies](library-guide.md#releases-of-wanted-movies)). The searches count towards your indexers' limits. Turned on this way rather than in Settings, the first run can take up to a day: start **Wanted Release Search** on **System > Tasks** to have it at once. |
+| `Prowlarr:SearchWantedMovies` | `Prowlarr__SearchWantedMovies` | `false` | Look for releases of wanted movies regularly and show them on Missing (see [Releases of wanted movies](library-guide.md#releases-of-wanted-movies)). The searches count towards your indexers' limits. Turned on this way rather than in Settings, the first run can take up to a day: start **Wanted Release Search** on **System > Tasks** to have it at once. |
+| `Prowlarr:SearchIntervalHours` | `Prowlarr__SearchIntervalHours` | `1` | Hours between two runs of that search, 1 to 168. This setting and those below only matter while the search is on. |
+| `Prowlarr:SearchesPerRun` | `Prowlarr__SearchesPerRun` | `10` | The most wanted movies one run searches one by one, 0 to 100. With `0` a run only checks the newest releases. |
+| `Prowlarr:MinimumSeeders` | `Prowlarr__MinimumSeeders` | `1` | Seeders a release needs to count as available, 1 to 1000. |
+| `Prowlarr:SearchIndexers` | `Prowlarr__SearchIndexers` | *(all)* | The indexers to search, by their names in Prowlarr, separated by commas or as `Prowlarr__SearchIndexers__0`, `__1` and so on. Searches you make by hand use all of them. |
+| `Prowlarr:SearchAgain` | `Prowlarr__SearchAgain` | `LessOften` | How often a movie is searched again while nothing is found: `Daily`, `Weekly`, `Monthly`, or `LessOften`: daily for two weeks, then weekly, and monthly after about three months. |
 
 #### Challenge solver (FlareSolverr / Trawl)
 

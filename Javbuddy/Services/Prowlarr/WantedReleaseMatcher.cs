@@ -3,16 +3,16 @@ using Javbuddy.Services.Common;
 
 namespace Javbuddy.Services.Prowlarr;
 
-/// <summary>Finds a wanted movie's releases among many: the ones with the movie's code and at least one seeder. A text search
+/// <summary>Finds a wanted movie's releases among many: the ones with the movie's code and enough seeders. A text search
 /// also returns other movies. Each title's code is worked out once, however many movies are looked up.</summary>
 public sealed partial class WantedReleaseMatcher
 {
     private readonly List<ReleaseResourceDto> seeded;
     private readonly ILookup<string?, ReleaseResourceDto> byKey;
 
-    public WantedReleaseMatcher(IEnumerable<ReleaseResourceDto> releases)
+    public WantedReleaseMatcher(IEnumerable<ReleaseResourceDto> releases, int minimumSeeders = 1)
     {
-        seeded = [.. releases.Where(r => r.Seeders > 0)];
+        seeded = [.. releases.Where(r => r.Seeders >= minimumSeeders)];
         byKey = seeded.ToLookup(r => TitleKey(r.Title));
     }
 

@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Pages.SettingsConnectionSections;
 using Javbuddy.Data;
+using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.Settings;
@@ -29,6 +30,7 @@ public class ProwlarrConnectionSectionConnectionTests : InteractiveBunitContext
         Services.AddSingleton(configuration ?? TestConfig.Empty);
 
         var prowlarrClient = Substitute.For<IProwlarrClient>();
+        prowlarrClient.GetTorrentIndexersAsync(Arg.Any<CancellationToken>()).Returns(["Alpha", "Beta"]);
         Services.AddSingleton(prowlarrClient);
         return prowlarrClient;
     }
@@ -160,6 +162,132 @@ public class ProwlarrConnectionSectionConnectionTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
         await using var db = await dbFactory.CreateDbContextAsync();
         Assert.True((await db.ProwlarrSettings.SingleAsync()).SearchWantedMovies);
+    }
+
+    [Fact]
+    public async Task HowTheSearchWorks_ShowsOnlyWhileItIsOn_AndIsSaved()
+    {
+        SetUpServices();
+        var cut = Render<ProwlarrConnectionSection>();
+        Assert.Empty(cut.FindAll(".wanted-search"));
+
+        cut.Find("#prowlarr-search-wanted").Change(true);
+        Assert.False(cut.Find(".wanted-search details").HasAttribute("open"));
+        cut.Find("#prowlarr-search-interval").Change("6");
+        cut.Find("#prowlarr-minimum-seeders").Change("3");
+        cut.Find("#prowlarr-searches-per-run").Change("25");
+        cut.Find("#prowlarr-search-again").Change("Weekly");
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var row = await db.ProwlarrSettings.SingleAsync();
+        Assert.Equal((6, 3, 25, WantedSearchAgain.Weekly), (row.SearchIntervalHours, row.MinimumSeeders, row.SearchesPerRun, row.SearchAgain));
+        Assert.Empty(row.SearchIndexers);
+    }
+
+    [Fact]
+    public async Task UntickingAllIndexers_ListsThemTicked_AndSavesTheOnesLeft()
+    {
+        SetUpServices();
+        var cut = Render<ProwlarrConnectionSection>();
+        cut.Find("#prowlarr-search-wanted").Change(true);
+        cut.WaitForAssertion(() => Assert.False(cut.Find("#prowlarr-indexers-all").HasAttribute("disabled")));
+        Assert.Empty(cut.FindAll("#prowlarr-indexer-0"));
+
+        cut.Find("#prowlarr-indexers-all").Change(false);
+        Assert.True(cut.Find("#prowlarr-indexer-0").HasAttribute("checked"));
+        cut.Find("#prowlarr-indexer-0").Change(false);
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        await using var db = await dbFactory.CreateDbContextAsync();
+        Assert.Equal(["Beta"], (await db.ProwlarrSettings.SingleAsync()).SearchIndexers);
+
+        // None left isn't saved, as that would search all of them; another can still be picked.
+        cut.Find("#prowlarr-indexer-1").Change(false);
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.Contains("at least one indexer", cut.Find("[role=alert]").TextContent));
+        cut.Find("#prowlarr-indexer-0").Change(true);
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        await using var after = await dbFactory.CreateDbContextAsync();
+        Assert.Equal(["Alpha"], (await after.ProwlarrSettings.SingleAsync()).SearchIndexers);
+    }
+
+    [Fact]
+    public async Task AnOlderIndexerRequest_DoesNotReplaceANewerOne()
+    {
+        var prowlarr = SetUpServices();
+        var first = new TaskCompletionSource<IReadOnlyList<string>>();
+        prowlarr.GetTorrentIndexersAsync(Arg.Any<CancellationToken>()).Returns(first.Task, Task.FromResult<IReadOnlyList<string>>(["Alpha"]));
+        var cut = Render<ProwlarrConnectionSection>();
+        cut.Find("#prowlarr-search-wanted").Change(true);
+
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.False(cut.Find("#prowlarr-indexers-all").HasAttribute("disabled")));
+        await cut.InvokeAsync(() => first.SetResult([]));
+        cut.Render();
+
+        Assert.False(cut.Find("#prowlarr-indexers-all").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task TestConnection_DoesNotSaveAWrongMinimum_AndTurningTheSearchOffDropsIt()
+    {
+        var prowlarr = SetUpServices();
+        var cut = Render<ProwlarrConnectionSection>();
+        cut.Find("#prowlarr-search-wanted").Change(true);
+        cut.Find("#prowlarr-minimum-seeders").Change("0");
+
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Test connection").Click();
+        cut.WaitForAssertion(() => Assert.Contains("Minimum seeders", cut.Find("[role=alert]").TextContent));
+        await prowlarr.DidNotReceiveWithAnyArgs().TestConnectionAsync();
+
+        cut.Find("#prowlarr-search-wanted").Change(false);
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        await using var db = await dbFactory.CreateDbContextAsync();
+        Assert.Equal(1, (await db.ProwlarrSettings.SingleAsync()).MinimumSeeders);
+    }
+
+    [Fact]
+    public void IndexersFromNumberedVariables_AreUsedAndLocked()
+    {
+        SetUpServices(TestConfig.Of(("Prowlarr:SearchWantedMovies", "true"), ("Prowlarr:SearchIndexers:0", "Beta"), ("Prowlarr:SearchIndexers:1", "One, two")));
+
+        var cut = Render<ProwlarrConnectionSection>();
+
+        cut.WaitForAssertion(() => Assert.Equal(["Alpha", "Beta", "One, two"], cut.FindAll("[id^=prowlarr-indexer-] + label").Select(l => l.TextContent)));
+        Assert.Equal([false, true, true], cut.FindAll("[id^=prowlarr-indexer-]").Select(i => i.HasAttribute("checked")));
+        Assert.True(cut.Find("#prowlarr-indexers-all").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task AChangedAdvancedSetting_OpensAdvanced_AndANumberOutsideTheChoicesIsKept()
+    {
+        SetUpServices();
+        await dbFactory.AddAsync(new ProwlarrSettings { SearchWantedMovies = true, SearchesPerRun = 7 });
+
+        var cut = Render<ProwlarrConnectionSection>();
+
+        Assert.True(cut.Find(".wanted-search details").HasAttribute("open"));
+        Assert.Contains("Up to 7", cut.Find("#prowlarr-searches-per-run").TextContent);
+    }
+
+    [Fact]
+    public async Task AMinimumOfNoSeeders_IsNotSaved()
+    {
+        SetUpServices();
+        var cut = Render<ProwlarrConnectionSection>();
+        cut.Find("#prowlarr-search-wanted").Change(true);
+
+        cut.Find("#prowlarr-minimum-seeders").Change("0");
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".validation-message")));
+        await using var db = await dbFactory.CreateDbContextAsync();
+        Assert.False(await db.ProwlarrSettings.AnyAsync());
     }
 
     [Theory]

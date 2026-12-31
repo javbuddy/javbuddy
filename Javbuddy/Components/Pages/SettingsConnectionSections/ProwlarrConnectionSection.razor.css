@@ -1,0 +1,34 @@
+.wanted-search {
+    border-left: 3px solid var(--jb-border);
+    padding-left: 1rem;
+}
+
+:root[data-theme="dark"] .wanted-search {
+    border-left-color: var(--jb-dark-border);
+}
+
+.wanted-search-row {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin-bottom: 0.75rem;
+}
+
+.wanted-search-row > * {
+    flex: 1 1 9rem;
+}
+
+/* InputSelect and InputNumber are components of their own, so they need ::deep. */
+.wanted-search-row ::deep > :last-child {
+    flex: 1 1 13rem;
+}
+
+.wanted-search-indexers {
+    align-items: start;
+}
+
+.wanted-search summary {
+    cursor: pointer;
+    margin-bottom: 0.75rem;
+}

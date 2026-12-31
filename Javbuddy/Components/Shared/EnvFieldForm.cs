@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Javbuddy.Services.Infrastructure;
 
 namespace Javbuddy.Components.Shared;
@@ -19,7 +20,8 @@ public sealed record UnsavedSecret(bool Clear);
 /// A secret field is write-only: its value, stored or from the environment, is never loaded into <see cref="Settings"/>
 /// (so it never reaches the page); the field starts empty, a blank save keeps the saved secret, a typed value replaces
 /// it, and <see cref="ToggleClearSecret"/> removes it.</summary>
-public sealed class EnvFieldForm<TSettings>(EnvFieldSet<TSettings> fields, IConfiguration configuration, SecretField<TSettings>? secret = null, IReadOnlyList<UrlField<TSettings>>? urls = null) where TSettings : class, new()
+/// <param name="validate">A check of the form's own before a save: what is wrong, or null.</param>
+public sealed class EnvFieldForm<TSettings>(EnvFieldSet<TSettings> fields, IConfiguration configuration, SecretField<TSettings>? secret = null, IReadOnlyList<UrlField<TSettings>>? urls = null, Func<TSettings, string?>? validate = null) where TSettings : class, new()
 {
     private TSettings? stored;
 
@@ -72,8 +74,8 @@ public sealed class EnvFieldForm<TSettings>(EnvFieldSet<TSettings> fields, IConf
     public UnsavedSecret? UnsavedSecret =>
         ClearRequested ? new(Clear: true) : SecretLost || !string.IsNullOrEmpty(SecretInput) ? new(Clear: false) : null;
 
-    /// <summary>The first problem with a URL field the form can edit, as a message; null when they're all fine.</summary>
-    public string? UrlError { get; private set; }
+    /// <summary>The first problem with a field the form can edit, as a message; null when they're all fine.</summary>
+    public string? Error { get; private set; }
 
     /// <summary>Fills the form from the saved row (or its unsaved defaults) with the environment's values over it.</summary>
     public void Load(TSettings storedRow)
@@ -110,15 +112,15 @@ public sealed class EnvFieldForm<TSettings>(EnvFieldSet<TSettings> fields, IConf
         return toSave;
     }
 
-    /// <summary>Validates the editable URLs, re-reads the saved row through <paramref name="reload"/>, then saves
-    /// <see cref="ToSave"/> through <paramref name="save"/>. Returns false (with <see cref="UrlError"/> set, nothing
-    /// saved) when a URL isn't an absolute http(s) address. The re-read means "keep" (a blank secret, a locked field)
+    /// <summary>Validates the editable fields, re-reads the saved row through <paramref name="reload"/>, then saves
+    /// <see cref="ToSave"/> through <paramref name="save"/>. Returns false (with <see cref="Error"/> set, nothing
+    /// saved) when one is wrong, such as a URL that isn't an absolute http(s) address. The re-read means "keep" (a blank secret, a locked field)
     /// keeps what is saved now, not what was saved when the form opened, so a key saved meanwhile from another tab
     /// isn't silently reverted or wiped.</summary>
     public async Task<bool> SaveAsync(Func<Task<TSettings>> reload, Func<TSettings, Task> save)
     {
-        UrlError = FirstUrlError();
-        if (UrlError is not null)
+        Error = FirstUrlError() ?? FirstAnnotationError() ?? validate?.Invoke(Settings!);
+        if (Error is not null)
             return false;
 
         stored = await reload();
@@ -134,6 +136,15 @@ public sealed class EnvFieldForm<TSettings>(EnvFieldSet<TSettings> fields, IConf
     {
         if (secret is not null && Settings is not null)
             secret.Set(Settings, null);
+    }
+
+    // "Test connection" saves too, without the validation a submitted form gets.
+    private string? FirstAnnotationError()
+    {
+        var results = new List<ValidationResult>();
+        Validator.TryValidateObject(Settings!, new ValidationContext(Settings!), results, validateAllProperties: true);
+        var editable = fields.Names.Where(name => !IsLocked(name)).ToHashSet();
+        return results.FirstOrDefault(r => r.MemberNames.Any(editable.Contains))?.ErrorMessage;
     }
 
     private string? FirstUrlError()

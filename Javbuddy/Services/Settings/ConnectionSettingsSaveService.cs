@@ -28,7 +28,7 @@ public interface IConnectionSettingsSaveService
 /// single-row upsert onto its own settings table (see <see cref="SingleRowSettingsRepository{TSettings}"/>).
 /// Also serves each section's current row (or unsaved defaults) and Jellyfin's separate
 /// library-selection save, which only touches that one field.</summary>
-public sealed class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFactory, LocalLibraryRootPathsCache rootPathsCache, LibraryFolderIndexCache folderIndexes, WantedReleaseEnabledCache wantedReleasesEnabled, WantedReleaseNotifier wantedReleaseNotifier) : IConnectionSettingsSaveService
+public sealed class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFactory, LocalLibraryRootPathsCache rootPathsCache, LibraryFolderIndexCache folderIndexes, WantedReleaseOptionsCache wantedReleaseOptions, WantedReleaseNotifier wantedReleaseNotifier) : IConnectionSettingsSaveService
 {
     private readonly SingleRowSettingsRepository<JavinizerSettings> javinizer = new SingleRowSettingsRepository<JavinizerSettings>(dbFactory,
             (existing, form) =>
@@ -41,6 +41,11 @@ public sealed class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext
             (existing, form) =>
             {
                 existing.SearchWantedMovies = form.SearchWantedMovies;
+                existing.SearchIntervalHours = form.SearchIntervalHours;
+                existing.SearchesPerRun = form.SearchesPerRun;
+                existing.MinimumSeeders = form.MinimumSeeders;
+                existing.SearchIndexers = form.SearchIndexers;
+                existing.SearchAgain = form.SearchAgain;
                 existing.BaseUrl = form.BaseUrl;
                 existing.ExternalUrl = form.ExternalUrl;
                 existing.ApiKey = form.ApiKey;
@@ -81,9 +86,11 @@ public sealed class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext
         finally
         {
             // Also when it throws, as for the local library below.
-            wantedReleasesEnabled.Invalidate();
+            wantedReleaseOptions.Invalidate();
             wantedReleaseNotifier.NotifyChanged();
         }
+        // The scheduler only looks at what was read last.
+        await wantedReleaseOptions.GetAsync(ct);
     }
     public Task SaveJellyfinConnectionAsync(JellyfinSettings settings, CancellationToken ct = default) => jellyfin.SaveAsync(settings, ct);
     public async Task SaveLocalLibraryAsync(LocalLibrarySettings settings, CancellationToken ct = default)

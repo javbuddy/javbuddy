@@ -1,3 +1,4 @@
+using Javbuddy.Models;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Tests.TestSupport;
 using NSubstitute;
@@ -65,8 +66,8 @@ public class ReleaseSearchServiceTests
     public async Task SearchAsync_NothingFound_OnlyCountsWhenAnIndexerWasSearched(bool success, bool searchable, bool remembered)
     {
         var wanted = Substitute.For<IWantedReleaseService>();
-        wanted.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(true);
-        prowlarr.HasSearchableIndexerAsync(Arg.Any<CancellationToken>()).Returns(searchable);
+        wanted.GetOptionsAsync(Arg.Any<CancellationToken>()).Returns(WantedReleaseOptions.From(new ProwlarrSettings()));
+        prowlarr.HasSearchableIndexerAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(searchable);
         prowlarr.SearchAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(success, success ? [] : null, null));
 
         await TestServices.ReleaseSearchService(prowlarr, wanted).SearchAsync("ABC-123");
@@ -81,6 +82,40 @@ public class ReleaseSearchServiceTests
 
         await TestServices.ReleaseSearchService(prowlarr).SearchAsync("ABC-123");
 
-        await prowlarr.DidNotReceiveWithAnyArgs().HasSearchableIndexerAsync(default);
+        await prowlarr.DidNotReceiveWithAnyArgs().HasSearchableIndexerAsync(default!);
+    }
+
+    [Theory]
+    [InlineData("Alpha", true, true)]
+    // What only another indexer has says nothing about the chosen one, which Prowlarr skipped.
+    [InlineData("Beta", true, false)]
+    [InlineData("Alpha", false, false)]
+    public async Task SearchWantedAsync_AsksOnlyTheChosenIndexers(string foundAt, bool anySearched, bool remembered)
+    {
+        var wanted = Substitute.For<IWantedReleaseService>();
+        wanted.GetOptionsAsync(Arg.Any<CancellationToken>()).Returns(WantedReleaseOptions.From(new ProwlarrSettings { SearchIndexers = ["Alpha"] }));
+        prowlarr.SearchAsync("ABC-123", Arg.Is<IReadOnlyCollection<string>>(i => i.Single() == "Alpha"), Arg.Any<CancellationToken>())
+            .Returns(new ProwlarrSearchResult(true, [new() { Title = "ABC-123", Indexer = foundAt }], null) { AnyIndexerSearched = anySearched });
+
+        var result = await TestServices.ReleaseSearchService(prowlarr, wanted).SearchWantedAsync("ABC-123");
+
+        Assert.Equal(remembered, result.AnyIndexerSearched);
+        await wanted.Received(remembered ? 1 : 0).RecordSearchAsync("ABC-123", Arg.Any<IReadOnlyCollection<ReleaseResourceDto>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ProwlarrCannotSayWhichIndexersItSearched_FailsOnlyTheBackgroundSearch()
+    {
+        var wanted = Substitute.For<IWantedReleaseService>();
+        wanted.GetOptionsAsync(Arg.Any<CancellationToken>()).Returns(WantedReleaseOptions.From(new ProwlarrSettings()));
+        prowlarr.HasSearchableIndexerAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns((bool?)null);
+        prowlarr.SearchAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [], null));
+        prowlarr.SearchAsync("ABC-123", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [], null));
+        var service = TestServices.ReleaseSearchService(prowlarr, wanted);
+
+        Assert.Empty((await service.SearchAsync("ABC-123")).Releases!);
+        Assert.Null((await service.SearchWantedAsync("ABC-123")).Releases);
+
+        await wanted.DidNotReceiveWithAnyArgs().RecordSearchAsync(default!, default!);
     }
 }

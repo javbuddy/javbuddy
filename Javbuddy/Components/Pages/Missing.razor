@@ -1,12 +1,17 @@
 @page "/missing"
 @using Javbuddy.Models
 @using Javbuddy.Services.Infrastructure
+@using Javbuddy.Services.Monitoring
 @using Javbuddy.Services.Prowlarr
+@using Javbuddy.Services.Tasks
 @using System.Text.Json
 @inject IMovieGridQueryService MovieQuery
 @inject IWantedReleaseService WantedReleases
 @inject WantedReleaseNotifier WantedReleaseNotifier
 @inject TorrentChangeNotifier TorrentChangeNotifier
+@inject ScheduledTaskLauncher TaskLauncher
+@inject ScheduledTaskRunTracker TaskTracker
+@inject ScheduledTaskChangeNotifier TaskChangeNotifier
 @inject TimeProvider TimeProvider
 @inject IJSRuntime JS
 @inject IServiceProvider ServiceProvider
@@ -27,6 +32,10 @@
 {
     <div class="missing-filter">
         <StatusFilterButtonGroup Options="@FilterOptions" />
+        <button type="button" class="btn btn-sm btn-outline-secondary missing-search-all" @onclick="AskSearchAllAsync" disabled="@searching"
+                title="@(searching ? "Wanted movies are being searched. System > Tasks shows how far it is and can cancel it." : "Search every wanted movie without a release")">
+            @(searching ? "Searching…" : "Search all")
+        </button>
     </div>
 }
 
@@ -121,6 +130,38 @@ else if (loaded && total == 0)
     </VirtualizedGrid>
 </div>
 
+@if (searchAllCount is { } count)
+{
+    <ModalShell Themed="true" Title="Search all wanted movies" MaxWidth="30rem" Busy="startingSearchAll" OnClose="CloseSearchAll">
+        <ChildContent>
+            @if (count == 0)
+            {
+                <p class="mb-0">
+                    There is nothing to search: every released movie you want has a release, is downloading, or was searched in the
+                    last 24 hours.
+                </p>
+            }
+            else
+            {
+                <p>
+                    This searches <strong>@count.ToString("N0") @(count == 1 ? "movie" : "movies")</strong> one by one: the
+                    released ones without a release so far, except those searched in the last 24 hours.
+                </p>
+                <p class="mb-0">
+                    It searches without a pause and counts towards your indexers' limits. It goes on when you leave this page; you can cancel it on <a href="/system/tasks">System &gt; Tasks</a>.
+                </p>
+            }
+        </ChildContent>
+        <FooterContent>
+            <button type="button" class="btn btn-outline-secondary" @onclick="CloseSearchAll" disabled="@startingSearchAll">@(count == 0 ? "Close" : "Cancel")</button>
+            @if (count > 0)
+            {
+                <button type="button" class="btn btn-primary" id="missing-search-all-confirm" @onclick="SearchAllAsync" disabled="@startingSearchAll">Search</button>
+            }
+        </FooterContent>
+    </ModalShell>
+}
+
 <ProwlarrSearchModal Movie="selectedMovie" Show="showSearchModal" OnClose="CloseSearch" />
 
 @code {
@@ -146,6 +187,13 @@ else if (loaded && total == 0)
     private string? loadError;
     private Movie? selectedMovie;
     private bool showSearchModal;
+    // Whether a run of the search for wanted movies is going, a regular one or "Search all": there is only ever one.
+    private bool searching;
+    // Set while the confirmation of "Search all" is open.
+    private int? searchAllCount;
+    private bool startingSearchAll;
+    // Never disposed itself, so a late task change can still read its token; without a timer it holds nothing to release.
+    private readonly CancellationTokenSource disposed = new();
 
     private const string ViewStateCookieName = "javbuddy-missing-view";
 
@@ -177,6 +225,41 @@ else if (loaded && total == 0)
 
     private void CloseSearch() => showSearchModal = false;
 
+    private Task AskSearchAllAsync() => UiGuard.RunAsync(
+        async () => searchAllCount = await WantedReleases.CountSearchAllAsync(), Logger, e => loadError = e, "Could not look up the movies to search");
+
+    private void CloseSearchAll() => searchAllCount = null;
+
+    private async Task SearchAllAsync()
+    {
+        startingSearchAll = true;
+        await UiGuard.RunAsync(async () =>
+        {
+            if (!await TaskLauncher.QueueWantedSearchAllAsync()) loadError = "Wanted movies are being searched already. Try again when that run is done.";
+        }, Logger, e => loadError = e, "Could not start the search");
+        startingSearchAll = false;
+        searchAllCount = null;
+        OnTasksChanged();
+    }
+
+    private void OnTasksChanged() => UiGuard.Dispatch(InvokeAsync, async () =>
+    {
+        if (searching || !TaskTracker.IsRunning(WantedReleaseSearchTask.TaskName)) return;
+        searching = true;
+        StateHasChanged();
+        try
+        {
+            // The last change of a run is raised just before it counts as ended.
+            await TaskTracker.WaitUntilIdleAsync(WantedReleaseSearchTask.TaskName, disposed.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        searching = false;
+        StateHasChanged();
+    }, Logger, "Following the search for wanted movies");
+
     protected override async Task OnInitializedAsync()
     {
         viewState = new(ServiceProvider, ViewStateCookieName, "missing-view-state");
@@ -186,6 +269,8 @@ else if (loaded && total == 0)
             WantedReleaseNotifier.Changed += OnReleasesChangedElsewhere;
             // A movie being downloaded isn't available any more.
             TorrentChangeNotifier.Changed += OnReleasesChangedElsewhere;
+            TaskChangeNotifier.Changed += OnTasksChanged;
+            OnTasksChanged();
         }
 
         if (CompressedJson.FromHandoverBytes<MissingFirstScreen>(PrerenderedFirstScreen, Logger) is { } prerendered)
@@ -271,6 +356,8 @@ else if (loaded && total == 0)
     {
         WantedReleaseNotifier.Changed -= OnReleasesChangedElsewhere;
         TorrentChangeNotifier.Changed -= OnReleasesChangedElsewhere;
+        TaskChangeNotifier.Changed -= OnTasksChanged;
+        disposed.Cancel();
         viewState?.Dispose();
     }
 }

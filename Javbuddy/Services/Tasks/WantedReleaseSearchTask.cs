@@ -14,15 +14,19 @@ public sealed class WantedReleaseSearchTask(
     IProwlarrClient prowlarr,
     IReleaseSearchService releaseSearch,
     IWantedReleaseService wantedReleases,
+    WantedReleaseOptionsCache optionsCache,
     TimeProvider timeProvider) : IScheduledTask
 {
     public const string TaskName = "Wanted Release Search";
 
-    /// <summary>The most movies one run searches on their own.</summary>
-    public const int SearchesPerRun = 10;
-
-    /// <summary>The wait before each of those searches.</summary>
+    /// <summary>The wait before each search of a regular run.</summary>
     public static readonly TimeSpan Pause = TimeSpan.FromSeconds(30);
+
+    /// <summary>How many searches in a row may fail before "Search all" gives up: one slow answer must not end a run of hours.</summary>
+    private const int FailuresInARowOfAll = 3;
+
+    /// <summary>Searches every wanted movie that has no release yet, whether or not it is due, one right after the other ("Search all" on Missing).</summary>
+    public bool All { get; set; }
 
     public string Name => TaskName;
 
@@ -30,17 +34,16 @@ public sealed class WantedReleaseSearchTask(
 
     public string Description =>
         "Looks through Prowlarr for releases of the movies you want and shows on Missing which ones can be grabbed. " +
-        $"Checks the newest releases, then searches up to {SearchesPerRun} movies one by one. Does nothing until it is turned on in Settings > Connections > Prowlarr.";
+        "Checks the newest releases, then searches some movies one by one; Search all on Missing searches every one without a release. Does nothing until it is turned on in Settings > Connections > Prowlarr.";
 
     public string? OffSummary => "the search for wanted movies is off (turn it on in Settings > Connections > Prowlarr)";
 
-    public TimeSpan GetInterval() => TimeSpan.FromHours(1);
+    public TimeSpan GetInterval() => optionsCache.Interval;
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
-        if (!await wantedReleases.IsEnabledAsync(ct)) return OffSummary;
+        if (await wantedReleases.GetOptionsAsync(ct) is not { } options) return OffSummary;
 
-        List<(int Id, string Code)> due;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             // A movie that is wanted again later starts over.
@@ -49,60 +52,70 @@ public sealed class WantedReleaseSearchTask(
         }
 
         progress.Report(new TaskProgress(0, null, "Checking the newest releases"));
-        var newest = await prowlarr.SearchAsync("", ct);
+        var newest = await prowlarr.SearchAsync("", options.Indexers, ct);
         // Prowlarr can't be reached or refuses: the searches would only fail too.
         if (!newest.Success) throw new InvalidOperationException(newest.ErrorMessage ?? "Prowlarr's newest releases could not be read.");
         var available = await wantedReleases.RecordNewestAsync(newest.Releases ?? [], ct);
+        var newestReadAt = timeProvider.GetUtcNow();
+        if (!newest.AnyIndexerSearched) return Summary(0, 0, available) + NoIndexer;
 
+        List<(int Id, string Code)> movies;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            due = await LoadDueAsync(db, ct);
+            movies = await WantedReleaseService.LoadToSearchAsync(db, options, All, timeProvider.GetUtcNow().UtcDateTime, ct);
         }
 
-        var searched = 0;
-        foreach (var (id, code) in due)
+        var (searched, failed, failedInARow) = (0, 0, 0);
+        string? lastError = null;
+        InvalidOperationException Stopped() => new($"Stopped after {searched} of {movies.Count} searches: {lastError ?? "the search failed"}");
+        for (var i = 0; i < movies.Count; i++)
         {
-            progress.Report(new TaskProgress(searched, due.Count, "Searching wanted movies"));
-            await Task.Delay(Pause, timeProvider, ct);
+            var (id, code) = movies[i];
+            progress.Report(new TaskProgress(i, movies.Count, All ? "Searching all wanted movies" : "Searching wanted movies"));
+            // The user asked for "Search all" and waits for it: the next search starts when the last one is answered.
+            if (!All) await Task.Delay(Pause, timeProvider, ct);
             // Both can have changed in the minutes a run takes.
-            if (!await wantedReleases.IsEnabledAsync(ct)) return $"{Summary(searched, available)}; stopped because the search was turned off";
+            if (await wantedReleases.GetOptionsAsync(ct) is not { } current) return $"{Summary(searched, failed, available)}; stopped because the search was turned off";
+            options = current;
             if (!await IsWantedAsync(id, ct)) continue;
-            await MarkTriedAsync(id, ct);
+
+            // The regular runs wait for this one, which can take many hours.
+            if (All && timeProvider.GetUtcNow() - newestReadAt >= options.Interval)
+            {
+                newestReadAt = timeProvider.GetUtcNow();
+                var newer = await prowlarr.SearchAsync("", options.Indexers, ct);
+                available += await wantedReleases.RecordNewestAsync(newer.Releases ?? [], ct);
+            }
 
             var before = await wantedReleases.GetAvailableAsync(id, ct);
-            var result = await releaseSearch.SearchAsync(code, ct);
+            // Found meanwhile.
+            if (All && before is not null) continue;
+            await MarkTriedAsync(id, ct);
+
+            var result = await releaseSearch.SearchWantedAsync(code, ct);
             if (result.Releases is null)
             {
-                throw new InvalidOperationException($"Stopped after {searched} of {due.Count} searches: {result.ErrorMessage ?? "the search failed"}");
+                failed++;
+                failedInARow++;
+                lastError = result.ErrorMessage;
+                if (failedInARow == (All ? FailuresInARowOfAll : 1)) throw Stopped();
+                continue;
             }
-            if (!result.AnyIndexerSearched)
-            {
-                return $"{Summary(searched, available)}; stopped because Prowlarr has no indexer it can search right now";
-            }
+            if (!result.AnyIndexerSearched) return Summary(searched, failed, available) + NoIndexer;
 
+            failedInARow = 0;
             searched++;
             if (before is null && await wantedReleases.GetAvailableAsync(id, ct) is not null) available++;
         }
-        progress.Report(new TaskProgress(searched, due.Count, "Searching wanted movies"));
-        return Summary(searched, available);
+        if (failed > 0 && searched == 0) throw Stopped();
+        progress.Report(new TaskProgress(movies.Count, movies.Count, All ? "Searching all wanted movies" : "Searching wanted movies"));
+        return Summary(searched, failed, available);
     }
 
-    private static string Summary(int searched, int available) => $"searched {searched}, {available} newly available";
+    private const string NoIndexer = "; stopped because Prowlarr has no indexer it can search right now";
 
-    private async Task<List<(int Id, string Code)>> LoadDueAsync(AppDbContext db, CancellationToken ct)
-    {
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        var movies = await WantedReleaseService.Wanted(db).Select(m => new { m.Id, m.Code, m.MetaReleaseDate }).ToListAsync(ct);
-        var checks = await db.MovieReleaseChecks.AsNoTracking().ToDictionaryAsync(c => c.MovieId, ct);
-        return [.. movies
-            .Select(m => (m.Id, m.Code, m.MetaReleaseDate, Check: checks.GetValueOrDefault(m.Id)))
-            .Where(m => WantedReleaseRules.IsDue(m.MetaReleaseDate, m.Check, now))
-            // By the last try, not the last answer: a movie whose search keeps failing would otherwise always come first.
-            .OrderBy(m => m.Check?.LastTriedAt ?? m.Check?.LastSearchedAt ?? DateTime.MinValue)
-            .ThenBy(m => m.Id)
-            .Take(SearchesPerRun)
-            .Select(m => (m.Id, m.Code))];
-    }
+    private static string Summary(int searched, int failed, int available) =>
+        $"searched {searched}, {(failed > 0 ? $"{failed} failed, " : "")}{available} newly available";
 
     private async Task<bool> IsWantedAsync(int movieId, CancellationToken ct)
     {
