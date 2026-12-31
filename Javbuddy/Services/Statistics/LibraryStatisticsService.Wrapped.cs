@@ -259,7 +259,8 @@ public sealed partial class LibraryStatisticsService
     {
         var local = db.Movies.AsNoTracking().Where(m => m.LocalFileSizeBytes != null);
         var added = await local.Where(m => m.FileAddedAt >= from && m.FileAddedAt < to)
-            .Select(m => new { m.Id, FileAddedAt = m.FileAddedAt!.Value, m.MetaStudio })
+            .OrderBy(m => m.FileAddedAt).ThenBy(m => m.Id)
+            .Select(m => new { m.Id, m.Code, FileAddedAt = m.FileAddedAt!.Value, m.MetaStudio, IsNewFavorite = m.IsFavorite && m.FavoritedAt >= from && m.FavoritedAt < to })
             .ToListAsync(ct);
         if (added.Count < WrappedLimits.MoviesAdded) return null;
 
@@ -278,22 +279,37 @@ public sealed partial class LibraryStatisticsService
         var studio = added.Where(m => !string.IsNullOrWhiteSpace(m.MetaStudio)).GroupBy(m => m.MetaStudio!)
             .Select(g => (Name: g.Key, Count: g.Count())).OrderByDescending(s => s.Count).ThenBy(s => s.Name, StringComparer.Ordinal).FirstOrDefault();
 
+        var waiting = added.Where(m => !firstPlays.ContainsKey(m.Id)).Select(m => m.Id).ToHashSet();
+        var favoriteMovies = await db.Movies.CountAsync(m => m.IsFavorite && m.FavoritedAt >= from && m.FavoritedAt < to, ct);
+        var favoriteActors = await db.Actors.CountAsync(a => a.IsFavorite && a.FavoritedAt >= from && a.FavoritedAt < to, ct);
+        var freed = await FreedInYearAsync(db, input.Start, ct);
+        WrappedFact?[] facts =
+        [
+            waiting.Count == 0 ? null : new WrappedFact($"{waiting.Count:N0}", "not watched yet", Added: waiting),
+            favoriteMovies == 0 ? null : new WrappedFact(
+                $"{favoriteMovies:N0}", favoriteMovies == 1 ? "new favorite movie" : "new favorite movies",
+                // They may all be older ones.
+                Added: added.Where(m => m.IsNewFavorite).Select(m => m.Id).ToHashSet() is { Count: > 0 } favorite ? favorite : null),
+            favoriteActors == 0 ? null : new WrappedFact($"{favoriteActors:N0}", favoriteActors == 1 ? "new favorite actor" : "new favorite actors"),
+            freed == 0 ? null : new WrappedFact(ByteSizeFormatter.Format(freed), "freed by deleting and trimming"),
+        ];
+
         return new WrappedLibrary(
-            added.Count,
-            added.Count(m => firstPlays.ContainsKey(m.Id)),
-            await db.Movies.CountAsync(m => m.IsFavorite && m.FavoritedAt >= from && m.FavoritedAt < to, ct),
-            await db.Actors.CountAsync(a => a.IsFavorite && a.FavoritedAt >= from && a.FavoritedAt < to, ct),
-            await FreedInYearAsync(db, input.Start, ct),
+            [.. added.Select(m => new WrappedAdded(m.Id, m.Code, Local(m.FileAddedAt), firstPlays.TryGetValue(m.Id, out var first) ? first : null))],
+            before >= 50 && after - before >= before * 0.1 ? (before, after) : null,
+            [.. facts.OfType<WrappedFact>()],
             WrappedInput.Best(
                 typical == 0 ? null : new WrappedExtra(WrappedText.Span(TimeSpan.FromDays(typical)), "typically from added to first play", 30 / typical),
                 new WrappedExtra(WrappedText.Count(unplayed, "favorite"), "marked this year, not played yet", unplayed),
                 new WrappedExtra(ByteSizeFormatter.Format(downloaded), "downloaded", downloaded / (250.0 * 1024 * 1024 * 1024)),
-                before < 50 ? null : new WrappedExtra($"{before:N0} to {after:N0}", "movies in your library", (after - before) / (before * 0.1)),
-                new WrappedExtra(WrappedText.Count(busiest.Count, "movie"), $"arrived on {WrappedText.Day(busiest.Day)}", busiest.Count / 5.0),
-                studio.Name is null ? null : new WrappedExtra(WrappedText.Count(studio.Count, "movie"), $"added from {studio.Name}", studio.Count / 5.0)));
+                new WrappedExtra(
+                    WrappedText.Count(busiest.Count, "movie"), $"arrived on {WrappedText.Day(busiest.Day)}", busiest.Count / 5.0,
+                    Added: added.Where(m => Local(m.FileAddedAt).Date == busiest.Day).Select(m => m.Id).ToHashSet()),
+                studio.Name is null ? null : new WrappedExtra(
+                    WrappedText.Count(studio.Count, "movie"), $"added from {studio.Name}", studio.Count / 5.0,
+                    Added: added.Where(m => m.MetaStudio == studio.Name).Select(m => m.Id).ToHashSet())));
     }
 
-    // As the Storage tab counts it: only what is still saved, in the months from the given one on.
     private async Task<long> FreedInYearAsync(AppDbContext db, DateTime january, CancellationToken ct)
     {
         var deletions = await ComputeDeletionsAsync(db, january, ct);

@@ -55,7 +55,7 @@
 .wr-theme-clips { --wr-bg: #f7b5cd; --wr-ink: #2a0714; --wr-hi: #c2185b; --wr-dim: #7a3350; }
 .wr-theme-taste { --wr-bg: #ff8c42; --wr-ink: #1f0d00; --wr-hi: #fff3d6; --wr-dim: #6b3200; }
 .wr-theme-discoveries { --wr-bg: #ece4dc; --wr-ink: #1c1315; --wr-hi: #b3263a; --wr-dim: #6d5a56; }
-.wr-theme-library { --wr-bg: #2a2d34; --wr-ink: #f3f4f6; --wr-hi: #2fd07a; --wr-dim: #aeb4c0; }
+.wr-theme-library { --wr-bg: #17181c; --wr-ink: #f3f1ec; --wr-hi: #ffb547; --wr-dim: #aeb0b8; }
 .wr-theme-records { --wr-bg: #5b1220; --wr-ink: #ffeedd; --wr-hi: #ffb547; --wr-dim: #dca9a4; }
 .wr-theme-viewer { --wr-bg: #0c0c0e; --wr-ink: #fff6e0; --wr-hi: #ffd23f; --wr-dim: #a9a392; }
 
@@ -450,6 +450,7 @@
 .wr-tall ::deep .wr-month-story { margin-top: 8px; font-size: 14px; }
 
 .wr-card ::deep .wr-entrance-waits *,
+.wr-card ::deep .wr-entrance-waits *::before,
 .wr-card ::deep .wr-late { animation-play-state: paused !important; }
 
 /* From January on: a bar rises, then its movie and actor come in. The best month gets its full color last. */
@@ -852,11 +853,50 @@
     from { color: transparent; text-shadow: none; }
 }
 
-/* Library */
-.wr-card ::deep .wr-added { display: grid; gap: 5px; margin-top: 34px; }
-.wr-tall ::deep .wr-added { gap: 4px; margin-top: 24px; }
-.wr-card ::deep .wr-added i { aspect-ratio: 2 / 3; background: color-mix(in srgb, var(--wr-ink) 18%, transparent); }
-.wr-card ::deep .wr-added .wr-top { background: var(--wr-hi); }
+/* Library: the added movies, one after the other */
+.wr-card ::deep .wr-growing { display: contents; }
+.wr-wide ::deep .wr-growing h2 { font-size: 46px; white-space: nowrap; }
+.wr-tall ::deep .wr-growing h2 { font-size: 32px; }
+.wr-tall ::deep .wr-growing h2.wr-long { font-size: 28px; }
+.wr-card ::deep .wr-added { position: relative; display: grid; gap: 6px; }
+.wr-wide ::deep .wr-added { position: absolute; left: 56px; top: 154px; }
+.wr-tall ::deep .wr-added { margin-top: 14px; }
+.wr-card ::deep .wr-tile { position: relative; display: block; min-width: 0; transition: opacity 0.2s; }
+.wr-card ::deep .wr-tile .wr-face-photo { height: 100%; border-radius: 2px; }
+.wr-card ::deep .wr-tile-new .wr-face-photo { filter: grayscale(1) brightness(0.42); }
+.wr-card ::deep .wr-tile > b { position: absolute; left: 0; top: 0; padding: 0 5px 1px 0; background: var(--wr-bg); font-size: 12px; line-height: 17px; }
+.wr-tall ::deep .wr-tile > b { font-size: 10px; line-height: 14px; }
+.wr-card ::deep .wr-tile-off { opacity: 0.16; }
+.wr-card ::deep .wr-tile:focus-visible { outline: 3px solid var(--wr-ink); outline-offset: 1px; }
+@media (hover: hover) {
+    .wr-card ::deep .wr-tile:hover .wr-face-photo { box-shadow: 0 0 0 3px var(--wr-hi); }
+}
+.wr-card ::deep .wr-tile-info { position: absolute; z-index: 3; padding: 8px 8px 9px; background: var(--wr-ink); color: #17181c; box-shadow: 0 14px 34px rgb(0 0 0 / 0.6); pointer-events: none; }
+.wr-card ::deep .wr-tile-info > b, .wr-card ::deep .wr-tile-info > span { display: block; font-size: 13.5px; line-height: 1.35; }
+.wr-card ::deep .wr-tile-info > b { margin-top: 6px; font-size: 16px; }
+.wr-tall ::deep .wr-tile-info > b { font-size: 13.5px; }
+.wr-tall ::deep .wr-tile-info > span { font-size: 11px; }
+.wr-card ::deep .wr-tile-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.wr-wide ::deep .wr-growing .wr-push { bottom: 30px; }
+.wr-wide ::deep .wr-growing .wr-facts { gap: 12px 24px; }
+.wr-tall ::deep .wr-growing .wr-facts { gap: 9px 10px; }
+.wr-wide ::deep .wr-growing .wr-fact b { font-size: 25px; }
+.wr-wide ::deep .wr-growing .wr-fact > span { font-size: 15px; }
+.wr-tall ::deep .wr-growing .wr-fact b { font-size: 18px; }
+.wr-tall ::deep .wr-growing .wr-fact > span { font-size: 11.5px; }
+.wr-card ::deep .wr-growing button.wr-fact b { text-decoration: underline 2px color-mix(in srgb, var(--wr-ink) 40%, transparent); text-underline-offset: 4px; }
+.wr-tall ::deep .wr-growing button.wr-fact b { text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.wr-card ::deep .wr-growing .wr-counts { display: inline; color: inherit; font-size: inherit; font-variant-numeric: tabular-nums; }
+.wr-card ::deep .wr-counts::before { --wr-count: var(--wr-to); counter-reset: movies var(--wr-count); content: counter(movies); }
+
+/* In the order they arrived in, while the library grows. See wrapped-month-unrolls, and the taste card for why the colors fade. */
+.wr-card ::deep .wr-tile .wr-face-photo { animation: wrapped-movie-rises 0.35s calc(0.2s + var(--wr-turn) * var(--wr-step)) backwards ease-out; }
+.wr-card ::deep .wr-tile > b { animation: wrapped-color-shows 0.2s calc(0.4s + var(--wr-turn) * var(--wr-step)) backwards; }
+.wr-card ::deep .wr-counts::before { animation: wrapped-library-counts calc(var(--wr-tiles) * var(--wr-step) + 0.3s) 0.2s backwards linear; }
+
+@keyframes wrapped-library-counts {
+    from { --wr-count: var(--wr-from); }
+}
 
 /* Records */
 .wr-wide ::deep .wr-records { bottom: 30px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 56px; }
@@ -900,5 +940,5 @@
 
 @media (prefers-reduced-motion: reduce) {
     .wr-story { transition: none; }
-    .wr-card, .wr-card ::deep *, .wr-card.wr-turned { animation: none !important; transition: none !important; }
+    .wr-card, .wr-card ::deep *, .wr-card ::deep *::before, .wr-card.wr-turned { animation: none !important; transition: none !important; }
 }

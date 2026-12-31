@@ -34,7 +34,8 @@ public sealed record WrappedMovie(string Code, bool Deleted, int Plays = 0);
 /// <param name="Together">The movies it is about, which the Actors and Taste cards show.</param>
 /// <param name="Label">What stands above the value, in the recipe on the Taste card.</param>
 /// <param name="Meaning">What the label says in plain words, which takes its place once the fact is pointed at.</param>
-public sealed record WrappedFact(string Value, string Text, WrappedDays? Days = null, WrappedTogether? Together = null, string? Label = null, string? Meaning = null);
+/// <param name="Added">The ids of the added movies it is about, which the Library card lights up.</param>
+public sealed record WrappedFact(string Value, string Text, WrappedDays? Days = null, WrappedTogether? Together = null, string? Label = null, string? Meaning = null, IReadOnlySet<int>? Added = null);
 
 /// <summary>Days of the year, the last one included.</summary>
 /// <param name="Watched">Only those with something watched.</param>
@@ -42,7 +43,7 @@ public sealed record WrappedDays(DateTime From, DateTime To, bool Watched = fals
 
 /// <summary>A fact that shows only when it is worth telling.</summary>
 /// <param name="Score">How far it is above the least it needs: below 1 it is left out, and the highest ones show.</param>
-public sealed record WrappedExtra(string Value, string Text, double Score, WrappedDays? Days = null, WrappedTogether? Together = null, string? Label = null, string? Meaning = null);
+public sealed record WrappedExtra(string Value, string Text, double Score, WrappedDays? Days = null, WrappedTogether? Together = null, string? Label = null, string? Meaning = null, IReadOnlySet<int>? Added = null);
 
 /// <param name="ChangePercent">Against the same days of the year before; null when the history doesn't cover those.</param>
 public sealed record WrappedTime(
@@ -115,9 +116,13 @@ public sealed record WrappedNewActor(ActorStat Actor, DateTime FirstWatched, Wra
 /// <summary>A movie on the cover of the magazine.</summary>
 public sealed record WrappedStory(WrappedMovie Movie, string Title, string Text);
 
-/// <param name="Watched">How many of the <paramref name="Added"/> were played by the end of the year.</param>
-/// <param name="FreedBytes">By deleting movies and removing scenes, as far as it is still saved.</param>
-public sealed record WrappedLibrary(int Added, int Watched, int FavoriteMovies, int FavoriteActors, long FreedBytes, IReadOnlyList<WrappedFact> Extras);
+/// <param name="Added">Those still in the library, in the order they arrived in.</param>
+/// <param name="Growth">How many movies it held before and after, when it grew by enough to tell.</param>
+/// <param name="Facts">The new favorites, what isn't watched yet and the freed space.</param>
+public sealed record WrappedLibrary(IReadOnlyList<WrappedAdded> Added, (int Before, int After)? Growth, IReadOnlyList<WrappedFact> Facts, IReadOnlyList<WrappedFact> Extras);
+
+/// <param name="FirstWatched">By the end of the year, or null.</param>
+public sealed record WrappedAdded(int Id, string Code, DateTime AddedAt, DateTime? FirstWatched);
 
 /// <param name="Detail">The day or the movie; null when there is none to tell.</param>
 public sealed record WrappedRecord(string Value, string Text, string? Detail);

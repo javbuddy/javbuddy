@@ -1,9 +1,10 @@
 @using Javbuddy.Services.Statistics.Wrapped
 
 <div class="wr-facts" style="@($"grid-template-columns:repeat({Columns},minmax(0,1fr))")">
+    @First
     @foreach (var fact in Facts)
     {
-        if (OnPick.HasDelegate && (fact.Days is not null || fact.Together is not null))
+        if (OnPick.HasDelegate && (fact.Days is not null || fact.Together is not null || fact.Added is not null))
         {
             <button type="button" class="wr-fact" aria-pressed="@(fact == Picked ? "true" : "false")" @onclick="() => OnPick.InvokeAsync(fact)"
                     @onpointerenter="e => PointAsync(e, fact)" @onpointerleave="e => PointAsync(e, null)">@Body(fact)</button>
@@ -17,6 +18,9 @@
 
 @code {
     [Parameter, EditorRequired] public IEnumerable<WrappedFact> Facts { get; set; } = [];
+
+    /// <summary>What stands before them, such as one drawn in another way.</summary>
+    [Parameter] public RenderFragment? First { get; set; }
 
     [Parameter] public int Columns { get; set; } = 2;
 

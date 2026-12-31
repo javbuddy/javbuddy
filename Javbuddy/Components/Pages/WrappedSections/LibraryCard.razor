@@ -1,28 +1,123 @@
+@using Javbuddy.Components.Pages.MoviesSections
 @using Javbuddy.Services.Statistics.Wrapped
-@inherits WrappedCard
+@inherits EntranceCard
 
-<h2>You added @Library.Added.ToString("N0") movies and watched @(Library.Watched == Library.Added ? "all" : Library.Watched == 0 ? "none" : Library.Watched.ToString("N0")) of them</h2>
-<div class="wr-added" style="@($"grid-template-columns:repeat({Columns},1fr)")" aria-hidden="true">
-    @for (var i = 0; i < Shown; i++)
-    {
-        <i class="@(i < Math.Round((double)Shown * Library.Watched / Library.Added) ? "wr-top" : null)"></i>
-    }
+<div @ref="Pictures" class="wr-growing @Entrance" style="--wr-step:@FormattableString.Invariant($"{Math.Min(0.06, LongestEntrance / Tiles.Count):0.####}s");--wr-tiles:@Tiles.Count">
+    <h2 class="@(Library.Added.Count >= 100 ? "wr-long" : null)">You added @Library.Added.Count.ToString("N0") movies and watched @(Watched == Library.Added.Count ? "all" : Watched == 0 ? "none" : Watched.ToString("N0"))</h2>
+    <div class="wr-added" style="grid-template-columns:repeat(@Columns,@Px(TileWidth));grid-auto-rows:@Px(TileHeight)" @onpointerleave="() => pointed = null">
+        @foreach (var (index, tile) in Tiles.Index())
+        {
+            @* Without a mouse to point with, the first tap only picks: see tapsTwice in Wrapped.razor.js. *@
+            <a @key="tile[0].Id" class="wr-tile @(tile.Count(m => m.FirstWatched is not null) * 2 < tile.Length ? "wr-tile-new" : null) @Look(tile)" href="@($"/movies/{Uri.EscapeDataString(tile[0].Code)}")" data-taps-twice
+               style="--wr-turn:@index" aria-label="@tile[0].Code" @onpointerenter="e => Point(e, index)" @onfocus="() => (pointed, picked) = (null, index)" @onblur="() => picked = null" @onclick="() => picked = index">
+                <span class="wr-face-photo wr-tone-@(index % 5)"><img class="wr-cover-image" src="@MoviePosterText.ThumbUrl(tile[0].Code, null)" alt="" decoding="sync" onerror="this.style.visibility='hidden'" /></span>
+                @if (TileWidth >= 36 && (index == 0 || Tiles[index - 1][0].AddedAt.Month != tile[0].AddedAt.Month))
+                {
+                    <b>@WrappedText.ShortMonth(tile[0].AddedAt.Month)</b>
+                }
+            </a>
+        }
+        @if ((pointed ?? picked) is { } at && at < Tiles.Count)
+        {
+            var tile = Tiles[at];
+            <div class="wr-tile-info" style="@InfoPlace(at)" data-not-saved>
+                <div class="@(tile.Length == 1 ? null : "wr-tile-group")">
+                    @foreach (var (index, movie) in tile.Take(6).Index())
+                    {
+                        <WrappedCover @key="movie.Id" Movie="new WrappedMovie(movie.Code, false)" Tone="index" Linked="false" Preloaded />
+                    }
+                </div>
+                @if (tile.Length == 1)
+                {
+                    <b>@tile[0].Code</b>
+                    <span>Added @Day(tile[0].AddedAt)</span>
+                    <span>@(tile[0].FirstWatched is { } first ? $"First watched {Day(first)}" : "Not watched yet")</span>
+                }
+                else
+                {
+                    <b>@WrappedText.Count(tile.Length, "movie")</b>
+                    <span>@Day(tile[0].AddedAt)@(tile[0].AddedAt.Date == tile[^1].AddedAt.Date ? null : $" to {Day(tile[^1].AddedAt)}")</span>
+                    <span>@(tile.Count(m => m.FirstWatched is not null) is > 0 and var watched ? $"{watched}" : "None") watched</span>
+                }
+            </div>
+        }
+    </div>
+    <div class="wr-push">
+        <WrappedFacts Facts="Facts" Columns="@(Tall ? 3 : 4)" Picked="lit" OnPick="fact => lit = lit == fact ? null : fact" OnPoint="fact => pointedFact = fact">
+            <First>
+                @if (Library.Growth is var (before, after))
+                {
+                    <div class="wr-fact">
+                        <b>@before.ToString("N0") to @if (after < 1000) { <span class="wr-counts" role="img" aria-label="@after" style="--wr-from:@before;--wr-to:@after"></span> } else { @after.ToString("N0") }</b>
+                        <span>movies in your library</span>
+                    </div>
+                }
+            </First>
+        </WrappedFacts>
+    </div>
 </div>
-<div class="wr-push"><WrappedFacts Facts="Facts" Columns="@(Tall ? 2 : 4)" /></div>
 
 @code {
+    private const double LongestEntrance = 2;
+
+    // Between the tiles, in pixels.
+    private const int Gap = 6;
+
+    private int? pointed;
+    private int? picked;
+    private WrappedFact? pointedFact;
+    private WrappedFact? lit;
+
     private WrappedLibrary Library => Recap.Library!;
 
-    // A square stands for several movies when there are too many to draw.
-    private int Shown => Math.Min(Library.Added, Tall ? 171 : 148);
+    private int Watched => Library.Added.Count(m => m.FirstWatched is not null);
 
-    private int Columns => Tall ? Shown > 60 ? 19 : 11 : 37;
+    private int Room => Tall ? 9 : 8;
 
-    private IEnumerable<WrappedFact> Facts =>
-        new[]
+    private IEnumerable<WrappedFact> Facts => Library.Facts.Concat(Library.Extras).Take(Library.Growth is null ? Room : Room - 1);
+
+    // Set with the parameters.
+    private List<WrappedAdded[]> Tiles { get; set; } = [];
+
+    private int Columns { get; set; }
+
+    private double TileWidth { get; set; }
+
+    private double TileHeight { get; set; }
+
+    /// <summary>A tile for each movie, or for several when there are too many to draw, as large as all of them fit.</summary>
+    protected override void OnParametersSet()
+    {
+        var (width, height, most) = Tall ? (342, 392, 120) : (1008, 306, 168);
+        Tiles = [.. Library.Added.Chunk((Library.Added.Count + most - 1) / most)];
+        // A cover may lose a little of its foot, but is never wider than it is high.
+        const double Flattest = 1.2, Poster = 1.5;
+        for (Columns = Tall ? 4 : 8; ; Columns++)
         {
-            Library.FavoriteMovies > 0 ? new WrappedFact($"{Library.FavoriteMovies:N0}", Library.FavoriteMovies == 1 ? "new favorite movie" : "new favorite movies") : null,
-            Library.FavoriteActors > 0 ? new WrappedFact($"{Library.FavoriteActors:N0}", Library.FavoriteActors == 1 ? "new favorite actor" : "new favorite actors") : null,
-            Library.FreedBytes > 0 ? new WrappedFact(ByteSizeFormatter.Format(Library.FreedBytes), "freed by deleting and trimming") : null,
-        }.OfType<WrappedFact>().Concat(Library.Extras);
+            var rows = (Tiles.Count + Columns - 1) / Columns;
+            TileWidth = (width - Gap * (Columns - 1.0)) / Columns;
+            TileHeight = Math.Min(TileWidth * Poster, (height - Gap * (rows - 1.0)) / rows);
+            if (TileHeight >= TileWidth * Flattest) return;
+        }
+    }
+
+    private string? Look(WrappedAdded[] tile) => (pointedFact ?? lit)?.Added is { } added && !tile.Any(m => added.Contains(m.Id)) ? "wr-tile-off" : null;
+
+    // Beside its tile, on the side with the room for it, and within the card.
+    private string InfoPlace(int index)
+    {
+        var (width, height, end, lowest) = Tall ? (128, 236, 342, 420) : (170, 318, 1008, 420);
+        var left = index % Columns * (TileWidth + Gap);
+        var right = left + TileWidth + 10;
+        var top = Math.Clamp(index / Columns * (TileHeight + Gap) - 30, -60, lowest - height);
+        return $"left:{Px(right + width <= end ? right : Math.Max(0, left - width - 10))};top:{Px(top)};width:{width}px";
+    }
+
+    private string Day(DateTime day) => day.Year == Recap.Year ? WrappedText.Day(day) : $"{WrappedText.Day(day)}\u00a0{day.Year}";
+
+    // A finger enters with every tap, which picks already.
+    private void Point(PointerEventArgs e, int index)
+    {
+        if (e.PointerType == "mouse") pointed = index;
+    }
 }
