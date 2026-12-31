@@ -718,9 +718,14 @@
 .wr-tall ::deep .wr-recipe .wr-fact span { font-size: 12px; }
 .wr-tall ::deep .wr-recipe .wr-fact b { font-size: 18px; }
 .wr-tall ::deep .wr-recipe .wr-fact b.wr-long { font-size: 14px; line-height: 1.6; }
+.wr-card ::deep .wr-recipe .wr-fact-meaning { display: none; color: #b00f45; }
+.wr-card ::deep .wr-recipe button.wr-fact:is([aria-pressed=true], :focus-visible) .wr-fact-label { display: none; }
+.wr-card ::deep .wr-recipe button.wr-fact:is([aria-pressed=true], :focus-visible) .wr-fact-meaning { display: block; }
 .wr-card ::deep .wr-recipe button.wr-fact[aria-pressed=true] b { color: #b00f45; }
 @media (hover: hover) {
     .wr-card ::deep .wr-recipe button.wr-fact:hover b { color: #b00f45; }
+    .wr-card ::deep .wr-recipe button.wr-fact:hover .wr-fact-label { display: none; }
+    .wr-card ::deep .wr-recipe button.wr-fact:hover .wr-fact-meaning { display: block; }
 }
 
 .wr-wide ::deep .wr-cocktail .wr-together { left: 632px; top: auto; bottom: 44px; }

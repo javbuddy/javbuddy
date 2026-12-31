@@ -32,5 +32,5 @@
     private Task PointAsync(PointerEventArgs e, WrappedFact? fact) => e.PointerType == "mouse" ? OnPoint.InvokeAsync(fact) : Task.CompletedTask;
 
     private static RenderFragment Body(WrappedFact fact) =>
-        @<text>@if (fact.Label is not null) { <span class="wr-fact-label">@fact.Label</span> }<b class="@(fact.Value.Length > 14 ? "wr-long" : null)">@fact.Value</b><span>@fact.Text</span></text>;
+        @<text>@if (fact.Label is not null) { <span class="wr-fact-label">@fact.Label</span> }@if (fact.Meaning is not null) { <span class="wr-fact-meaning">@fact.Meaning</span> }<b class="@(fact.Value.Length > 14 ? "wr-long" : null)">@fact.Value</b><span>@fact.Text</span></text>;
 }

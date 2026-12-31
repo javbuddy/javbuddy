@@ -134,25 +134,25 @@ public static class WrappedFavorites
         if (tags.Count == 0) return null;
 
         var facts = new List<WrappedFact>();
-        AddTop(p => p.Director, "Shaken by");
-        AddTop(p => p.Studio, "From the bar of");
-        AddTop(p => p.Series, "With a splash of");
+        AddTop(p => p.Director, "Shaken by", "director");
+        AddTop(p => p.Studio, "From the bar of", "studio");
+        AddTop(p => p.Series, "With a splash of", "series");
         var vr = input.Playbacks.Where(p => p.IsVr == true).Sum(p => p.Seconds) / input.Seconds;
-        if (vr >= 0.005) facts.Add(new WrappedFact(WrappedText.Percent(vr), OfTheTime, Together: Together(input, "In VR", p => p.IsVr == true), Label: "Served in VR"));
+        if (vr >= 0.005) facts.Add(new WrappedFact(WrappedText.Percent(vr), OfTheTime, Together: Together(input, "Watched in VR", p => p.IsVr == true), Label: "Served in VR", Meaning: "Watched in VR"));
 
         var oldest = input.Playbacks.Where(p => p.ReleaseYear is >= 1950).MinBy(p => p.ReleaseYear);
         return new WrappedTaste(
-            [.. tags.Take(TopCount).Select(t => new WrappedShare(input.Tags[t.Key], t.Value, Tagged(input, t.Key)))],
+            [.. tags.Take(TopCount).Select((t, i) => new WrappedShare(input.Tags[t.Key], t.Value, Tagged(input, t.Key, i == 0 ? "your top tag" : $"your {WrappedText.Rank(i + 1)} tag")))],
             facts,
             WrappedInput.Best(
                 Grown(input),
                 Dropped(input),
                 oldest is null ? null : new WrappedExtra(
                     $"{oldest.ReleaseYear}", oldest.Code, (input.Year - oldest.ReleaseYear!.Value) / 10.0,
-                    Together: Together(input, $"Released in {oldest.ReleaseYear}", p => p.ReleaseYear == oldest.ReleaseYear), Label: "Oldest bottle"),
+                    Together: Together(input, $"Released in {oldest.ReleaseYear}", p => p.ReleaseYear == oldest.ReleaseYear), Label: "Oldest bottle", Meaning: "Oldest release"),
                 Studios(input)));
 
-        void AddTop(Func<WrappedPlayback, string?> name, string label)
+        void AddTop(Func<WrappedPlayback, string?> name, string label, string what)
         {
             var top = input.Playbacks.Where(p => !string.IsNullOrWhiteSpace(name(p)))
                 .GroupBy(p => name(p)!)
@@ -161,13 +161,13 @@ public static class WrappedFavorites
                 .FirstOrDefault();
             if (top.Name is null) return;
             facts.Add(new WrappedFact(
-                top.Name, $"{WrappedText.Percent(top.Seconds / input.Seconds)} {OfTheTime}", Together: Together(input, top.Name, p => name(p) == top.Name), Label: label));
+                top.Name, $"{WrappedText.Percent(top.Seconds / input.Seconds)} {OfTheTime}", Together: Together(input, $"{top.Name}, your top {what}", p => name(p) == top.Name), Label: label, Meaning: $"Top {what}"));
         }
     }
 
     private const string OfTheTime = "of the time";
 
-    private static WrappedTogether Tagged(WrappedInput input, int tag) => Together(input, input.Tags[tag], p => p.Tags.Contains(tag));
+    private static WrappedTogether Tagged(WrappedInput input, int tag, string what) => Together(input, $"{input.Tags[tag]}, {what}", p => p.Tags.Contains(tag));
 
     // How much of the time each known tag was in; a movie with two counts for both.
     private static Dictionary<int, double> Shares(WrappedInput input, IReadOnlyCollection<WrappedPlayback> playbacks)
@@ -186,19 +186,19 @@ public static class WrappedFavorites
         var early = input.Playbacks.Where(p => p.StartedAt < input.Start + third).ToList();
         var late = input.Playbacks.Where(p => p.StartedAt >= input.End - third).ToList();
         if (early.Count < LeastForShare || late.Count < LeastForShare) return null;
-        return Changed(input, Shares(input, early), Shares(input, late), "Stronger by the end");
+        return Changed(input, Shares(input, early), Shares(input, late), "Stronger by the end", "Tag, start to end of year");
     }
 
     private static WrappedExtra? Dropped(WrappedInput input)
     {
         if (!input.HasPreviousYear || input.Playbacks.Count < 2 * LeastForShare) return null;
         var before = input.PreviousYear.ToList();
-        return before.Count < 2 * LeastForShare ? null : Changed(input, Shares(input, input.Playbacks), Shares(input, before), "Weaker than last year", falling: true);
+        return before.Count < 2 * LeastForShare ? null : Changed(input, Shares(input, input.Playbacks), Shares(input, before), "Weaker than last year", "Tag, last year to this", falling: true);
     }
 
     /// <summary>The tag with the biggest jump from a low share to a high one of at least a tenth.</summary>
     /// <param name="falling">Tells it the other way round, from the high share to the low one.</param>
-    private static WrappedExtra? Changed(WrappedInput input, Dictionary<int, double> low, Dictionary<int, double> high, string label, bool falling = false)
+    private static WrappedExtra? Changed(WrappedInput input, Dictionary<int, double> low, Dictionary<int, double> high, string label, string meaning, bool falling = false)
     {
         var tag = high.Where(t => t.Value >= 0.1)
             // From next to nothing would make any tag an endless rise.
@@ -207,7 +207,7 @@ public static class WrappedFavorites
             .FirstOrDefault();
         if (tag.High == 0) return null;
         var (from, to) = falling ? (tag.High, tag.Low) : (tag.Low, tag.High);
-        return new WrappedExtra(input.Tags[tag.Id], $"{WrappedText.Percent(from)} to {WrappedText.Percent(to)}", tag.Times / 3, Together: Tagged(input, tag.Id), Label: label);
+        return new WrappedExtra(input.Tags[tag.Id], $"{WrappedText.Percent(from)} to {WrappedText.Percent(to)}", tag.Times / 3, Together: Tagged(input, tag.Id, falling ? "a tag you watched less" : "a tag you watched more"), Label: label, Meaning: meaning);
     }
 
     private static WrappedExtra? Studios(WrappedInput input)

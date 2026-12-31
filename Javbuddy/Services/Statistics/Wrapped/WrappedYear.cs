@@ -33,7 +33,8 @@ public sealed record WrappedMovie(string Code, bool Deleted, int Plays = 0);
 /// <param name="Days">Those it is about, which the calendar lights up.</param>
 /// <param name="Together">The movies it is about, which the Actors and Taste cards show.</param>
 /// <param name="Label">What stands above the value, in the recipe on the Taste card.</param>
-public sealed record WrappedFact(string Value, string Text, WrappedDays? Days = null, WrappedTogether? Together = null, string? Label = null);
+/// <param name="Meaning">What the label says in plain words, which takes its place once the fact is pointed at.</param>
+public sealed record WrappedFact(string Value, string Text, WrappedDays? Days = null, WrappedTogether? Together = null, string? Label = null, string? Meaning = null);
 
 /// <summary>Days of the year, the last one included.</summary>
 /// <param name="Watched">Only those with something watched.</param>
@@ -41,7 +42,7 @@ public sealed record WrappedDays(DateTime From, DateTime To, bool Watched = fals
 
 /// <summary>A fact that shows only when it is worth telling.</summary>
 /// <param name="Score">How far it is above the least it needs: below 1 it is left out, and the highest ones show.</param>
-public sealed record WrappedExtra(string Value, string Text, double Score, WrappedDays? Days = null, WrappedTogether? Together = null, string? Label = null);
+public sealed record WrappedExtra(string Value, string Text, double Score, WrappedDays? Days = null, WrappedTogether? Together = null, string? Label = null, string? Meaning = null);
 
 /// <param name="ChangePercent">Against the same days of the year before; null when the history doesn't cover those.</param>
 public sealed record WrappedTime(
