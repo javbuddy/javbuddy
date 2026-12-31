@@ -1,0 +1,29 @@
+@using Javbuddy.Services.Playback
+@using Javbuddy.Services.Statistics.Wrapped
+
+@* The movies of what is picked on the card. All of them are there from the start, so the next one's pictures are too. *@
+<div class="wr-together">
+    @foreach (var together in All)
+    {
+        <div @key="together" class="@(together == Shown ? null : "wr-together-off")">
+            <p><b>@together.Who</b><span>@Story(together)</span></p>
+            <div class="wr-together-movies">
+                @foreach (var (index, movie) in together.Movies.Index())
+                {
+                    <WrappedCover @key="movie.Code" Movie="movie" Tone="index" Preloaded />
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<WrappedTogether> All { get; set; } = [];
+
+    /// <summary>The one of them that shows.</summary>
+    [Parameter, EditorRequired] public WrappedTogether Shown { get; set; } = default!;
+
+    private static string Story(WrappedTogether together) => together.MovieCount == 1
+        ? $"1 movie, for {WatchTimeFormat.Format(together.MostSeconds)}"
+        : $"{WrappedText.Count(together.MovieCount, "movie")}, most watched {together.Movies[0].Code.Replace('-', '\u2011')} for {WatchTimeFormat.Format(together.MostSeconds)}";
+}

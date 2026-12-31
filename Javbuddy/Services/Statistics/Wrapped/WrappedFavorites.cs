@@ -73,7 +73,7 @@ public static class WrappedFavorites
         var top = actors.Take(TopCount).ToList();
         var topIds = top.Select(a => a.Id).ToHashSet();
         var topShare = input.Playbacks.Where(p => p.Actors.Overlaps(topIds)).Sum(p => p.Seconds) / input.Seconds;
-        return new WrappedActors([.. top.Select(a => new WrappedTopActor(a, Together(input, a.Name, a.Id)))], WrappedInput.Best(
+        return new WrappedActors([.. top.Select(a => new WrappedTopActor(a, Together(input, a.Name, p => p.Actors.Contains(a.Id))))], WrappedInput.Best(
             Pair(input),
             Climber(input, actors),
             actors.Count <= TopCount ? null : new WrappedExtra(WrappedText.Count(actors.Count, "actor"), $"your top {top.Count} took {WrappedText.Percent(topShare)} of the time", actors.Count / 20.0)));
@@ -100,13 +100,13 @@ public static class WrappedFavorites
         var (firstName, secondName) = (input.Actors[first].Name, input.Actors[second].Name);
         return new WrappedExtra(
             WrappedText.Count(together.Count, "movie"), $"with both {firstName} and {secondName}", together.Count / 3.0,
-            Together: Together(input, $"{firstName} and {secondName}", first, second));
+            Together: Together(input, $"{firstName} and {secondName}", p => p.Actors.Contains(first) && p.Actors.Contains(second)));
     }
 
-    private static WrappedTogether Together(WrappedInput input, string who, params int[] actors)
+    private static WrappedTogether Together(WrappedInput input, string who, Func<WrappedPlayback, bool> isIn)
     {
         const int Shown = 6;
-        var movies = WrappedInput.ByMovie(input.Playbacks.Where(p => p.Actors.IsSupersetOf(actors)))
+        var movies = WrappedInput.ByMovie(input.Playbacks.Where(isIn))
             .Select(g => (Movie: WrappedInput.Movie(g), Seconds: g.Sum(p => p.Seconds)))
             .OrderByDescending(m => m.Seconds)
             .ToList();
@@ -134,32 +134,40 @@ public static class WrappedFavorites
         if (tags.Count == 0) return null;
 
         var facts = new List<WrappedFact>();
-        AddTop(p => p.Studio, "top studio");
-        AddTop(p => p.Series, "top series");
-        AddTop(p => p.Director, "top director");
+        AddTop(p => p.Director, "Shaken by");
+        AddTop(p => p.Studio, "From the bar of");
+        AddTop(p => p.Series, "With a splash of");
         var vr = input.Playbacks.Where(p => p.IsVr == true).Sum(p => p.Seconds) / input.Seconds;
-        if (vr >= 0.005) facts.Add(new WrappedFact(WrappedText.Percent(vr), "in VR"));
+        if (vr >= 0.005) facts.Add(new WrappedFact(WrappedText.Percent(vr), OfTheTime, Together: Together(input, "In VR", p => p.IsVr == true), Label: "Served in VR"));
 
         var oldest = input.Playbacks.Where(p => p.ReleaseYear is >= 1950).MinBy(p => p.ReleaseYear);
         return new WrappedTaste(
-            [.. tags.Take(TopCount).Select(t => new WrappedShare(input.Tags[t.Key], t.Value))],
+            [.. tags.Take(TopCount).Select(t => new WrappedShare(input.Tags[t.Key], t.Value, Tagged(input, t.Key)))],
             facts,
             WrappedInput.Best(
                 Grown(input),
                 Dropped(input),
-                oldest is null ? null : new WrappedExtra($"{oldest.ReleaseYear}", $"oldest release you watched, {oldest.Code}", (input.Year - oldest.ReleaseYear!.Value) / 10.0),
+                oldest is null ? null : new WrappedExtra(
+                    $"{oldest.ReleaseYear}", oldest.Code, (input.Year - oldest.ReleaseYear!.Value) / 10.0,
+                    Together: Together(input, $"Released in {oldest.ReleaseYear}", p => p.ReleaseYear == oldest.ReleaseYear), Label: "Oldest bottle"),
                 Studios(input)));
 
-        void AddTop(Func<WrappedPlayback, string?> name, string text)
+        void AddTop(Func<WrappedPlayback, string?> name, string label)
         {
             var top = input.Playbacks.Where(p => !string.IsNullOrWhiteSpace(name(p)))
                 .GroupBy(p => name(p)!)
                 .Select(g => (Name: g.Key, Seconds: g.Sum(p => p.Seconds)))
                 .OrderByDescending(g => g.Seconds).ThenBy(g => g.Name, StringComparer.Ordinal)
                 .FirstOrDefault();
-            if (top.Name is not null) facts.Add(new WrappedFact(top.Name, $"{text}, {WrappedText.Percent(top.Seconds / input.Seconds)}"));
+            if (top.Name is null) return;
+            facts.Add(new WrappedFact(
+                top.Name, $"{WrappedText.Percent(top.Seconds / input.Seconds)} {OfTheTime}", Together: Together(input, top.Name, p => name(p) == top.Name), Label: label));
         }
     }
+
+    private const string OfTheTime = "of the time";
+
+    private static WrappedTogether Tagged(WrappedInput input, int tag) => Together(input, input.Tags[tag], p => p.Tags.Contains(tag));
 
     // How much of the time each known tag was in; a movie with two counts for both.
     private static Dictionary<int, double> Shares(WrappedInput input, IReadOnlyCollection<WrappedPlayback> playbacks)
@@ -178,19 +186,19 @@ public static class WrappedFavorites
         var early = input.Playbacks.Where(p => p.StartedAt < input.Start + third).ToList();
         var late = input.Playbacks.Where(p => p.StartedAt >= input.End - third).ToList();
         if (early.Count < LeastForShare || late.Count < LeastForShare) return null;
-        return Changed(input, Shares(input, early), Shares(input, late), "from the start of the year to its end");
+        return Changed(input, Shares(input, early), Shares(input, late), "Stronger by the end");
     }
 
     private static WrappedExtra? Dropped(WrappedInput input)
     {
         if (!input.HasPreviousYear || input.Playbacks.Count < 2 * LeastForShare) return null;
         var before = input.PreviousYear.ToList();
-        return before.Count < 2 * LeastForShare ? null : Changed(input, Shares(input, input.Playbacks), Shares(input, before), "since last year", falling: true);
+        return before.Count < 2 * LeastForShare ? null : Changed(input, Shares(input, input.Playbacks), Shares(input, before), "Weaker than last year", falling: true);
     }
 
     /// <summary>The tag with the biggest jump from a low share to a high one of at least a tenth.</summary>
     /// <param name="falling">Tells it the other way round, from the high share to the low one.</param>
-    private static WrappedExtra? Changed(WrappedInput input, Dictionary<int, double> low, Dictionary<int, double> high, string text, bool falling = false)
+    private static WrappedExtra? Changed(WrappedInput input, Dictionary<int, double> low, Dictionary<int, double> high, string label, bool falling = false)
     {
         var tag = high.Where(t => t.Value >= 0.1)
             // From next to nothing would make any tag an endless rise.
@@ -199,14 +207,14 @@ public static class WrappedFavorites
             .FirstOrDefault();
         if (tag.High == 0) return null;
         var (from, to) = falling ? (tag.High, tag.Low) : (tag.Low, tag.High);
-        return new WrappedExtra($"{WrappedText.Percent(from)} to {WrappedText.Percent(to)}", $"{input.Tags[tag.Id]}, {text}", tag.Times / 3);
+        return new WrappedExtra(input.Tags[tag.Id], $"{WrappedText.Percent(from)} to {WrappedText.Percent(to)}", tag.Times / 3, Together: Tagged(input, tag.Id), Label: label);
     }
 
     private static WrappedExtra? Studios(WrappedInput input)
     {
         var studios = Names(input.Playbacks);
         var added = input.HasHistory ? studios.Except(Names(input.Earlier), StringComparer.OrdinalIgnoreCase).Count() : 0;
-        return new WrappedExtra(WrappedText.Count(studios.Count, "studio"), added > 0 ? $"{added:N0} of them new to you" : "in what you watched", studios.Count / 10.0);
+        return new WrappedExtra(WrappedText.Count(studios.Count, "studio"), added > 0 ? $"{added:N0} of them new to you" : "all in one glass", studios.Count / 10.0, Label: "Bottles from");
 
         static HashSet<string> Names(IEnumerable<WrappedPlayback> playbacks) =>
             playbacks.Select(p => p.Studio).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToHashSet(StringComparer.OrdinalIgnoreCase);

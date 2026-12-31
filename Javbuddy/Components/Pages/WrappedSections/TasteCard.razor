@@ -1,13 +1,97 @@
-@inherits WrappedCard
+@using Javbuddy.Services.Statistics.Wrapped
+@inherits EntranceCard
 
-<h2>What you went for</h2>
-<div class="wr-tags">
-    @foreach (var (index, tag) in Recap.Taste!.Tags.Index())
+<div @ref="Pictures" class="wr-cocktail @Entrance" style="--wr-poured:@(Taste.Tags.Count)">
+    <h2>Your @Recap.Year cocktail</h2>
+    <div class="wr-drink" @onpointerleave="() => pointed = null">
+        <svg class="wr-glass" viewBox="0 0 260 450" aria-hidden="true">
+            <defs><clipPath id="wr-glass-inside"><path d="M36 40H224L200 434Q199 450 184 450H76Q61 450 60 434Z" /></clipPath></defs>
+            <path class="wr-straw" d="M150 300 196 -10" /><path class="wr-straw-stripes" d="M150 300 196 -10" />
+            <g clip-path="url(#wr-glass-inside)">
+                <rect class="wr-glass-empty" width="260" height="450" />
+                @foreach (var (index, layer) in Layers.Index())
+                {
+                    @* Each reaches a little under the one before it, or the glass would show between them. *@
+                    <rect class="wr-layer wr-mix-@index @Look(layer.Tag)" style="--wr-turn:@index" x="0" width="260" y="@Number(layer.Top)" height="@Number(layer.Height + (index == 0 ? 20 : 1))"
+                          @onpointerenter="e => Point(e, layer.Tag.Together)" @onclick="() => Pick(layer.Tag.Together)" />
+                }
+                <g class="wr-ice"><rect x="72" y="84" width="54" height="54" rx="9" transform="rotate(-14 99 111)" /><rect x="134" y="104" width="50" height="50" rx="9" transform="rotate(18 159 129)" /><rect x="88" y="152" width="46" height="46" rx="9" transform="rotate(8 111 175)" /></g>
+                <path class="wr-gleam" d="M62 60 78 420" />
+            </g>
+            <path class="wr-glass-edge" d="M36 36H224L200 434Q199 450 184 450H76Q61 450 60 434Z" />
+            <g class="wr-slice" transform="translate(46 44) rotate(-18)"><circle r="37" /><circle r="28" /><path d="M0-26V26M-26 0H26M-18-18 18 18M18-18-18 18" /></g>
+        </svg>
+        @foreach (var (index, layer) in Layers.Index())
+        {
+            <button @key="layer.Tag" type="button" class="wr-pour @Look(layer.Tag)" style="--wr-turn:@index;top:@Percent((layer.Top + layer.Height / 2) / GlassHeight)" title="What you watched"
+                    aria-pressed="@(layer.Tag.Together == picked ? "true" : "false")" @onpointerenter="e => Point(e, layer.Tag.Together)" @onclick="() => Pick(layer.Tag.Together)">
+                <b style="font-size:@Px(NameSize(index, layer.Tag.Name))">@layer.Tag.Name</b><span>@WrappedText.Percent(layer.Tag.Share)</span>
+            </button>
+        }
+    </div>
+    @if (Recipe.Count > 0)
     {
-        <div class="wr-tag wr-tag-@index">
-            <b style="width:@Percent(0.35 + 0.5 * tag.Share / Recap.Taste.Tags[0].Share)">@tag.Name</b>
-            <span>@Services.Statistics.Wrapped.WrappedText.Percent(tag.Share)</span>
+        <div class="wr-recipe @(Recipe.Count <= 6 ? "wr-recipe-short" : null)">
+            <WrappedFacts Facts="Recipe" Picked="Recipe.FirstOrDefault(f => f.Together == picked && picked is not null)" OnPick="fact => Pick(fact.Together)" OnPoint="fact => pointed = fact?.Together" />
         </div>
     }
+    <WrappedTogetherMovies All="Taste.Tags.Select(t => t.Together).Concat(Recipe.Select(f => f.Together).OfType<WrappedTogether>())" Shown="Shown" />
 </div>
-<div class="wr-push wr-taste-facts"><WrappedFacts Facts="@Recap.Taste.Facts.Concat(Recap.Taste.Extras)" /></div>
+
+@code {
+    // Of the drawing, in its own units.
+    private const double GlassHeight = 450, Full = 70, Bottom = 430;
+
+    // What the movies are shown of: the layer or the fact under the mouse, or else the one clicked or tapped, or else the first tag.
+    private WrappedTogether? pointed;
+    private WrappedTogether? picked;
+
+    private WrappedTaste Taste => Recap.Taste!;
+
+    private WrappedTogether Shown => pointed ?? picked ?? Taste.Tags[0].Together;
+
+    // A phone has room for three rows of two.
+    private List<WrappedFact> Recipe => [.. Taste.Facts.Concat(Taste.Extras).Take(Tall ? 6 : 8)];
+
+    /// <summary>From the bottom of the glass up, the first tag first. Together they fill it, whatever their shares add up to.</summary>
+    private List<(WrappedShare Tag, double Top, double Height)> Layers
+    {
+        get
+        {
+            // The name has to fit beside its layer.
+            const double Thinnest = 0.1;
+            var total = Taste.Tags.Sum(t => t.Share);
+            var parts = Taste.Tags.Select(t => Math.Max(t.Share / total, Thinnest)).ToList();
+            var layers = new List<(WrappedShare, double, double)>();
+            var top = Bottom;
+            foreach (var (tag, part) in Taste.Tags.Zip(parts))
+            {
+                var height = (Bottom - Full) * part / parts.Sum();
+                top -= height;
+                layers.Add((tag, top, height));
+            }
+            return layers;
+        }
+    }
+
+    // The first is the largest, and a long name is as small as it needs to be to fit.
+    private double NameSize(int index, string name)
+    {
+        const double LetterWidth = 0.6;
+        var (first, step, smallest, room) = Tall ? (30, 3, 13, 140) : (46, 5, 18, 235);
+        return Math.Clamp(room / (LetterWidth * name.Length), smallest, first - index * step);
+    }
+
+    private string? Look(WrappedShare tag) =>
+        (pointed ?? picked) is { } chosen && chosen != tag.Together && Taste.Tags.Any(t => t.Together == chosen) ? "wr-pour-off" : null;
+
+    // A finger enters with every tap, which picks already.
+    private void Point(PointerEventArgs e, WrappedTogether together)
+    {
+        if (e.PointerType == "mouse") pointed = together;
+    }
+
+    private void Pick(WrappedTogether? together) => picked = picked == together ? null : together;
+
+    private static string Number(double value) => FormattableString.Invariant($"{value:0.#}");
+}

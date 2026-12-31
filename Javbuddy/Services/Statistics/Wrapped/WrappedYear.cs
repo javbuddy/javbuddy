@@ -31,8 +31,9 @@ public sealed record WrappedMovie(string Code, bool Deleted, int Plays = 0);
 
 /// <summary>A number with what it says, such as "10 days" and "longest break".</summary>
 /// <param name="Days">Those it is about, which the calendar lights up.</param>
-/// <param name="Together">The movies it is about, which the Actors card shows.</param>
-public sealed record WrappedFact(string Value, string Text, WrappedDays? Days = null, WrappedTogether? Together = null);
+/// <param name="Together">The movies it is about, which the Actors and Taste cards show.</param>
+/// <param name="Label">What stands above the value, in the recipe on the Taste card.</param>
+public sealed record WrappedFact(string Value, string Text, WrappedDays? Days = null, WrappedTogether? Together = null, string? Label = null);
 
 /// <summary>Days of the year, the last one included.</summary>
 /// <param name="Watched">Only those with something watched.</param>
@@ -40,7 +41,7 @@ public sealed record WrappedDays(DateTime From, DateTime To, bool Watched = fals
 
 /// <summary>A fact that shows only when it is worth telling.</summary>
 /// <param name="Score">How far it is above the least it needs: below 1 it is left out, and the highest ones show.</param>
-public sealed record WrappedExtra(string Value, string Text, double Score, WrappedDays? Days = null, WrappedTogether? Together = null);
+public sealed record WrappedExtra(string Value, string Text, double Score, WrappedDays? Days = null, WrappedTogether? Together = null, string? Label = null);
 
 /// <param name="ChangePercent">Against the same days of the year before; null when the history doesn't cover those.</param>
 public sealed record WrappedTime(
@@ -74,7 +75,7 @@ public sealed record WrappedActors(IReadOnlyList<WrappedTopActor> Top, IReadOnly
 /// <param name="Actor">With the seconds watched as its value.</param>
 public sealed record WrappedTopActor(ActorStat Actor, WrappedTogether Together);
 
-/// <summary>What was watched with one or more actors in it.</summary>
+/// <summary>What was watched with one or more actors in it, or with something else in common.</summary>
 /// <param name="MostSeconds">Of the movie watched longest.</param>
 /// <param name="Movies">The ones watched longest, the first of <paramref name="MovieCount"/>.</param>
 public sealed record WrappedTogether(string Who, int MovieCount, double MostSeconds, IReadOnlyList<WrappedMovie> Movies);
@@ -95,11 +96,12 @@ public sealed record WrappedClip(
     Models.PlaybackKind Kind, int Id, int MovieId, string Code, string Title, double StartSeconds, double? EndSeconds, long? ThumbVersion, long? PreviewVersion, int Plays,
     bool HasLocalVideo, string? JellyfinItemId, string? JellyfinServerId, double? MovieSeconds);
 
-/// <param name="Tags">With their share of the time watched, from 0 to 1.</param>
-/// <param name="Facts">The studio, series and director watched longest, and the share of VR.</param>
+/// <param name="Tags">Those watched longest first.</param>
+/// <param name="Facts">The director, studio and series watched longest, and the share of VR.</param>
 public sealed record WrappedTaste(IReadOnlyList<WrappedShare> Tags, IReadOnlyList<WrappedFact> Facts, IReadOnlyList<WrappedFact> Extras);
 
-public sealed record WrappedShare(string Name, double Share);
+/// <param name="Share">Of the time watched, from 0 to 1. A movie counts for each of its tags, so they can add up to more than 1.</param>
+public sealed record WrappedShare(string Name, double Share, WrappedTogether Together);
 
 /// <param name="NewActors">Those never watched before, the longest watched first.</param>
 /// <param name="FirstWatched">When the first of them was watched for the first time.</param>

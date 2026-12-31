@@ -22,21 +22,7 @@
             </div>
         }
     </div>
-    @* All of them are there from the start, so the next one's pictures are too. *@
-    <div class="wr-together">
-        @foreach (var together in Actors.Top.Select(t => t.Together).Concat(Actors.Extras.Select(e => e.Together).OfType<WrappedTogether>()))
-        {
-            <div @key="together" class="@(together == Shown ? null : "wr-together-off")">
-                <p><b>@together.Who</b><span>@Story(together)</span></p>
-                <div class="wr-together-movies">
-                    @foreach (var (index, movie) in together.Movies.Index())
-                    {
-                        <WrappedCover @key="movie.Code" Movie="movie" Tone="index" Preloaded />
-                    }
-                </div>
-            </div>
-        }
-    </div>
+    <WrappedTogetherMovies All="Actors.Top.Select(t => t.Together).Concat(Actors.Extras.Select(e => e.Together).OfType<WrappedTogether>())" Shown="Shown" />
 </div>
 
 @code {
@@ -71,8 +57,4 @@
 
         double Share(WrappedTopActor a) => Math.Sqrt(a.Actor.Value / First.Actor.Value);
     }
-
-    private static string Story(WrappedTogether together) => together.MovieCount == 1
-        ? $"1 movie, for {Hours(together.MostSeconds)}"
-        : $"{WrappedText.Count(together.MovieCount, "movie")}, most watched {together.Movies[0].Code.Replace('-', '\u2011')} for {Hours(together.MostSeconds)}";
 }

@@ -28,7 +28,7 @@ export function bind(story, page) {
     };
     // The tall card has no arrows beside it: its left third goes back, the rest goes on.
     const onClick = e => {
-        if (e.target.closest('a, button, [role=alert], .wr-hour, .wr-picked, .wr-month')) return;
+        if (e.target.closest('a, button, [role=alert], .wr-hour, .wr-picked, .wr-month, .wr-layer')) return;
         const days = e.target.closest('.wr-days');
         if (days) return e.pointerType === 'mouse' ? undefined : nearestDay(days, e)?.click();
         if (!portrait.matches) return;

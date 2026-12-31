@@ -59,5 +59,5 @@ public sealed record WrappedInput(
             .Where(e => e.Score >= 1)
             .OrderByDescending(e => e.Score)
             .Take(WrappedLimits.ExtrasPerCard)
-            .Select(e => new WrappedFact(e.Value, e.Text, e.Days, e.Together))];
+            .Select(e => new WrappedFact(e.Value, e.Text, e.Days, e.Together, e.Label))];
 }
