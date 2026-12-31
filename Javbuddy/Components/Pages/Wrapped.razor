@@ -121,6 +121,9 @@
 
     private readonly JsModule jsModule = new("./Components/Pages/Wrapped.razor.js");
     private readonly CancellationTokenSource cts = new();
+
+    // The source has none to give once the page is disposed.
+    private readonly CancellationToken stopping;
     private ElementReference storyRef;
     private ElementReference stageRef;
     private DotNetObjectReference<Wrapped>? selfRef;
@@ -156,6 +159,8 @@
 
     // Before the year is loaded, the colors of the card the address asks for.
     private string Theme => IsFuture ? "future" : IsEmpty ? "empty" : Card?.Name ?? (loading && WrappedCardInfo.IsName(OpenAt) ? OpenAt! : "opening");
+
+    public Wrapped() => stopping = cts.Token;
 
     private DateTime Now => TimeProvider.GetLocalNow().DateTime;
 
@@ -227,22 +232,35 @@
         }
         if (!isAnother) return; // loads after the first render
         await LoadAsync();
-        if (year != Year) return;
+        if (year != Year || stopping.IsCancellationRequested) return;
         // The link that was followed is gone, and the keys only work with the focus in the story.
-        await storyRef.FocusAsync(preventScroll: true);
+        await FocusStoryAsync();
         await MarkOpenedAsync();
+    }
+
+    private async Task FocusStoryAsync()
+    {
+        try
+        {
+            await storyRef.FocusAsync(preventScroll: true);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
+        {
+            // The page was left in the meantime.
+        }
     }
 
     private async Task<WrappedStart> FindStartAsync(int year)
     {
-        if (!await WatchHistory.IsEnabledAsync(cts.Token)) return new(year, HistoryOff: true, HasRecap: false, Latest: null);
-        var years = await StatisticsService.GetWrappedYearsAsync(cts.Token);
+        if (!await WatchHistory.IsEnabledAsync(stopping)) return new(year, HistoryOff: true, HasRecap: false, Latest: null);
+        var years = await StatisticsService.GetWrappedYearsAsync(stopping);
         return new(year, HistoryOff: false, years.Contains(year), WrappedSeason.Featured(years, Now));
     }
 
     private async Task MarkOpenedAsync()
     {
-        if (recap is not null) await jsModule.InvokeVoidAsync(JS, "markOpened", () => [Year]);
+        // Opened earlier, the year wasn't over yet, and is still pointed out once it is due.
+        if (recap is not null && WrappedSeason.YearOn(Now) == Year) await jsModule.InvokeVoidAsync(JS, "markOpened", () => [Year]);
     }
 
     private async Task LoadAsync()
@@ -254,8 +272,8 @@
             var found = start ?? await FindStartAsync(year);
             if (year != Year) return; // another one was opened in the meantime
             start = found;
-            if (found.HasRecap) own = await StatisticsService.GetWrappedAsync(year, cts.Token);
-            else if (IsFuture && found.Latest is { } shown) other = await StatisticsService.GetWrappedAsync(shown, cts.Token);
+            if (found.HasRecap) own = await StatisticsService.GetWrappedAsync(year, stopping);
+            else if (IsFuture && found.Latest is { } shown) other = await StatisticsService.GetWrappedAsync(shown, stopping);
         }
         catch (OperationCanceledException)
         {
@@ -267,6 +285,8 @@
             loadFailed = true;
         }
         if (year != Year) return;
+        // The history was cleared just now.
+        if (start is { HasRecap: true } && own is null && !loadFailed) start = start with { HasRecap = false, Latest = null };
         (recap, latest) = (own, other);
         loading = false;
         if (recap is not null)
@@ -291,7 +311,7 @@
     {
         var card = cards.Index().FirstOrDefault(c => c.Item.Name == name);
         if (card.Item is null) return;
-        await storyRef.FocusAsync(preventScroll: true);
+        await FocusStoryAsync();
         await GoToAsync(card.Index);
     }
 

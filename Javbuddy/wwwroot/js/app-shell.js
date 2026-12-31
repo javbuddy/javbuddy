@@ -417,7 +417,9 @@
                 var onKeyDown = function (event) {
                     if (event[STOPPED]) return;
                     if (stopPropagation) event[STOPPED] = true;
-                    var key = event.key === 'Escape' || keys.indexOf(event.key) >= 0 ? event.key
+                    // Alt+Left goes back in the browser.
+                    var modified = event.altKey || event.ctrlKey || event.metaKey;
+                    var key = event.key === 'Escape' || keys.indexOf(event.key) >= 0 && !modified ? event.key
                         : ctrlEnter && event.key === 'Enter' && event.ctrlKey ? 'Ctrl+Enter'
                         : null;
                     if (key) dotNetRef.invokeMethodAsync('HandleBoundKey', key).catch(function () { });

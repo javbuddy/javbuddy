@@ -240,6 +240,65 @@ public sealed class WrappedFlowTests : IAsyncLifetime
             }
             """, new object[] { Convert.ToBase64String(image), 0.3 });
         Assert.True(colors > 20, $"The corner has {colors} colors");
+        // The covers went in with it.
+        var covers = await page.EvaluateAsync<double>(
+            """
+            async data => {
+                const image = new Image();
+                image.src = `data:image/png;base64,${data}`;
+                await image.decode();
+                const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+                context.drawImage(image, 0, 0);
+                const pixels = context.getImageData(0, 0, image.width, image.height).data;
+                let found = 0;
+                for (let i = 0; i < pixels.length; i += 4) if (pixels[i] === 0x77 && pixels[i + 1] === 0x88 && pixels[i + 2] === 0x99) found++;
+                return found / (image.width * image.height);
+            }
+            """, Convert.ToBase64String(image));
+        Assert.True(covers > 0.02, $"The covers take {covers:P1} of the image");
+    }
+
+    /// <summary>The focus is lost with a button that goes away with its card, or is disabled for a moment.</summary>
+    [Fact]
+    public async Task TheKeys_GoOnWorking_AfterAButtonOnACardWasPressed()
+    {
+        var page = await NewPageAsync();
+        await OpenAsync(page, "months");
+        await page.Locator(".wr-month-name").First.ClickAsync();
+        await Expect(page.Locator(".wr-month-name").First).ToBeFocusedAsync();
+
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Expect(Shown(page, "movies")).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Expect(Shown(page, "actors")).ToBeVisibleAsync();
+        await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Save as image" }).ClickAsync());
+        await page.Keyboard.PressAsync("Control+ArrowRight");
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Expect(Shown(page, "birthday")).ToBeVisibleAsync();
+
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(page.Locator("#stats-panel-watched")).ToBeVisibleAsync();
+    }
+
+    /// <summary>In a high window a click on the card turns it.</summary>
+    [Fact]
+    public async Task SelectingText_DoesNotTurnTheCard()
+    {
+        var page = await NewPageAsync();
+        await page.SetViewportSizeAsync(800, 1200);
+        await OpenAsync(page, "months");
+        var title = (await page.Locator("article.wr-tall h2").BoundingBoxAsync())!;
+
+        await page.Mouse.MoveAsync(title.X + 2, title.Y + 10);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(title.X + 200, title.Y + 10, new() { Steps = 5 });
+        await page.Mouse.UpAsync();
+        Assert.NotEqual("", await page.EvaluateAsync<string>("getSelection().toString()"));
+        await page.WaitForTimeoutAsync(300);
+        await Expect(Shown(page, "months")).ToBeVisibleAsync();
+
+        await page.Mouse.ClickAsync(title.X + title.Width - 5, title.Y + 10);
+        await Expect(Shown(page, "movies")).ToBeVisibleAsync();
     }
 
     [Theory]

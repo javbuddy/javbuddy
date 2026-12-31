@@ -161,6 +161,48 @@ public class WrappedTests : InteractiveBunitContext
         Assert.Contains("Wrapped 2025", cut.Find(".wr-brand").TextContent);
     }
 
+    /// <summary>The story is gone by then, and can't take the focus.</summary>
+    [Fact]
+    public async Task LeavingWhileAnotherYearLoads_IsNoFailure()
+    {
+        var loading = new TaskCompletionSource<WrappedYear?>();
+        statistics.GetWrappedAsync(2025, Arg.Any<CancellationToken>()).Returns(loading.Task);
+        var cut = await OpenAsync(2024);
+        cut.Render(p => p.Add(w => w.Year, 2025));
+        cut.WaitForAssertion(() => statistics.Received().GetWrappedAsync(2025, Arg.Any<CancellationToken>()));
+
+        await DisposeComponentsAsync();
+        loading.SetResult(WrappedSamples.Recap(2025));
+        // What waited for it goes on behind this.
+        for (var i = 0; i < 5; i++) await Renderer.Dispatcher.InvokeAsync(async () => await Task.Delay(20));
+
+        Assert.DoesNotContain(JSInterop.Invocations, i => i.Identifier.EndsWith("domWrapper.focus", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AHistoryClearedWhileItLoads_LeavesTheYearEmpty()
+    {
+        statistics.GetWrappedAsync(2025, Arg.Any<CancellationToken>()).Returns((WrappedYear?)null);
+
+        Assert.Equal("Nothing was watched in 2025", (await OpenAsync(2025)).Find("article h2").TextContent);
+    }
+
+    /// <summary>Looked at in June, a year is still pointed out in December.</summary>
+    [Theory]
+    [InlineData(6, 2026, false)]
+    [InlineData(12, 2026, true)]
+    [InlineData(12, 2025, false)]
+    public async Task TheBadge_IsOverOnceTheYearThatIsDueWasOpened(int month, int year, bool marked)
+    {
+        Services.AddSingleton<TimeProvider>(new FakeTimeProvider(new DateTimeOffset(2026, month, 20, 12, 0, 0, TimeSpan.Zero)));
+        var module = JSInterop.SetupModule("./Components/Pages/Wrapped.razor.js");
+        module.Mode = JSRuntimeMode.Loose;
+
+        await OpenAsync(year);
+
+        Assert.Equal(marked ? 1 : 0, module.Invocations["markOpened"].Count);
+    }
+
     [Fact]
     public async Task WithoutAWatchHistory_ItSaysWhereToTurnItOn()
     {

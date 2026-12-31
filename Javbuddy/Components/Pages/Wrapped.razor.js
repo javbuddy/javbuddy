@@ -8,6 +8,9 @@ export function bind(story, page) {
     const tellShape = () => page.invokeMethodAsync('SetTall', portrait.matches).catch(() => { });
     const press = key => page.invokeMethodAsync('HandleBoundKey', key).catch(() => { });
 
+    // A page that is zoomed in is moved with the same finger.
+    const turn = key => { if (!(window.visualViewport?.scale > 1.01)) press(key); };
+
     let start = null;
     // A finger on a list that scrolls sideways moves that.
     const scrolling = target => { const list = target.closest('.wr-picked-list'); return list && list.scrollWidth > list.clientWidth ? list : null; };
@@ -17,7 +20,7 @@ export function bind(story, page) {
         const x = e.changedTouches[0].clientX - start.clientX;
         const y = e.changedTouches[0].clientY - start.clientY;
         start = null;
-        if (Math.abs(x) >= SWIPE && Math.abs(x) > Math.abs(y)) press(x < 0 ? 'ArrowRight' : 'ArrowLeft');
+        if (Math.abs(x) >= SWIPE && Math.abs(x) > Math.abs(y)) turn(x < 0 ? 'ArrowRight' : 'ArrowLeft');
     };
     // A mouse's wheel only turns up and down.
     const onWheel = e => {
@@ -27,11 +30,14 @@ export function bind(story, page) {
         list.scrollLeft += e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 32 : e.deltaY;
     };
     // The tall card has no arrows beside it: its left third goes back, the rest goes on.
+    // Not every browser says with the click what it was made with.
+    let pointer = '';
+    const onPointerDown = e => { pointer = e.pointerType; };
     // A link that shows something when it is pointed at: a finger can't, so its first tap does that and the next one opens it.
     let tapped = null;
     const tapsTwice = e => {
         const link = e.target.closest('[data-taps-twice]');
-        if (!link || e.pointerType !== 'touch' || link === tapped) return;
+        if (!link || pointer !== 'touch' || e.detail === 0 || link === tapped) return;
         tapped = link;
         e.preventDefault();
     };
@@ -44,15 +50,17 @@ export function bind(story, page) {
         if (weed) return gust(weed);
         if (e.target.closest('a, button, [role=alert], .wr-hour, .wr-picked, .wr-month, .wr-layer')) return;
         const days = e.target.closest('.wr-days');
-        if (days) return e.pointerType === 'mouse' ? undefined : nearestDay(days, e)?.click();
-        if (!portrait.matches) return;
-        press(e.clientX < story.clientWidth / 3 ? 'ArrowLeft' : 'ArrowRight');
+        if (days) return pointer === 'mouse' ? undefined : nearestDay(days, e)?.click();
+        // Nor does the mouse that has just selected some text.
+        if (!portrait.matches || !getSelection().isCollapsed) return;
+        turn(e.clientX < story.clientWidth / 3 ? 'ArrowLeft' : 'ArrowRight');
     };
 
     portrait.addEventListener('change', tellShape);
     story.addEventListener('touchstart', onTouchStart, { passive: true });
     story.addEventListener('touchend', onTouchEnd);
     story.addEventListener('wheel', onWheel, { passive: false });
+    story.addEventListener('pointerdown', onPointerDown);
     story.addEventListener('click', onClick);
     tellShape();
     return {
@@ -61,6 +69,7 @@ export function bind(story, page) {
             story.removeEventListener('touchstart', onTouchStart);
             story.removeEventListener('touchend', onTouchEnd);
             story.removeEventListener('wheel', onWheel);
+            story.removeEventListener('pointerdown', onPointerDown);
             story.removeEventListener('click', onClick);
         }
     };
@@ -123,6 +132,8 @@ export async function picturesReady(container, longest) {
 // Not through NavigationManager, which would render the page again. Blazor keeps its own things in history.state.
 export function showInAddress(card) {
     const url = new URL(location.href);
+    // The page was left in the meantime.
+    if (!url.pathname.includes('/system/wrapped/')) return;
     url.searchParams.set('card', card);
     history.replaceState(history.state, '', url);
 }
