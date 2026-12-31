@@ -23,7 +23,9 @@
         @if (recap is not null && Card is not null && tall is not null)
         {
             <article class="wr-card @(tall.Value ? "wr-tall" : "wr-wide") @(turned ? "wr-turned" : null)" @key="Card">
-                <DynamicComponent Type="Card.Content" Parameters="@(new Dictionary<string, object> { [nameof(WrappedCard.Recap)] = recap, [nameof(WrappedCard.Tall)] = tall.Value })" />
+                <CascadingValue Value="EventCallback.Factory.Create<PlayerClip>(this, clip => playing = clip)">
+                    <DynamicComponent Type="Card.Content" Parameters="@(new Dictionary<string, object> { [nameof(WrappedCard.Recap)] = recap, [nameof(WrappedCard.Tall)] = tall.Value })" />
+                </CascadingValue>
                 <span class="wr-brand">@Brand(recap.Until, tall.Value)</span>
             </article>
         }
@@ -90,6 +92,9 @@
     <ActionErrorNotice @bind-Message="saveError" />
 </div>
 
+@* Beside the story, not in it: the keys, taps and swipes in the player aren't the story's. *@
+<ClipPlayerModal Clip="playing" OnClose="() => playing = null" />
+
 @code {
     private static readonly string[] ArrowKeys = ["ArrowLeft", "ArrowRight"];
 
@@ -113,6 +118,9 @@
     private bool historyOff;
     private bool saving;
     private string? saveError;
+
+    // The clip open in the player.
+    private PlayerClip? playing;
 
     [Parameter] public int Year { get; set; }
 

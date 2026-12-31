@@ -37,7 +37,7 @@ public abstract class EntranceCard : WrappedCard, IAsyncDisposable
         StateHasChanged();
     }
 
-    public ValueTask DisposeAsync()
+    public virtual ValueTask DisposeAsync()
     {
         GC.SuppressFinalize(this);
         return jsModule.DisposeAsync();

@@ -212,15 +212,16 @@ public static class WrappedFavorites
             playbacks.Select(p => p.Studio).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>The clip of a kind with the most plays.</summary>
-    public static (WrappedPlayback Playback, int Plays)? TopClip(WrappedInput input, Models.PlaybackKind kind)
+    /// <summary>The clips of a kind with the most plays.</summary>
+    public static IReadOnlyList<(WrappedPlayback Playback, int Plays)> TopClips(WrappedInput input, Models.PlaybackKind kind)
     {
-        var top = input.Playbacks
+        const int Shown = 3;
+        return [.. input.Playbacks
             .Where(p => p.IsClipPlay && p.Clip?.Kind == kind && p.MovieId is not null)
             .GroupBy(p => p.Clip!.Id)
             .OrderByDescending(g => g.Count()).ThenByDescending(g => g.Sum(p => p.Seconds)).ThenBy(g => g.Key)
-            .FirstOrDefault();
-        return top is null ? null : (top.First(), top.Count());
+            .Take(Shown)
+            .Select(g => (g.First(), g.Count()))];
     }
 
     /// <summary>The extras of the Clips card that come from the playbacks alone.</summary>

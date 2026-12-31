@@ -182,27 +182,34 @@ public sealed partial class LibraryStatisticsService
         if (input.Playbacks.Count(p => p.IsClipPlay) < WrappedLimits.ClipPlays) return null;
 
         PlaybackKind[] kinds = [PlaybackKind.Scene, PlaybackKind.Highlight, PlaybackKind.Apex];
-        var top = kinds.Select(kind => WrappedFavorites.TopClip(input, kind)).ToList();
-        var names = await NameClipsAsync([.. top.OfType<(WrappedPlayback Playback, int Plays)>().Select(t => KeyOf(t.Playback))], ct);
+        var top = kinds.Select(kind => (Kind: kind, Clips: WrappedFavorites.TopClips(input, kind))).ToList();
+        var names = await NameClipsAsync([.. top.SelectMany(t => t.Clips).Select(c => KeyOf(c.Playback))], ct);
+        var movieIds = top.SelectMany(t => t.Clips).Select(c => c.Playback.MovieId!.Value).Distinct().ToList();
+        var movies = await db.Movies.Where(m => movieIds.Contains(m.Id))
+            .Select(m => new { m.Id, HasLocalVideo = m.LocalFileSizeBytes != null, m.JellyfinItemId, m.JellyfinServerId, m.MediaDurationSeconds })
+            .ToDictionaryAsync(m => m.Id, ct);
 
         var scenes = await db.Scenes.CountAsync(s => s.CreatedAt >= from && s.CreatedAt < to, ct);
         var highlights = await db.MovieHighlights.CountAsync(h => h.CreatedAt >= from && h.CreatedAt < to, ct);
         var apexes = await db.MovieApexes.CountAsync(a => a.CreatedAt >= from && a.CreatedAt < to, ct);
         var marked = scenes + highlights + apexes;
-        return new WrappedClips(Named(top[0]), Named(top[1]), Named(top[2]), WrappedInput.Best(
+        var parts = top.Select(t => new WrappedClipPart(
+                t.Kind, input.Playbacks.Count(p => p.IsClipPlay && p.Clip?.Kind == t.Kind), [.. t.Clips.Select(c => Named(c.Playback, c.Plays)).OfType<WrappedClip>()]))
+            .Where(p => p.Top.Count > 0);
+        return new WrappedClips([.. parts], WrappedInput.Best(
         [
-            new WrappedExtra(WrappedText.Count(marked, "clip"), $"marked: {scenes:N0} scenes, {highlights:N0} highlights, {apexes:N0} apexes", marked / 10.0),
+            new WrappedExtra(WrappedText.Count(marked, "clip"), "marked this year", marked / 10.0),
             .. WrappedFavorites.ClipExtras(input),
         ]));
 
         static ClipKey KeyOf(WrappedPlayback playback) => new(playback.Clip!.Kind, playback.Clip.Id, playback.MovieId!.Value);
 
         // One deleted since it was read has no name any more.
-        WrappedClip? Named((WrappedPlayback Playback, int Plays)? clip) =>
-            clip is { } played && names.GetValueOrDefault(KeyOf(played.Playback)) is { } name
+        WrappedClip? Named(WrappedPlayback playback, int plays) =>
+            names.GetValueOrDefault(KeyOf(playback)) is { } name && movies.GetValueOrDefault(playback.MovieId!.Value) is { } movie
                 ? new WrappedClip(
-                    played.Playback.Clip!.Id, played.Playback.MovieId!.Value, played.Playback.Code, name.Title, name.StartSeconds, name.EndSeconds,
-                    name.ThumbVersion, played.Plays, played.Playback.IsVr == true)
+                    playback.Clip!.Kind, playback.Clip.Id, movie.Id, playback.Code, name.Title, name.StartSeconds, name.EndSeconds, name.ThumbVersion, name.PreviewVersion, plays,
+                    movie.HasLocalVideo, movie.JellyfinItemId, movie.JellyfinServerId, movie.MediaDurationSeconds)
                 : null;
     }
 

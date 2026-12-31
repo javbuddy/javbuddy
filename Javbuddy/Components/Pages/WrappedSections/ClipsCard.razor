@@ -1,109 +1,179 @@
+@using Javbuddy.Models
+@using Javbuddy.Services.SceneMedia
 @using Javbuddy.Services.Statistics.Wrapped
-@using Javbuddy.Services.Movies
-@inherits WrappedCard
-@implements IAsyncDisposable
-@inject IMovieStreamService StreamService
+@inherits EntranceCard
+@inject ISceneMediaService SceneMedia
+@inject IHighlightMediaService HighlightMedia
+@inject IApexMediaService ApexMedia
+@inject SceneMediaQueue SceneMediaQueue
 @inject IJSRuntime JS
+@inject TimeProvider TimeProvider
 @inject ILogger<ClipsCard> Logger
 
-<h2>The clips you kept replaying</h2>
-<div class="wr-clips">
-    @foreach (var (index, (name, kind, clip)) in Top.Index())
+<h2>@Title</h2>
+<div @ref="Pictures" class="wr-clips wr-clips-@Clips.Parts.Count @Entrance">
+    @foreach (var (index, part) in Clips.Parts.Index())
     {
-        <div class="wr-clip" @key="kind">
-            <div class="wr-still wr-tone-@index">
-                <span class="wr-cover-code">@clip.Code</span>
-                @if (clip.ThumbVersion is { } version)
+        <section class="wr-clip-part" @key="part.Kind" style="--wr-turn:@index">
+            <p class="wr-clip-kind"><b>@NameOf(part.Kind)</b><span class="wr-dim">@WrappedText.Count(part.Plays, "play")</span></p>
+            @Still(part.Top[0], index, true)
+            <p class="wr-clip-text">
+                @* The number is drawn by the style, which counts up to it. *@
+                <b class="wr-clip-count wr-hi" role="img" aria-label="@(part.Top[0].Plays)×" style="--wr-plays:@part.Top[0].Plays;min-width:@($"{part.Top[0].Plays}".Length + 1)ch"></b>
+                <span title="@part.Top[0].Title">@part.Top[0].Code.Replace('-', '\u2011'), @part.Top[0].Title</span>
+            </p>
+            <div class="wr-clips-next">
+                @foreach (var (next, clip) in part.Top.Skip(1).Index())
                 {
-                    <img class="wr-cover-image" src="@($"/{name.ToLowerInvariant()}-image/{clip.Id}/thumb?v={version}")" alt="" decoding="async" onerror="this.style.visibility='hidden'" />
-                }
-                @if (playing == kind)
-                {
-                    <video class="wr-clip-video" @ref="video" playsinline disablepictureinpicture aria-label="@($"{clip.Code}, {clip.Title}")" @onerror="() => Fail(kind)"></video>
-                }
-                @* Two pictures side by side, bent for a headset: only the full player can show those. *@
-                @if (!clip.IsVr)
-                {
-                    <button type="button" class="wr-play @(playing == kind ? "wr-playing" : null)" data-not-saved title="@(playing == kind ? "Stop" : "Play")"
-                            aria-label="@($"{(playing == kind ? "Stop" : "Play")} {clip.Code}, {clip.Title}")" @onclick="() => ToggleAsync(kind, clip)">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@(playing == kind ? "M7 7h10v10H7z" : "M8.5 5.5v13l10.5-6.5z")" /></svg>
-                    </button>
-                }
-                @if (playing == kind)
-                {
-                    <button type="button" class="wr-on-still wr-sound" data-not-saved title="Sound" aria-label="Sound">
-                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6v4H5l3.5 3V3L5 6z" /><path class="wr-sound-on" d="M11 5.5q1.8 2.5 0 5M12.8 3.5q3.2 4.5 0 9" /><path class="wr-sound-off" d="m11 6 3.5 4M14.5 6 11 10" /></svg>
-                    </button>
-                }
-                <a class="wr-on-still wr-open" href="@PlayerClip.EditUrlFor(kind, clip.Id, clip.Code, clip.StartSeconds)" data-not-saved title="Open in the full player" aria-label="@($"Open {clip.Code}, {clip.Title} in the full player")">
-                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3H13v3.5M13 3 8.5 7.5M6.5 3H3v10h10V9.5" /></svg>
-                </a>
-                @if (failed == kind)
-                {
-                    <span class="wr-clip-failed" role="alert" data-not-saved>Can't play this here</span>
+                    @Still(clip, index + next + 1, false)
                 }
             </div>
-            <div class="wr-clip-text">
-                <b class="wr-hi">@(clip.Plays)×</b>
-                <span class="wr-dim">@name</span>
-                <span class="wr-clip-name">@clip.Code, @clip.Title</span>
-            </div>
-        </div>
+        </section>
     }
 </div>
-@if (Recap.Clips!.Extras.Count > 0)
+@if (Clips.Extras.Count > 0)
 {
-    <div class="wr-push wr-rule"><WrappedFacts Facts="Recap.Clips.Extras" Columns="@(Tall ? 2 : 3)" /></div>
+    <div class="wr-push wr-rule wr-clip-facts"><WrappedFacts Facts="@(Tall ? Clips.Extras.Take(2) : Clips.Extras)" Columns="@(Tall ? 2 : 3)" /></div>
 }
 
 @code {
-    private readonly JsModule jsModule = new("./Components/Pages/WrappedSections/ClipsCard.razor.js");
-    private ElementReference video;
+    private readonly JsModule clipCardModule = new("./Components/Shared/ClipCard.razor.js");
 
-    // One at a time.
-    private PlayerClipKind? playing;
-    private PlayerClipKind? failed;
-    private Func<object?[]>? toStart;
+    // The addresses of the pictures and previews made since the recap was put together.
+    private readonly Dictionary<WrappedClip, (long? Thumb, long? Preview)> made = [];
+    private bool disposed;
 
-    private async Task ToggleAsync(PlayerClipKind kind, WrappedClip clip)
+    /// <summary>Opens a clip in the player, which the page shows over the whole story.</summary>
+    [CascadingParameter] public EventCallback<PlayerClip> OnPlay { get; set; }
+
+    private WrappedClips Clips => Recap.Clips!;
+
+    private string Title
     {
-        failed = null;
-        if (playing == kind)
+        get
         {
-            playing = null;
-            return;
-        }
-        try
-        {
-            if (await StreamService.GetMainFilePathAsync(clip.MovieId) is not { } path)
-            {
-                Fail(kind);
-                return;
-            }
-            playing = kind;
-            toStart = () => [video, MovieStreamService.PlayerUrl(clip.MovieId, path), clip.StartSeconds, clip.EndSeconds];
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Finding the video of {Code} failed", clip.Code);
-            Fail(kind);
+            var most = Clips.Parts.MaxBy(p => p.Top[0].Plays)!;
+            return most.Top[0].Plays > 1 ? $"You played one {OneOf(most.Kind)} {most.Top[0].Plays:N0} times" : "The clips you played";
         }
     }
 
-    // No file, or one the browser can't play.
-    private void Fail(PlayerClipKind kind) => (playing, failed) = (null, kind);
+    private RenderFragment Still(WrappedClip clip, int tone, bool large) => @<button type="button" @key="clip.Id" class="wr-still wr-tone-@(tone % 5) @(IsGenerating(clip) ? "wr-still-waits" : null)"
+            aria-label="@($"Play {clip.Code}, {clip.Title}, played {WrappedText.Count(clip.Plays, "time")}")" @onclick="() => PlayAsync(clip)">
+        @if (large)
+        {
+            <span class="wr-cover-code">@clip.Code</span>
+        }
+        @if (MediaOf(clip).Thumb is { } thumb)
+        {
+            <img class="wr-cover-image" src="@Address(clip, SceneMediaService.VariantThumb, thumb)" alt="" decoding="sync" onerror="this.style.visibility='hidden'" />
+        }
+        else if (IsGenerating(clip))
+        {
+            <ScenePreviewPlaceholder Generating="true" />
+        }
+        @if (MediaOf(clip).Preview is { } preview)
+        {
+            @* The browser puts the video in while the mouse is over the clip (ClipCard.razor.js). *@
+            <span class="scene-preview-live" data-preview-src="@Address(clip, SceneMediaService.VariantPreview, preview)"></span>
+        }
+        @if (!large)
+        {
+            <span class="wr-clip-tag"><b>@(clip.Plays)×</b> @clip.Code</span>
+        }
+    </button>;
+
+    private Task PlayAsync(WrappedClip clip) => OnPlay.InvokeAsync(new PlayerClip(
+        clip.Kind switch
+        {
+            PlaybackKind.Highlight => PlayerClipKind.Highlight,
+            PlaybackKind.Apex => PlayerClipKind.Apex,
+            _ => PlayerClipKind.Scene,
+        },
+        clip.Id, clip.MovieId, clip.Code, clip.Title, clip.StartSeconds, clip.EndSeconds, clip.JellyfinItemId, clip.JellyfinServerId, clip.MovieSeconds));
+
+    protected override void OnInitialized() => SceneMediaQueue.Generated += OnMediaGenerated;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (toStart is not { } start) return;
-        toStart = null;
-        await jsModule.InvokeVoidAsync(JS, "play", start);
+        if (firstRender)
+        {
+            try
+            {
+                await clipCardModule.BindAsync(JS, "bindHoverPreviews", () => [Pictures, ".wr-still"]);
+            }
+            catch (JSException ex)
+            {
+                Logger.LogWarning(ex, "The previews of the recap's clips won't play");
+            }
+        }
+        await base.OnAfterRenderAsync(firstRender);
+        if (firstRender) await FindMissingMediaAsync(Clips.Parts.SelectMany(p => p.Top));
     }
 
-    public ValueTask DisposeAsync() => jsModule.DisposeAsync();
+    // Asking for one that isn't there queues it, and only it: not those of the movie's other clips.
+    private async Task FindMissingMediaAsync(IEnumerable<WrappedClip> clips)
+    {
+        try
+        {
+            foreach (var clip in clips.Where(c => c.HasLocalVideo).ToList())
+            {
+                foreach (var variant in new[] { SceneMediaService.VariantThumb, SceneMediaService.VariantPreview })
+                {
+                    if (disposed) return;
+                    var (thumb, preview) = MediaOf(clip);
+                    var isThumb = variant == SceneMediaService.VariantThumb;
+                    if ((isThumb ? thumb : preview) is not null || !ServesVariant(clip.Kind, variant)) continue;
+                    var path = await (clip.Kind switch
+                    {
+                        PlaybackKind.Highlight => HighlightMedia.GetFilePathAsync(clip.Id, variant),
+                        PlaybackKind.Apex => ApexMedia.GetFilePathAsync(clip.Id, variant),
+                        _ => SceneMedia.GetFilePathAsync(clip.Id, variant),
+                    });
+                    // Both are made together.
+                    if (path is null) break;
+                    var version = TimeProvider.GetUtcNow().Ticks;
+                    made[clip] = isThumb ? (version, preview) : (thumb, version);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Looking for the pictures of the recap's clips failed");
+        }
+        if (!disposed && made.Count > 0) StateHasChanged();
+    }
 
-    private IEnumerable<(string Name, PlayerClipKind Kind, WrappedClip Clip)> Top =>
-        new[] { ("Scene", PlayerClipKind.Scene, Recap.Clips!.Scene), ("Highlight", PlayerClipKind.Highlight, Recap.Clips.Highlight), ("Apex", PlayerClipKind.Apex, Recap.Clips.Apex) }
-            .Where(c => c.Item3 is not null)
-            .Select(c => (c.Item1, c.Item2, c.Item3!));
+    private void OnMediaGenerated(int movieId)
+    {
+        if (disposed) return;
+        // The component's state is read on the circuit, not on the generation thread.
+        UiGuard.Dispatch(
+            InvokeAsync, () => disposed ? Task.CompletedTask : FindMissingMediaAsync(Clips.Parts.SelectMany(p => p.Top).Where(c => c.MovieId == movieId)),
+            Logger, "Refreshing the recap's clips after media was generated");
+    }
+
+    private (long? Thumb, long? Preview) MediaOf(WrappedClip clip) => made.TryGetValue(clip, out var media) ? media : (clip.ThumbVersion, clip.PreviewVersion);
+
+    private bool IsGenerating(WrappedClip clip) => clip.HasLocalVideo && MediaOf(clip).Thumb is null && ServesVariant(clip.Kind, SceneMediaService.VariantThumb);
+
+    private bool ServesVariant(PlaybackKind kind, string variant) => kind switch
+    {
+        PlaybackKind.Highlight => HighlightMedia.ServesVariant(variant),
+        PlaybackKind.Apex => ApexMedia.ServesVariant(variant),
+        _ => SceneMedia.ServesVariant(variant),
+    };
+
+    private static string Address(WrappedClip clip, string variant, long version) => $"/{OneOf(clip.Kind)}-image/{clip.Id}/{variant}?v={version}";
+
+    private static string OneOf(PlaybackKind kind) => kind.ToString().ToLowerInvariant();
+
+    private static string NameOf(PlaybackKind kind) => kind == PlaybackKind.Apex ? "Apexes" : $"{kind}s";
+
+    public override async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        SceneMediaQueue.Generated -= OnMediaGenerated;
+        await clipCardModule.DisposeAsync();
+        await base.DisposeAsync();
+    }
 }

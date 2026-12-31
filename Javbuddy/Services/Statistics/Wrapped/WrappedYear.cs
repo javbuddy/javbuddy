@@ -79,14 +79,21 @@ public sealed record WrappedTopActor(ActorStat Actor, WrappedTogether Together);
 /// <param name="Movies">The ones watched longest, the first of <paramref name="MovieCount"/>.</param>
 public sealed record WrappedTogether(string Who, int MovieCount, double MostSeconds, IReadOnlyList<WrappedMovie> Movies);
 
-/// <summary>The scene, highlight and apex played most; null for a kind that wasn't.</summary>
-public sealed record WrappedClips(WrappedClip? Scene, WrappedClip? Highlight, WrappedClip? Apex, IReadOnlyList<WrappedFact> Extras);
+/// <param name="Parts">Scenes, highlights and apexes, without a kind none was played of.</param>
+public sealed record WrappedClips(IReadOnlyList<WrappedClipPart> Parts, IReadOnlyList<WrappedFact> Extras);
+
+/// <param name="Plays">Of all clips of the kind.</param>
+/// <param name="Top">By plays; at least one.</param>
+public sealed record WrappedClipPart(Models.PlaybackKind Kind, int Plays, IReadOnlyList<WrappedClip> Top);
 
 /// <param name="StartSeconds">Where it starts to play; for an apex, its lead-in before it.</param>
 /// <param name="EndSeconds">Null when it runs to the end of the movie.</param>
 /// <param name="ThumbVersion">For the address of its screenshot, or null when there is none.</param>
+/// <param name="PreviewVersion">The same for its preview video.</param>
+/// <param name="HasLocalVideo">Its movie has a video in the library, to make those from.</param>
 public sealed record WrappedClip(
-    int Id, int MovieId, string Code, string Title, double StartSeconds, double? EndSeconds, long? ThumbVersion, int Plays, bool IsVr);
+    Models.PlaybackKind Kind, int Id, int MovieId, string Code, string Title, double StartSeconds, double? EndSeconds, long? ThumbVersion, long? PreviewVersion, int Plays,
+    bool HasLocalVideo, string? JellyfinItemId, string? JellyfinServerId, double? MovieSeconds);
 
 /// <param name="Tags">With their share of the time watched, from 0 to 1.</param>
 /// <param name="Facts">The studio, series and director watched longest, and the share of VR.</param>
