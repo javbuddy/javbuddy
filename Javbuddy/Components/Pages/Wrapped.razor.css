@@ -1042,8 +1042,9 @@
 .wr-wide ::deep .wr-theme-movies .wr-cover { width: auto; height: 100%; }
 .wr-tall ::deep .wr-theme-movies .wr-cover { width: 114px; }
 .wr-tall ::deep .wr-sum-tile.wr-theme-movies { gap: 9px; }
-.wr-card ::deep .wr-sum-photo { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; display: grid; place-items: center; padding-bottom: 45%; font-size: 40px; font-weight: 800; }
-.wr-card ::deep .wr-sum-photo::after { content: ''; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, #07382b 78%); }
+/* Most photos are square and close to the face, which the whole tile would cut in half. */
+.wr-card ::deep .wr-sum-photo { position: absolute; inset: -0.5px -0.5px auto; aspect-ratio: 4 / 5; max-height: 62%; border-radius: inherit; overflow: hidden; display: grid; place-items: center; font-size: 40px; font-weight: 800; }
+.wr-card ::deep .wr-sum-photo .wr-cover-image { -webkit-mask-image: linear-gradient(#000 74%, transparent); mask-image: linear-gradient(#000 74%, transparent); }
 .wr-card ::deep .wr-sum-tile svg { position: absolute; fill: none; stroke: var(--wr-hi); stroke-width: 5; stroke-linejoin: round; }
 .wr-wide ::deep .wr-sum-tile svg { right: 16px; top: 16px; width: 104px; height: 104px; }
 .wr-tall ::deep .wr-sum-tile svg { right: 10px; top: 10px; width: 56px; height: 56px; }
