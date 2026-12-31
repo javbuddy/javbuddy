@@ -21,7 +21,12 @@
     pointer-events: none;
 }
 
-/* Clicks go to the card (or its play button) underneath. */
+/* Clicks go to the card (or its play button) underneath.
+   The filter changes nothing visible, but keeps the video off a hardware overlay: Chrome on Windows
+   moves a lone video on and off one while it plays, and the overlay decoded these small BT.709 clips
+   as BT.601 (seen with an AMD GPU), so their colours jumped back and forth. Encoding them as BT.601
+   didn't help. */
 .scene-preview-media ::deep video {
     pointer-events: none;
+    filter: opacity(0.999);
 }

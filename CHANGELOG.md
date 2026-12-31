@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Fixed
+
+- **The colours of a hover preview no longer jump while it plays.** With some graphics cards, Chrome on Windows kept switching how it drew the preview of a scene, highlight or apex, and one of the two ways showed slightly wrong colours. Existing previews are fine and aren't made again.
+
 ## [1.0.0-rc.3] - 2026-12-31
 
 This is the third release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.3`.
