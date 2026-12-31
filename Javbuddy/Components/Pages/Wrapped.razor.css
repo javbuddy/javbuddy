@@ -673,23 +673,32 @@
 .wr-wide ::deep .wr-drink { position: absolute; left: 56px; top: 166px; width: 243px; height: 420px; }
 .wr-tall ::deep .wr-drink { flex: none; width: 144px; height: 250px; margin: 20px 0 0 2px; }
 .wr-card ::deep .wr-glass { height: 100%; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.wr-card ::deep .wr-straw { stroke: #fff3d6; stroke-width: 11; }
-.wr-card ::deep .wr-straw-stripes { stroke: #d81e5b; stroke-width: 11; stroke-dasharray: 13 15; stroke-linecap: butt; }
-.wr-card ::deep .wr-glass-empty { fill: #fff3d6; opacity: 0.28; }
-.wr-card ::deep .wr-glass-edge { stroke: var(--wr-ink); stroke-width: 7; pointer-events: none; }
-.wr-card ::deep .wr-ice { fill: #fff; opacity: 0.3; pointer-events: none; }
-.wr-card ::deep .wr-gleam { stroke: #fff; stroke-width: 9; opacity: 0.35; pointer-events: none; }
-.wr-card ::deep .wr-slice { stroke: #ff6a00; stroke-width: 4; fill: #ffd9a0; pointer-events: none; }
-.wr-card ::deep .wr-slice circle:first-child { fill: #ff6a00; stroke: var(--wr-ink); stroke-width: 6; }
-.wr-card ::deep .wr-slice circle + circle { stroke: none; }
-.wr-card ::deep .wr-layer { fill: var(--wr-mix); cursor: pointer; transition: fill 0.2s; }
+.wr-card ::deep .wr-glass > :not(g), .wr-card ::deep .wr-straw-sunk, .wr-card ::deep .wr-surface, .wr-card ::deep .wr-ice, .wr-card ::deep .wr-glass-edge, .wr-card ::deep .wr-slice { pointer-events: none; }
+.wr-card ::deep .wr-straw { stroke: var(--wr-ink); stroke-width: 7; }
+.wr-card ::deep .wr-straw-gleam { stroke: rgb(255 255 255 / 0.35); stroke-width: 1.5; }
+.wr-card ::deep .wr-straw-sunk { stroke: var(--wr-ink); stroke-opacity: 0.28; stroke-width: 7; }
+.wr-card ::deep .wr-glass-empty { fill: rgb(255 255 255 / 0.16); }
+.wr-card ::deep .wr-glass-edge { stroke: rgb(255 255 255 / 0.85); stroke-width: 2.2; }
+.wr-card ::deep .wr-gleam { stroke: rgb(255 255 255 / 0.55); stroke-width: 3.5; }
+.wr-card ::deep .wr-ice { stroke: #fff; }
+.wr-card ::deep .wr-ice rect { fill: #fff; fill-opacity: 0.25; stroke-opacity: 0.55; stroke-width: 1.5; }
+.wr-card ::deep .wr-ice path { stroke-opacity: 0.8; stroke-width: 2.5; }
+.wr-card ::deep .wr-surface { fill: color-mix(in srgb, var(--wr-mix) 62%, #fff); stroke: #fff; stroke-opacity: 0.5; }
+.wr-card ::deep .wr-slice { fill: #ff9d2e; stroke: #ff9d2e; stroke-width: 2.3; }
+.wr-card ::deep .wr-slice circle { fill: #fff0d2; stroke: none; }
+.wr-card ::deep .wr-slice circle:first-child { fill: #e8641b; }
+.wr-card ::deep .wr-layer { cursor: pointer; }
+/* The others fade behind it. */
+.wr-card ::deep .wr-veil { fill: #ff9a57; fill-opacity: 0; transition: fill-opacity 0.2s; }
+.wr-card ::deep .wr-pour-off .wr-veil { fill-opacity: 0.68; }
+.wr-card ::deep .wr-stop { stop-color: var(--wr-mix); }
 .wr-card ::deep .wr-mix-0 { --wr-mix: #d81e5b; }
 .wr-card ::deep .wr-mix-1 { --wr-mix: #ff5d5d; }
 .wr-card ::deep .wr-mix-2 { --wr-mix: #ffd23f; }
 .wr-card ::deep .wr-mix-3 { --wr-mix: #2f9c95; }
 .wr-card ::deep .wr-mix-4 { --wr-mix: #6a3fa0; }
 .wr-card ::deep .wr-pour { position: absolute; left: 95%; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: 1.1; white-space: nowrap; transform: translateY(-50%); cursor: pointer; transition: opacity 0.2s; }
-.wr-card ::deep .wr-pour::before { content: ""; width: 26px; height: 3px; background: var(--wr-ink); }
+.wr-card ::deep .wr-pour::before { content: ""; width: 26px; height: 2px; background: var(--wr-ink); }
 .wr-tall ::deep .wr-pour { gap: 6px; }
 .wr-tall ::deep .wr-pour::before { width: 14px; }
 .wr-card ::deep .wr-pour b { max-width: 240px; overflow: hidden; font-weight: 800; letter-spacing: -0.03em; line-height: 1.4; text-overflow: ellipsis; }
@@ -697,9 +706,7 @@
 .wr-card ::deep .wr-pour span { color: var(--wr-dim); font-size: 19px; }
 .wr-tall ::deep .wr-pour span { font-size: 14px; }
 .wr-card ::deep .wr-pour:focus-visible { outline: 2px solid var(--wr-ink); outline-offset: 4px; }
-.wr-card ::deep .wr-cocktail .wr-pour-off { opacity: 0.35; }
-/* Not see-through, or the straw would show in it. */
-.wr-card ::deep .wr-cocktail .wr-layer.wr-pour-off { fill: color-mix(in srgb, var(--wr-mix) 35%, #ffac6e); opacity: 1; }
+.wr-card ::deep .wr-pour.wr-pour-off { opacity: 0.35; }
 
 .wr-card ::deep .wr-recipe { background: #fff3d6; box-shadow: 0 8px 0 color-mix(in srgb, var(--wr-ink) 16%, transparent); }
 .wr-wide ::deep .wr-recipe { position: absolute; left: 640px; right: 60px; top: 100px; padding: 17px 26px 18px; transform: rotate(1.5deg); }
@@ -738,7 +745,7 @@
    the elements: the end of that would shift all the text painted after them a little. */
 .wr-card ::deep .wr-layer { animation: wrapped-layer-pours 0.32s calc(0.2s + var(--wr-turn) * 0.3s) backwards linear; }
 .wr-card ::deep .wr-pour > *, .wr-card ::deep .wr-pour::before { animation: wrapped-color-shows 0.25s calc(0.4s + var(--wr-turn) * 0.3s) backwards; }
-.wr-card ::deep .wr-ice rect { animation: wrapped-ice-shows 0.3s calc(0.2s + var(--wr-poured) * 0.3s) backwards; }
+.wr-card ::deep .wr-ice > *, .wr-card ::deep .wr-surface, .wr-card ::deep .wr-straw-sunk { animation: wrapped-ice-shows 0.3s calc(0.2s + var(--wr-poured) * 0.3s) backwards; }
 .wr-card ::deep .wr-recipe { animation: wrapped-recipe-unrolls 0.5s calc(0.3s + var(--wr-poured) * 0.3s) backwards ease-out; }
 .wr-card ::deep .wr-cocktail .wr-together p { animation: none; }
 .wr-card ::deep .wr-cocktail .wr-together p > * { animation: wrapped-color-shows 0.3s calc(0.4s + var(--wr-poured) * 0.3s) backwards; }
@@ -750,7 +757,7 @@
 }
 
 @keyframes wrapped-ice-shows {
-    from { fill-opacity: 0; }
+    from { fill-opacity: 0; stroke-opacity: 0; }
 }
 
 @keyframes wrapped-color-shows {
