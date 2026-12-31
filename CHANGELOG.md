@@ -11,6 +11,12 @@ Conventions:
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-31
+
+This is the third release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.3`.
+
+**Updating from 1.0.0-rc.2** needs no steps. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup. 1.0.0-rc.2 can't open the upgraded database, so keep that backup if you may want to go back. Coming from 0.22.0 or earlier, also read the notes of 1.0.0-rc.1 and of the versions in between.
+
 ### Added
 
 - **Search all wanted movies at once.** **Missing** has a **Search all** button that searches every released movie without a release so far, except those searched in the last 24 hours. It first says how many there are, searches them one right after the other, goes on in the background, and can be cancelled on **System > Tasks**. The button is there while **Search for wanted movies regularly** is on. (#781)
@@ -1668,7 +1674,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.2...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.3...HEAD
+[1.0.0-rc.3]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/javbuddy/javbuddy/compare/v0.22.0...v1.0.0-rc.1
 [0.22.0]: https://github.com/javbuddy/javbuddy/compare/v0.21.0...v0.22.0
