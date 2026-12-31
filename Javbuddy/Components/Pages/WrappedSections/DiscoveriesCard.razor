@@ -7,7 +7,9 @@
     <div class="wr-issue wr-tone-1">
         @if (CoverPicture is { } picture)
         {
-            <img class="wr-cover-image" src="@picture" data-least="@SmallestPhoto" data-instead="@(picture == Poster ? null : Poster)" alt="" decoding="sync" onerror="this.style.visibility='hidden'" />
+            <a class="wr-issue-photo" href="@ActorLink(Star)" tabindex="-1" aria-hidden="true">
+                <img class="wr-cover-image" src="@picture" data-least="@SmallestPhoto" data-instead="@(picture == Poster ? null : Poster)" alt="" decoding="sync" onerror="this.style.visibility='hidden'" />
+            </a>
         }
         <h2>New Faces</h2>
         <p class="wr-issue-date"><span>Your @Recap.Year</span><span>@Found.Count new actors</span></p>
@@ -37,8 +39,9 @@
         <div class="wr-faces" @onpointerleave="() => pointed = null">
             @foreach (var (index, face) in Faces.Index())
             {
-                <button @key="face.Actor.Id" type="button" class="wr-face" style="--wr-turn:@index" title="@face.Actor.Name" aria-pressed="@(face == picked ? "true" : "false")"
-                        @onpointerenter="e => Point(e, face)" @onclick="() => picked = picked == face ? null : face">
+                @* Without a mouse to point with, the first tap only picks: see tapsTwice in Wrapped.razor.js. *@
+                <a @key="face.Actor.Id" class="wr-face @(face == picked ? "wr-face-on" : null)" href="@ActorLink(face)" data-taps-twice style="--wr-turn:@index" title="@face.Actor.Name"
+                   @onpointerenter="e => Point(e, face)" @onfocus="() => (pointed, picked) = (null, face)" @onclick="() => picked = face">
                     <span class="wr-face-photo wr-tone-@(index % 5)">
                         @ActorMatching.Initials(face.Actor.Name)
                         @if (face.Actor.ImageVersion is not null)
@@ -47,7 +50,7 @@
                         }
                     </span>
                     <b>@face.Actor.Name</b><span class="wr-face-date">@WrappedText.Day(face.FirstWatched)</span>
-                </button>
+                </a>
             }
         </div>
         <WrappedTogetherMovies All="Found.Top.Select(a => a.Together)" Shown="(pointed ?? picked ?? Star).Together" Link="together => ActorLink(Found.Top.First(a => a.Together == together))" />
@@ -58,7 +61,7 @@
     // In pixels, for the cover to look sharp enough.
     private const int SmallestPhoto = 360;
 
-    // Whose movies are shown: those of the actor under the mouse, or else of the one clicked or tapped, or else of the star.
+    // Whose movies are shown: those of the actor under the mouse, or else of the one tapped or focused, or else of the star.
     private WrappedNewActor? pointed;
     private WrappedNewActor? picked;
 

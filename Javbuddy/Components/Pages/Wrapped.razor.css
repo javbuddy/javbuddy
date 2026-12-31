@@ -768,8 +768,9 @@
 .wr-card ::deep .wr-issue { position: absolute; overflow: hidden; color: #fff; box-shadow: 0 18px 38px rgb(40 15 15 / 0.4); }
 .wr-wide ::deep .wr-issue { left: 56px; top: 92px; width: 372px; height: 500px; }
 .wr-tall ::deep .wr-issue { left: 45px; top: 80px; width: 300px; height: 380px; }
-.wr-card ::deep .wr-issue::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, rgb(255 255 255 / 0.22), transparent 30%), linear-gradient(rgb(15 5 12 / 0.35), transparent 26%, transparent 42%, rgb(15 5 12 / 0.88)), linear-gradient(90deg, rgb(15 5 12 / 0.5), transparent 42%, transparent 58%, rgb(15 5 12 / 0.5)); }
-.wr-card ::deep .wr-issue > :not(img) { z-index: 1; }
+.wr-card ::deep .wr-issue::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, rgb(255 255 255 / 0.22), transparent 30%), linear-gradient(rgb(15 5 12 / 0.35), transparent 26%, transparent 42%, rgb(15 5 12 / 0.88)), linear-gradient(90deg, rgb(15 5 12 / 0.5), transparent 42%, transparent 58%, rgb(15 5 12 / 0.5)); }
+.wr-card ::deep .wr-issue > :not(.wr-issue-photo) { z-index: 1; }
+.wr-card ::deep .wr-issue-photo { position: absolute; inset: 0; }
 .wr-card ::deep .wr-issue h2, .wr-card ::deep .wr-line b, .wr-card ::deep .wr-star-name, .wr-card ::deep .wr-inside-title { font-family: Georgia, "Times New Roman", serif; font-weight: 700; }
 .wr-card ::deep .wr-issue h2 { position: absolute; left: 0; right: 0; top: 14px; font-size: 71px; letter-spacing: -0.045em; line-height: 1; text-align: center; white-space: nowrap; }
 .wr-tall ::deep .wr-issue h2 { top: 11px; font-size: 57px; }
@@ -804,15 +805,15 @@
 .wr-card ::deep .wr-inside > .wr-dim { margin: 4px 0 12px; font-size: 17px; }
 .wr-card ::deep .wr-faces { display: grid; grid-template-columns: repeat(var(--wr-columns), minmax(0, 1fr)); gap: 9px; }
 .wr-tall ::deep .wr-faces { gap: 5px 4px; }
-.wr-card ::deep .wr-face { align-self: start; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: 1.2; text-align: left; cursor: pointer; }
+.wr-card ::deep .wr-face { align-self: start; min-width: 0; line-height: 1.2; }
 .wr-card ::deep .wr-face-photo { position: relative; display: grid; place-items: center; height: var(--wr-face); overflow: hidden; color: #fff; font-weight: 700; }
 .wr-card ::deep .wr-face > b { display: block; max-height: 2.3em; margin-top: 4px; overflow: hidden; font-size: 12px; line-height: 1.15; }
 .wr-tall ::deep .wr-face > b { margin-top: 2px; font-size: 8.5px; letter-spacing: -0.02em; }
 .wr-card ::deep .wr-face-date { display: block; color: var(--wr-dim); font-size: 11px; }
 .wr-tall ::deep .wr-face-date { display: none; }
 .wr-card ::deep .wr-face:focus-visible { outline: 2px solid var(--wr-ink); outline-offset: 3px; }
-.wr-card ::deep .wr-face[aria-pressed=true] .wr-face-photo { box-shadow: 0 0 0 3px var(--wr-hi); }
-.wr-card ::deep .wr-face[aria-pressed=true] > b { color: var(--wr-hi); }
+.wr-card ::deep .wr-face-on .wr-face-photo { box-shadow: 0 0 0 3px var(--wr-hi); }
+.wr-card ::deep .wr-face-on > b { color: var(--wr-hi); }
 @media (hover: hover) {
     .wr-card ::deep .wr-face:hover .wr-face-photo { box-shadow: 0 0 0 3px var(--wr-hi); }
     .wr-card ::deep .wr-face:hover > b { color: var(--wr-hi); }

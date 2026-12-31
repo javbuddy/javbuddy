@@ -27,7 +27,16 @@ export function bind(story, page) {
         list.scrollLeft += e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 32 : e.deltaY;
     };
     // The tall card has no arrows beside it: its left third goes back, the rest goes on.
+    // A link that shows something when it is pointed at: a finger can't, so its first tap does that and the next one opens it.
+    let tapped = null;
+    const tapsTwice = e => {
+        const link = e.target.closest('[data-taps-twice]');
+        if (!link || e.pointerType !== 'touch' || link === tapped) return;
+        tapped = link;
+        e.preventDefault();
+    };
     const onClick = e => {
+        tapsTwice(e);
         if (e.target.closest('a, button, [role=alert], .wr-hour, .wr-picked, .wr-month, .wr-layer')) return;
         const days = e.target.closest('.wr-days');
         if (days) return e.pointerType === 'mouse' ? undefined : nearestDay(days, e)?.click();
