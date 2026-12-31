@@ -15,7 +15,7 @@ namespace Javbuddy.Services.Movies;
 /// the caller, so a filter toggled mid-query can't change a query that's already been built.</summary>
 public sealed record MovieGridFilter(
     MovieStatus? Status = null,
-    string? Library = null,
+    IReadOnlyCollection<string>? Libraries = null,
     IReadOnlyCollection<MovieResolutionFilterOption>? Resolutions = null,
     IReadOnlyCollection<MovieScanTypeFilterOption>? ScanTypes = null,
     IReadOnlyCollection<string>? Codecs = null,
@@ -45,7 +45,8 @@ public sealed record MovieGridFilter(
     [property: JsonIgnore] IReadOnlyCollection<string>? Series = null,
     [property: JsonIgnore] IReadOnlyCollection<string>? Directors = null,
     // VrFormat values, with VrFormat.Flat for a video that has none.
-    IReadOnlyCollection<string>? VrFormats = null);
+    IReadOnlyCollection<string>? VrFormats = null,
+    IReadOnlyCollection<string>? ExcludedLibraries = null);
 
 /// <summary>What the label, series and director filters offer: every one some movie has, by name.</summary>
 public sealed record MovieCreditOptions(IReadOnlyList<string> Labels, IReadOnlyList<string> Series, IReadOnlyList<string> Directors)
@@ -551,11 +552,8 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         {
             query = query.Where(m => m.Status == status);
         }
-        if (!string.IsNullOrEmpty(filter.Library))
-        {
-            var library = filter.Library;
-            query = query.Where(m => m.LocalRootPath == library);
-        }
+        query = MovieFilterPredicates.WhereLibraries(query, filter.Libraries);
+        query = MovieFilterPredicates.WhereNotLibraries(query, filter.ExcludedLibraries);
         query = MovieFilterPredicates.WhereResolutions(query, filter.Resolutions);
         query = MovieFilterPredicates.WhereScanTypes(query, filter.ScanTypes);
         query = MovieFilterPredicates.WhereContentTypes(query, filter.ContentTypes);

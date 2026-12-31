@@ -32,13 +32,29 @@ public sealed class MovieGridQueryServiceTests : IDisposable
 
         var filter = new MovieGridFilter(
             Status: MovieStatus.Got,
-            Library: "/media/main",
+            Libraries: ["/media/main"],
             Resolutions: [MovieResolutionFilterOption.Hd],
             Studios: ["S1"],
             Text: "ABC");
 
         Assert.Equal(1, await service.CountAsync(filter));
         Assert.Equal(["ABC-001"], Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 10)));
+    }
+
+    [Fact]
+    public async Task Libraries_MatchAnySelectedOne_AndExcludingOneKeepsTheMoviesInNone()
+    {
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", LocalRootPath = "/media/a" },
+            new Movie { Code = "ABC-002", LocalRootPath = "/media/b" },
+            new Movie { Code = "ABC-003", LocalRootPath = "/media/c" },
+            new Movie { Code = "ABC-004", Status = MovieStatus.Missing });
+
+        async Task<string> Matching(MovieGridFilter filter) =>
+            string.Join(",", Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 10)));
+
+        Assert.Equal("ABC-001,ABC-003", await Matching(new(Libraries: ["/media/a", "/media/c"])));
+        Assert.Equal("ABC-002,ABC-004", await Matching(new(ExcludedLibraries: ["/media/a", "/media/c"])));
     }
 
     [Fact]

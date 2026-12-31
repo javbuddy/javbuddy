@@ -69,27 +69,32 @@ public class MovieFilterToolbarTests : BunitContext
         Assert.Equal(new[] { "Library A", "Library B" }, options);
 
         cut.FindAll("button.sort-dropdown-subitem").First(b => b.TextContent.Trim() == "Library A").Click();
-        Assert.Equal("Library A", state.Library);
+        Assert.Equal(["Library A"], state.Libraries);
         Assert.Equal(1, changes);
     }
 
     [Fact]
-    public void LibraryFilter_SelectingAnotherReplacesIt_AndSelectingTheActiveOneClearsIt()
+    public void LibraryFilter_TakesSeveral_AndAClickStepsThroughIncludeExcludeAndNeither()
     {
-        var state = new MovieGridFilterState { Library = "Library A" };
-
-        var cut = RenderToolbar(state, p => p.Add(x => x.Choices, new MovieFilterChoices { LibraryNames = ["Library A", "Library B"] }));
-
+        var state = new MovieGridFilterState();
+        state.Libraries.Add("Library A");
+        var cut = RenderToolbar(state, p => p
+            .Add(x => x.Excludable, true)
+            .Add(x => x.Choices, new MovieFilterChoices { LibraryNames = ["Library A", "Library B"] }));
         OpenFilterMenu(cut);
-        Assert.Contains("Filter (1)", cut.Markup);
         cut.FindAll("button").First(b => b.TextContent.StartsWith("Library")).Click();
-        Assert.Equal(["Library A"], cut.FindAll("button.sort-dropdown-subitem.active").Select(b => b.TextContent.Replace("✓", "").Trim()));
+        void ClickB() => cut.FindAll("button.sort-dropdown-subitem").First(b => b.TextContent.Contains("Library B")).Click();
 
-        cut.FindAll("button.sort-dropdown-subitem").First(b => b.TextContent.Trim() == "Library B").Click();
-        Assert.Equal("Library B", state.Library);
+        ClickB();
+        Assert.Equal(["Library A", "Library B"], state.Libraries.Order());
 
-        cut.FindAll("button.sort-dropdown-subitem").First(b => b.TextContent.Contains("Library B")).Click();
-        Assert.Null(state.Library);
+        ClickB();
+        Assert.Equal(["Library A"], state.Libraries);
+        Assert.Equal(["Library B"], state.ExcludedLibraries);
+        Assert.Contains("Filter (2)", cut.Markup);
+
+        ClickB();
+        Assert.Empty(state.ExcludedLibraries);
     }
 
     [Fact]
@@ -803,7 +808,8 @@ public class MovieFilterToolbarTests : BunitContext
     {
         // A clock that stands still: the pause after typing never ends.
         Services.AddSingleton<TimeProvider>(new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
-        var state = new MovieGridFilterState { Library = "Library A" };
+        var state = new MovieGridFilterState();
+        state.Libraries.Add("Library A");
         var cut = RenderToolbar(state, p => p.Add(x => x.OnResetFilters, state.Clear));
 
         cut.TypeInto("input[type='search']", "ABC");

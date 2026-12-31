@@ -168,7 +168,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
     public async Task EditingAGroupAndSavingWithoutChanges_KeepsItsSavedFilterAndSort()
     {
         var filter = new MovieGridFilter(
-            Library: "/lib/a",
+            Libraries: ["/lib/a", "/lib/b"],
             Resolutions: [MovieResolutionFilterOption.FourK],
             ScanTypes: [MovieScanTypeFilterOption.Interlaced],
             ContentTypes: [MovieContentType.Uncensored],
@@ -186,7 +186,8 @@ public class SettingsDeoVrTests : InteractiveBunitContext
             ExcludedGenres: ["Solo"],
             ExcludedActorIds: [9],
             Watched: new WatchedSelection { Plays = new IntRange(2, null), Last = LastWatchedFilter.PastMonth },
-            VrFormats: ["VR180 SBS", "Flat"]);
+            VrFormats: ["VR180 SBS", "Flat"],
+            ExcludedLibraries: ["/lib/c"]);
         var groups = new DeoVrGroupService(dbFactory);
         var id = await groups.SaveAsync(0, "Rich", filter, "code", false);
         var cut = RenderPage();

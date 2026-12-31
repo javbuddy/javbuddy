@@ -13,12 +13,14 @@ Conventions:
 
 ### Added
 
-- **Filter movies by VR / 3D format.** The **Filter** menu has a **VR / 3D format** group, under **Video**, with the formats your movies have, such as **VR180 SBS** or **3D HSBS**, plus **Flat** for videos that are neither VR nor 3D. It goes by a movie's primary version, and is there on the Movies page, on an actor's page and in the DeoVR list editor. **VR** moved there from **Features** and is now **Any VR / 3D**; saved filters that use it keep working.
+- **Filter movies by VR / 3D format.** The **Filter** menu has a **VR / 3D format** group, under **Video**, with the formats your movies have, such as **VR180 SBS** or **3D HSBS**, plus **Flat** for videos that are neither VR nor 3D. It goes by a movie's primary version, and is there on the Movies page, on an actor's page and in the DeoVR list editor. **VR** moved there from **Features** and is now **Any VR / 3D**; saved filters that use it keep working. (#778)
 - **VR 2D plays full-size 3D films.** Movies in the format **3D FTAB** or **3D FSBS** open with one eye as a normal, flat picture instead of both at once. The **VR** button's menu has them as **3D full top-bottom** and **3D full side-by-side**, for films tagged only **3D TAB** or **3D SBS** too. As in the other VR 2D views, subtitles show only with the view off. (#776)
 
 ### Changed
 
-- **The Filter menu groups Resolution, Scan Type, Codec, VR / 3D format, Bitrate and File size under Video,** so the menu is shorter. The heading shows how many of them are set. This applies to the Movies page, an actor's movies and the DeoVR groups in the settings. Saved filters are kept.
+- **The Filter menu groups Resolution, Scan Type, Codec, VR / 3D format, Bitrate and File size under Video,** so the menu is shorter. The heading shows how many of them are set. This applies to the Movies page, an actor's movies and the DeoVR groups in the settings. Saved filters are kept. (#778)
+- **The Library filter takes several libraries, and can leave libraries out.** A click includes a library, a second click excludes it and a third clears it, as with **Studio**. Saved filters are kept. (#778)
+- **The sort by "Size on disk" is now called "File size",** like the filter. (#778)
 
 ### Fixed
 

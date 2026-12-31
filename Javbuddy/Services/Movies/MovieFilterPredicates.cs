@@ -48,6 +48,14 @@ public static class MovieFilterPredicates
     public static IQueryable<Movie> WhereNotContentTypes(IQueryable<Movie> query, IReadOnlyCollection<MovieContentType>? excluded) =>
         excluded is { Count: > 0 } ? query.Where(m => !excluded.Contains(m.ContentType)) : query;
 
+    /// <summary>A movie matches when its files are in any of the selected libraries (root folders).</summary>
+    public static IQueryable<Movie> WhereLibraries(IQueryable<Movie> query, IReadOnlyCollection<string>? libraries) =>
+        libraries is { Count: > 0 } ? query.Where(m => m.LocalRootPath != null && libraries.Contains(m.LocalRootPath)) : query;
+
+    /// <summary>In no excluded library; a movie in none, such as a Wanted one, stays.</summary>
+    public static IQueryable<Movie> WhereNotLibraries(IQueryable<Movie> query, IReadOnlyCollection<string>? excluded) =>
+        excluded is { Count: > 0 } ? query.Where(m => m.LocalRootPath == null || !excluded.Contains(m.LocalRootPath)) : query;
+
     public static IQueryable<Movie> WhereCodecs(IQueryable<Movie> query, IReadOnlyCollection<string>? codecs) =>
         codecs is { Count: > 0 } ? query.Where(m => m.MediaVideoCodec != null && codecs.Contains(m.MediaVideoCodec)) : query;
 

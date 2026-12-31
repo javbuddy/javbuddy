@@ -797,9 +797,8 @@ else
         // A remembered selection the library no longer offers (a cup nobody has, a limit outside the new
         // bounds) is corrected here.
         // A remembered library the library no longer lists (e.g. an old persisted library name) is dropped, not left as an invisible filter.
-        if (!string.IsNullOrEmpty(filters.Library) && !libraryNames.Contains(filters.Library))
+        if (filters.Libraries.RemoveWhere(l => !libraryNames.Contains(l)) + filters.ExcludedLibraries.RemoveWhere(l => !libraryNames.Contains(l)) > 0)
         {
-            filters.Library = null;
             changed = true;
         }
 

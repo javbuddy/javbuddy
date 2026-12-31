@@ -11,7 +11,7 @@ public class DeoVrGroupFilterTests
 {
     private static readonly MovieGridFilter FullFilter = new(
         Status: MovieStatus.Got,
-        Library: "Main",
+        Libraries: ["Main", "Other"],
         Resolutions: [MovieResolutionFilterOption.FourK],
         ScanTypes: [MovieScanTypeFilterOption.Progressive],
         Codecs: ["hevc"],
@@ -35,21 +35,22 @@ public class DeoVrGroupFilterTests
         ContentTypes: [MovieContentType.Uncensored],
         ExcludedContentTypes: [MovieContentType.Censored],
         Watched: new WatchedSelection { Plays = new IntRange(2, null), Last = LastWatchedFilter.PastMonth },
-        VrFormats: ["VR180 SBS", "Flat"]);
+        VrFormats: ["VR180 SBS", "Flat"],
+        ExcludedLibraries: ["Third"]);
 
-    private const string FullFilterJsonV1 =
-        """{"v":1,"Status":"Got","Library":"Main","Resolutions":["FourK"],"ScanTypes":["Progressive"],"Codecs":["hevc"],"Studios":["S1"],"Genres":["Drama"],"Features":["Favorites","Vr"],"Text":"abc","CodePrefix":"MIDV","NfoDriftKinds":["ExternalEdit"],"ActorAttributes":{"CupSizes":["C"],"Height":{"Min":150,"Max":170},"Bust":{"Min":null,"Max":null},"Waist":{"Min":null,"Max":null},"Hips":{"Min":null,"Max":null},"Age":{"Min":null,"Max":null},"Transgender":"Exclude"},"ActorIds":[1],"ActorTagIds":[2],"MatchAllGenres":true,"MatchAllActorTags":true,"Counts":{"Scenes":{"Min":1,"Max":null},"Highlights":{"Min":null,"Max":null},"Apexes":{"Min":null,"Max":null}},"Ranges":{"ReleaseYear":{"Min":2020,"Max":2024},"RuntimeMinutes":{"Min":null,"Max":null},"BitrateMbps":{"Min":null,"Max":null},"FileSizeGb":{"Min":null,"Max":null},"CastSize":{"Min":null,"Max":null}},"ExcludedStudios":["S2"],"ExcludedGenres":["Comedy"],"ExcludedActorIds":[3],"ExcludedActorTagIds":[4],"ContentTypes":["Uncensored"],"ExcludedContentTypes":["Censored"],"NonFavoritesOnly":false,"Watched":{"Plays":{"Min":2,"Max":null},"Time":{"Min":null,"Max":null},"Last":"PastMonth"},"VrFormats":["VR180 SBS","Flat"]}""";
+    private const string FullFilterJson =
+        """{"v":2,"Status":"Got","Libraries":["Main","Other"],"Resolutions":["FourK"],"ScanTypes":["Progressive"],"Codecs":["hevc"],"Studios":["S1"],"Genres":["Drama"],"Features":["Favorites","Vr"],"Text":"abc","CodePrefix":"MIDV","NfoDriftKinds":["ExternalEdit"],"ActorAttributes":{"CupSizes":["C"],"Height":{"Min":150,"Max":170},"Bust":{"Min":null,"Max":null},"Waist":{"Min":null,"Max":null},"Hips":{"Min":null,"Max":null},"Age":{"Min":null,"Max":null},"Transgender":"Exclude"},"ActorIds":[1],"ActorTagIds":[2],"MatchAllGenres":true,"MatchAllActorTags":true,"Counts":{"Scenes":{"Min":1,"Max":null},"Highlights":{"Min":null,"Max":null},"Apexes":{"Min":null,"Max":null}},"Ranges":{"ReleaseYear":{"Min":2020,"Max":2024},"RuntimeMinutes":{"Min":null,"Max":null},"BitrateMbps":{"Min":null,"Max":null},"FileSizeGb":{"Min":null,"Max":null},"CastSize":{"Min":null,"Max":null}},"ExcludedStudios":["S2"],"ExcludedGenres":["Comedy"],"ExcludedActorIds":[3],"ExcludedActorTagIds":[4],"ContentTypes":["Uncensored"],"ExcludedContentTypes":["Censored"],"NonFavoritesOnly":false,"Watched":{"Plays":{"Min":2,"Max":null},"Time":{"Min":null,"Max":null},"Last":"PastMonth"},"VrFormats":["VR180 SBS","Flat"],"ExcludedLibraries":["Third"]}""";
 
     [Fact]
     public void Serialize_WritesTheVersionedFormat_WithStableNames() =>
-        Assert.Equal(FullFilterJsonV1, DeoVrGroupFilter.Serialize(FullFilter));
+        Assert.Equal(FullFilterJson, DeoVrGroupFilter.Serialize(FullFilter));
 
     [Fact]
     public void TheStoredFormat_RoundTrips()
     {
-        var read = DeoVrGroupFilter.Deserialize(FullFilterJsonV1);
+        var read = DeoVrGroupFilter.Deserialize(FullFilterJson);
 
-        Assert.Equal(FullFilterJsonV1, DeoVrGroupFilter.Serialize(read));
+        Assert.Equal(FullFilterJson, DeoVrGroupFilter.Serialize(read));
         Assert.Equal(MovieStatus.Got, read.Status);
         Assert.Equal([MovieFeatureFilterOption.Favorites, MovieFeatureFilterOption.Vr], read.Features!);
         Assert.True(read.ActorAttributes!.SameAs(FullFilter.ActorAttributes!));
@@ -69,6 +70,18 @@ public class DeoVrGroupFilterTests
         Assert.Equal(["S1"], read.Studios!);
         Assert.Equal([MovieFeatureFilterOption.HasFavoriteScene], read.Features!);
         Assert.Equal([7], read.ActorIds!);
+    }
+
+    [Theory]
+    [InlineData("""{"v":1,"Library":"Main","Studios":["S1"]}""", "Main")]
+    [InlineData("""{"Library":"Main","Studios":["S1"]}""", "Main")]
+    [InlineData("""{"v":1,"Library":null,"Studios":["S1"]}""", null)]
+    public void AVersion1GroupWithOneLibrary_KeepsIt(string json, string? library)
+    {
+        var read = DeoVrGroupFilter.Deserialize(json);
+
+        Assert.Equal(library, read.Libraries?.Single());
+        Assert.Equal(["S1"], read.Studios!);
     }
 
     [Fact]

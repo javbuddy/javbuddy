@@ -38,7 +38,7 @@
             {
                 @if (Choices.LibraryNames.Count > 0)
                 {
-                    <MultiSelectFilterGroup GroupLabel="Library" Options="@LibraryFilterOptions" />
+                    <MultiSelectFilterGroup GroupLabel="Library" Options="@LibraryFilterOptions" Excludable="Excludable" />
                 }
                 <FilterSection Label="Video" ActiveCount="@(State.Resolutions.Count + State.ScanTypes.Count + State.Codecs.Count + VrActiveCount + (State.Ranges.BitrateMbps.IsSet ? 1 : 0) + (State.Ranges.FileSizeGb.IsSet ? 1 : 0))">
                     <MultiSelectFilterGroup GroupLabel="Resolution" Options="@ResolutionFilterOptions" />
@@ -182,7 +182,7 @@
 
     [Parameter] public string SearchPlaceholder { get; set; } = "Filter by code or title…";
 
-    /// <summary>Turns the Studio, Genre, actor Name and Actor tag groups (and Content Type, unless
+    /// <summary>Turns the Library, Studio, Genre, actor Name and Actor tag groups (and Content Type, unless
     /// <see cref="ExcludableContentTypes"/> is off) into include/exclude ones: a click steps a value through neither,
     /// included, excluded (SetExtensions.CycleInclusion), and the state's Excluded* sets are what it excludes. Not for
     /// Studio while <see cref="ReleasesBrowseMode"/> is on, which the r18.dev catalog can't exclude by.</summary>
@@ -246,7 +246,8 @@
 
     private int ActiveFilterCount => ReleasesBrowseMode
         ? State.Studios.Count + (HidePreviouslyDeleted ? 1 : 0) + ReleasesActiveFilterCount
-        : (string.IsNullOrEmpty(State.Library) ? 0 : 1)
+        : State.Libraries.Count
+            + State.ExcludedLibraries.Count
             + State.Resolutions.Count
             + State.ScanTypes.Count
             + State.ContentTypes.Count
@@ -367,12 +368,12 @@
         await OnResetFilters.InvokeAsync();
     }
 
-    // The library filter holds one library, so picking another replaces it and re-picking the active one clears it.
     private IReadOnlyList<MultiSelectOption> LibraryFilterOptions => Choices.LibraryNames
         .Select(name => new MultiSelectOption(
             Javbuddy.Services.LocalLibrary.LocalLibraryNames.Label(name, Choices.LibraryNames),
-            State.Library == name,
-            EventCallback.Factory.Create(this, () => ChangeAsync(() => State.Library = State.Library == name ? null : name))))
+            State.Libraries.Contains(name),
+            EventCallback.Factory.Create(this, () => FlipAsync(State.Libraries, State.ExcludedLibraries, name, Excludable)),
+            IsExcluded: State.ExcludedLibraries.Contains(name)))
         .ToList();
 
     private IReadOnlyList<MultiSelectOption> ResolutionFilterOptions => MovieFilterOptions.Resolutions

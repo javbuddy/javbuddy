@@ -10,12 +10,14 @@ public class MovieGridFilterStateTests
     [Fact]
     public void ViewState_RoundTripsTheSelection()
     {
-        var state = new MovieGridFilterState { Status = MovieStatus.Got, Library = "Main", Text = "abc", SortField = "code", SortDescending = false };
+        var state = new MovieGridFilterState { Status = MovieStatus.Got, Text = "abc", SortField = "code", SortDescending = false };
         state.Studios.Add("S1");
         state.Features.Add(MovieFeatureFilterOption.Favorites);
         state.ActorIds.Add(7);
         state.ContentTypes.Add(MovieContentType.Decensored);
         state.VrFormats.Add("VR180 SBS");
+        state.Libraries.UnionWith(["/a", "/b"]);
+        state.ExcludedLibraries.Add("/c");
 
         var restored = new MovieGridFilterState();
         restored.Apply(state.ToViewState());
@@ -23,6 +25,19 @@ public class MovieGridFilterStateTests
         Assert.Equal(JsonSerializer.Serialize(state.ToViewState()), JsonSerializer.Serialize(restored.ToViewState()));
         Assert.Equal([MovieContentType.Decensored], restored.ContentTypes);
         Assert.Equal(["VR180 SBS"], restored.VrFormats);
+        Assert.Equal(["/a", "/b"], restored.Libraries);
+        Assert.Equal(["/c"], restored.ExcludedLibraries);
+    }
+
+    // A view-state cookie from when the Library filter held one library.
+    [Fact]
+    public void ACookieWithOneLibrary_KeepsIt()
+    {
+        var state = new MovieGridFilterState();
+
+        state.Apply(JsonSerializer.Deserialize<MoviesViewState>("""{"LibraryFilter":"/jav"}""")!);
+
+        Assert.Equal(["/jav"], state.Libraries);
     }
 
     // A view-state cookie from before the VR / 3D format filter; the cookie stores features as numbers.

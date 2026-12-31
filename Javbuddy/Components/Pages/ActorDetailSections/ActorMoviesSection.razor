@@ -241,11 +241,8 @@
     {
         var query = (IEnumerable<Movie>)Movies;
 
-        if (!string.IsNullOrEmpty(filters.Library))
-        {
-            query = query.Where(m => m.LocalRootPath == filters.Library);
-        }
-
+        query = MovieFilterPredicates.WhereLibraries(query.AsQueryable(), filters.Libraries);
+        query = MovieFilterPredicates.WhereNotLibraries(query.AsQueryable(), filters.ExcludedLibraries);
         query = MovieFilterPredicates.WhereResolutions(query.AsQueryable(), filters.Resolutions);
         query = MovieFilterPredicates.WhereScanTypes(query.AsQueryable(), filters.ScanTypes);
         query = MovieFilterPredicates.WhereContentTypes(query.AsQueryable(), filters.ContentTypes);
