@@ -95,22 +95,28 @@ public sealed partial class LibraryStatisticsService
                 p.Kind,
                 p.SceneId,
                 p.HighlightId,
-                // The leader of grouped apexes, which play as one clip.
-                ApexId = p.Apexes.OrderBy(a => a.Apex.GroupLeaderId != null).ThenBy(a => a.ApexId).Select(a => (int?)a.ApexId).FirstOrDefault(),
                 p.ClipDetailsKept,
                 p.StartedAt,
                 p.SecondsPlayed,
                 p.MovieSeconds,
-                // What was saved with the playbacks of a deleted movie also stands in for one added again without metadata.
-                Studio = p.Movie!.MetaStudio ?? p.MovieStudio,
-                Series = p.Movie!.MetaSeries ?? p.MovieSeries,
-                Director = p.Movie!.MetaDirector ?? p.MovieDirector,
-                ReleaseDate = p.Movie!.MetaReleaseDate,
+                p.MovieStudio,
+                p.MovieSeries,
+                p.MovieDirector,
                 p.MovieReleaseYear,
-                VrType = p.Movie!.VrType,
                 p.MovieIsVr,
             })
             .ToListAsync(ct);
+        // On their own: a movie's row is large, and joined it would be read again for each of its playbacks.
+        var movies = await db.Movies.AsNoTracking().Where(m => playbacks.Any(p => p.MovieId == m.Id))
+            .Select(m => new { m.Id, m.MetaStudio, m.MetaSeries, m.MetaDirector, m.MetaReleaseDate, m.VrType })
+            .ToDictionaryAsync(m => m.Id, ct);
+        // The leader of grouped apexes, which play as one clip.
+        var apexes = new Dictionary<int, int>();
+        foreach (var link in await db.MoviePlaybackApexes.AsNoTracking().OrderBy(a => a.Apex.GroupLeaderId != null).ThenBy(a => a.ApexId)
+            .Select(a => new { a.PlaybackId, a.ApexId }).ToListAsync(ct))
+        {
+            apexes.TryAdd(link.PlaybackId, link.ApexId);
+        }
 
         var movieActors = await SetsAsync(db.MovieActors.Where(a => playbacks.Any(p => p.MovieId == a.MovieId)).Select(a => new WrappedLink { OwnerId = a.MovieId, OtherId = a.ActorId }));
         var sceneActors = await SetsAsync(db.SceneEffectiveActors.Where(a => playbacks.Any(p => p.SceneId == a.SceneId)).Select(a => new WrappedLink { OwnerId = a.SceneId, OtherId = a.ActorId }));
@@ -134,14 +140,17 @@ public sealed partial class LibraryStatisticsService
         return [.. rows.Select(r =>
         {
             var isClip = r.Kind != PlaybackKind.Movie;
-            var clipId = r.SceneId ?? r.HighlightId ?? r.ApexId;
+            var clipId = r.SceneId ?? r.HighlightId ?? (apexes.TryGetValue(r.Id, out var apexId) ? apexId : null);
+            var movie = r.MovieId is { } known ? movies.GetValueOrDefault(known) : null;
             // A clip deleted before its actors were saved counts for the whole movie.
             var whole = isClip ? clipId is null && !r.ClipDetailsKept : true;
             return new WrappedPlayback(
                 r.Id, r.MovieId, r.Code, isClip, clipId is { } id ? new ClipReference(r.Kind, id) : null, Local(r.StartedAt), r.SecondsPlayed, r.MovieSeconds,
                 plays.Contains(r.Id), clipPlays.Contains(r.Id),
-                r.Studio, r.Series, r.Director, r.ReleaseDate?.Year ?? r.MovieReleaseYear,
-                r.MovieId is null ? r.MovieIsVr : !string.IsNullOrEmpty(r.VrType) || (r.MovieIsVr ?? false),
+                // What was saved with the playbacks of a deleted movie also stands in for one added again without metadata.
+                movie?.MetaStudio ?? r.MovieStudio, movie?.MetaSeries ?? r.MovieSeries, movie?.MetaDirector ?? r.MovieDirector,
+                movie?.MetaReleaseDate?.Year ?? r.MovieReleaseYear,
+                r.MovieId is null ? r.MovieIsVr : !string.IsNullOrEmpty(movie?.VrType) || (r.MovieIsVr ?? false),
                 Union(movieActors, sceneActors, highlightActors, ownActors),
                 Union(movieTags, sceneTags, highlightTags, ownTags));
 
