@@ -2,7 +2,7 @@
 @inherits WrappedCard
 
 <h2>@(ByMonth ? $"{WrappedText.Month(Calendar.BestMonth)} was your month" : $"You watched on {Calendar.ActiveDays} days")</h2>
-<div class="wr-days" role="img" aria-label="@($"Watched on {Calendar.ActiveDays} days of {Recap.Year}")">
+<div class="wr-days" role="group" aria-label="@($"Watched on {Calendar.ActiveDays} days of {Recap.Year}")">
     @if (Tall)
     {
         @for (var month = 1; month <= 12; month++)
@@ -24,13 +24,46 @@
         var place = Tall ? $"grid-row:{day.Month};grid-column:{day.Day + 1}" : $"grid-row:{(i + FirstWeekday) % 7 + 2};grid-column:{(i + FirstWeekday) / 7 + 1}";
         // The days come in as a wave: from the first week to the last, or on the tall card from the top left corner.
         var turn = Tall ? day.Day + day.Month * 2 : (i + FirstWeekday) / 7 + (i + FirstWeekday) % 7 / 2;
-        <i class="@Level(Calendar.Days[i], day)" style="@place;--wr-turn:@turn"></i>
+        var seconds = Calendar.Days[i];
+        var look = $"wr-day {Level(seconds, day)} {(day == picked ? "wr-day-picked" : null)} {(Tall ? null : i < 56 ? "wr-tip-right" : i > 308 ? "wr-tip-left" : null)}";
+        if (seconds > 0)
+        {
+            // Only one can be reached with Tab; the others by the buttons beside what was watched.
+            <button type="button" class="@look" style="@place;--wr-turn:@turn" tabindex="@(day == (picked ?? Calendar.BusiestDay) ? 0 : -1)" data-tip="@($"{WrappedText.Day(day)}: {Hours(seconds)}")"
+                    aria-label="@($"{WrappedText.Day(day)}: {Hours(seconds)}")" aria-pressed="@(day == picked ? "true" : "false")" @onclick="() => picked = picked == day ? null : day"></button>
+        }
+        else
+        {
+            <i class="@look" style="@place;--wr-turn:@turn" data-tip="@(day > Recap.Until ? null : $"{WrappedText.Day(day)}: nothing")"></i>
+        }
     }
 </div>
-<div class="wr-push"><WrappedFacts Facts="Facts" Columns="@(Tall ? 2 : Facts.Count)" /></div>
+<div class="wr-push">
+    @if (picked is { } open)
+    {
+        <WrappedDay Day="open" Seconds="Calendar.Days[open.DayOfYear - 1]" Previous="Watched(open, -1)" Next="Watched(open, 1)" OnPick="day => picked = day" />
+    }
+    else
+    {
+        <WrappedFacts Facts="Facts" Columns="@(Tall ? 2 : Facts.Count)" />
+    }
+</div>
 
 @code {
+    // Whose movies and clips stand in the place of the facts.
+    private DateTime? picked;
+
     private WrappedCalendar Calendar => Recap.Calendar!;
+
+    /// <summary>The nearest day with something watched before (-1) or after (1) another.</summary>
+    private DateTime? Watched(DateTime from, int step)
+    {
+        for (var day = from.AddDays(step); day.Year == Recap.Year; day = day.AddDays(step))
+        {
+            if (Calendar.Days[day.DayOfYear - 1] > 0) return day;
+        }
+        return null;
+    }
 
     // The best of two or three months says little.
     private bool ByMonth => Calendar.ActiveMonths >= WrappedLimits.MonthsWatched;

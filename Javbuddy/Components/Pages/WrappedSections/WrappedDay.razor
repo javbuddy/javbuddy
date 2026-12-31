@@ -1,0 +1,101 @@
+@using System.Globalization
+@using Javbuddy.Models
+@using Javbuddy.Services.Playback
+@using Javbuddy.Services.Statistics
+@using Javbuddy.Services.Statistics.Wrapped
+@inject ILibraryStatisticsService StatisticsService
+@inject ILogger<WrappedDay> Logger
+
+@* What was watched on one day, in the place of the calendar's facts. Read when a day is picked: the recap itself only has
+   the time of each day. *@
+<section class="wr-picked" aria-label="@Title">
+    <div class="wr-picked-head">
+        <b>@Title</b>
+        <span class="wr-dim">@Services.Playback.WatchTimeFormat.Format(Seconds)</span>
+        <span class="wr-picked-buttons" data-not-saved>
+            <button type="button" class="wr-round" title="Previous day" aria-label="Previous day watched" disabled="@(Previous is null)" @onclick="() => OnPick.InvokeAsync(Previous)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg></button>
+            <button type="button" class="wr-round" title="Next day" aria-label="Next day watched" disabled="@(Next is null)" @onclick="() => OnPick.InvokeAsync(Next)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></button>
+            <button type="button" class="wr-round" title="Back to the numbers" aria-label="Back to the numbers" @onclick="() => OnPick.InvokeAsync(null)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg></button>
+        </span>
+    </div>
+    @if (loadFailed)
+    {
+        <p role="alert">Couldn't load this day.</p>
+    }
+    else
+    {
+        <div class="wr-picked-list" aria-busy="@(month is null || month.Month.Month != Day.Month ? "true" : null)">
+            @foreach (var (index, item) in Items.Index())
+            {
+                <div class="wr-picked-item" @key="(Day, item.Code, item.Kind, item.Clip?.Id)">
+                    @if (item.Clip is { } clip)
+                    {
+                        <a class="wr-still wr-tone-@(index % 5)" href="@PlayerClip.EditUrlFor(KindOf(clip), clip.Id, clip.Code, clip.StartSeconds)" aria-label="@($"{clip.Code}, {clip.Title}")">
+                            <span class="wr-cover-code">@clip.Title</span>
+                            @if (clip.ThumbVersion is { } version)
+                            {
+                                <img class="wr-cover-image" src="@($"/{clip.Kind.ToString().ToLowerInvariant()}-image/{clip.Id}/thumb?v={version}")" alt="" decoding="async" onerror="this.style.visibility='hidden'" />
+                            }
+                        </a>
+                    }
+                    else
+                    {
+                        <WrappedCover Movie="new WrappedMovie(item.Code, item.Deleted)" Tone="index" />
+                    }
+                    <b>@item.Code</b>
+                    <span class="wr-dim">@item.StartedAt.ToString("HH:mm", CultureInfo.InvariantCulture), @WrappedText.Duration(item.Seconds)</span>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private WatchedMonthDetails? month;
+    private bool loadFailed;
+
+    [Parameter, EditorRequired] public DateTime Day { get; set; }
+
+    [Parameter, EditorRequired] public double Seconds { get; set; }
+
+    /// <summary>The day before with something watched, or null.</summary>
+    [Parameter] public DateTime? Previous { get; set; }
+
+    [Parameter] public DateTime? Next { get; set; }
+
+    /// <summary>Another day, or null to close.</summary>
+    [Parameter] public EventCallback<DateTime?> OnPick { get; set; }
+
+    private string Title => $"{Day.DayOfWeek}, {Day.Day} {WrappedText.Month(Day.Month)}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (month?.Month == new DateTime(Day.Year, Day.Month, 1)) return;
+        var wanted = Day;
+        try
+        {
+            var loaded = await StatisticsService.GetWatchedMonthAsync(wanted);
+            // Another day may have been picked meanwhile.
+            if (wanted.Month == Day.Month) (month, loadFailed) = (loaded, false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading what was watched on {Day} failed", wanted);
+            loadFailed = true;
+        }
+    }
+
+    // A clip opened several times is one, from the first time on.
+    private IEnumerable<DayPlayback> Items =>
+        (month?.Days.FirstOrDefault(d => d.Day == Day)?.Playbacks ?? [])
+            .GroupBy(p => (p.Code, p.Kind, p.Clip?.Id))
+            .Select(g => g.MinBy(p => p.StartedAt)! with { Seconds = g.Sum(p => p.Seconds) })
+            .OrderBy(p => p.StartedAt);
+
+    private static PlayerClipKind KindOf(MonthClip clip) => clip.Kind switch
+    {
+        PlaybackKind.Highlight => PlayerClipKind.Highlight,
+        PlaybackKind.Apex => PlayerClipKind.Apex,
+        _ => PlayerClipKind.Scene,
+    };
+}

@@ -2,17 +2,23 @@
 @inherits WrappedCard
 
 <div class="wr-dial">
-    <svg viewBox="-150 -138 262 262" role="img" aria-label="Time watched by hour of the day">
+    <svg viewBox="-150 -138 262 262" class="@(picked is null ? null : "wr-has-picked")" role="img" aria-label="Time watched by hour of the day">
+        <line class="wr-hand" x1="0" y1="0" x2="0" y2="-128" />
         @for (var hour = 0; hour < 24; hour++)
         {
             var (x, y) = Direction(hour);
             var end = 58 + Clock.Hours[hour] / Clock.Hours.Max() * 76;
-            <line x1="@N(x * 54)" y1="@N(y * 54)" x2="@N(x * end)" y2="@N(y * end)" class="@(hour == TopHour ? "wr-top" : null)" />
+            var own = hour;
+            <g class="wr-hour @(hour == picked ? "wr-picked-hour" : null)" style="--wr-turn:@hour" @onclick="() => picked = picked == own ? null : own">
+                <path d="@Wedge(hour)" />
+                <line x1="@N(x * 54)" y1="@N(y * 54)" x2="@N(x * end)" y2="@N(y * end)" class="@(hour == TopHour ? "wr-top" : null)" />
+                @((MarkupString)$"<text class=\"wr-hour-text\" y=\"-2\">{(Clock.Hours[hour] > 0 ? Hours(Clock.Hours[hour]) : "Nothing")}</text><text class=\"wr-hour-text wr-hour-span\" y=\"14\">{hour}:00 to {(hour + 1) % 24}:00</text>")
+            </g>
         }
         @foreach (var hour in new[] { 0, 6, 12, 18 })
         {
             var (x, y) = Direction(hour);
-            @((MarkupString)$"<text x=\"{N(x * 39)}\" y=\"{N(y * 39 + 4)}\">{hour}</text>")
+            @((MarkupString)$"<text class=\"wr-hour-number\" x=\"{N(x * 39)}\" y=\"{N(y * 39 + 4)}\">{hour}</text>")
         }
     </svg>
 </div>
@@ -21,7 +27,7 @@
     <div class="wr-weekdays" aria-hidden="true">
         @foreach (var weekday in Weekdays)
         {
-            <div>
+            <div data-tip="@Hours(Clock.Weekdays[(int)weekday])">
                 <i class="@(weekday == TopWeekday ? "wr-top" : null)" style="height:@Px(Clock.Weekdays[(int)weekday] / Clock.Weekdays.Max() * (Tall ? 66 : 110))"></i>
                 <span>@weekday.ToString()[..3]</span>
             </div>
@@ -33,6 +39,9 @@
 @code {
     private static readonly DayOfWeek[] Weekdays =
         [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday];
+
+    // Stays in view after a tap or click; the one under the pointer shows by itself.
+    private int? picked;
 
     private WrappedClock Clock => Recap.Clock!;
 
@@ -48,7 +57,15 @@
     ];
 
     // Midnight is on top.
-    private static (double X, double Y) Direction(int hour) => (Math.Sin(hour / 12.0 * Math.PI), -Math.Cos(hour / 12.0 * Math.PI));
+    private static (double X, double Y) Direction(double hour) => (Math.Sin(hour / 12.0 * Math.PI), -Math.Cos(hour / 12.0 * Math.PI));
+
+    // An hour's part of the dial, which is easier to hit than its bar.
+    private static string Wedge(int hour)
+    {
+        var (fromX, fromY) = Direction(hour - 0.5);
+        var (toX, toY) = Direction(hour + 0.5);
+        return $"M{N(fromX * 24)} {N(fromY * 24)}L{N(fromX * 146)} {N(fromY * 146)}L{N(toX * 146)} {N(toY * 146)}L{N(toX * 24)} {N(toY * 24)}z";
+    }
 
     private static string N(double value) => FormattableString.Invariant($"{value:0.##}");
 }

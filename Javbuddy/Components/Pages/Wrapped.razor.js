@@ -9,7 +9,9 @@ export function bind(story, page) {
     const press = key => page.invokeMethodAsync('HandleBoundKey', key).catch(() => { });
 
     let start = null;
-    const onTouchStart = e => { start = e.touches.length === 1 ? e.touches[0] : null; };
+    // A finger on a list that scrolls sideways moves that.
+    const scrolls = target => { const list = target.closest('.wr-picked-list'); return list && list.scrollWidth > list.clientWidth; };
+    const onTouchStart = e => { start = e.touches.length === 1 && !scrolls(e.target) ? e.touches[0] : null; };
     const onTouchEnd = e => {
         if (!start) return;
         const x = e.changedTouches[0].clientX - start.clientX;
@@ -19,7 +21,10 @@ export function bind(story, page) {
     };
     // The tall card has no arrows beside it: its left third goes back, the rest goes on.
     const onClick = e => {
-        if (!portrait.matches || e.target.closest('a, button, [role=alert]')) return;
+        if (e.target.closest('a, button, [role=alert], .wr-hour, .wr-picked')) return;
+        const days = e.target.closest('.wr-days');
+        if (days) return e.pointerType === 'mouse' ? undefined : nearestDay(days, e)?.click();
+        if (!portrait.matches) return;
         press(e.clientX < story.clientWidth / 3 ? 'ArrowLeft' : 'ArrowRight');
     };
 
@@ -36,6 +41,17 @@ export function bind(story, page) {
             story.removeEventListener('click', onClick);
         }
     };
+}
+
+// A day is small for a finger.
+function nearestDay(days, { clientX, clientY }) {
+    let nearest = null, least = 24;
+    for (const day of days.querySelectorAll('button')) {
+        const box = day.getBoundingClientRect();
+        const distance = Math.hypot(clientX - box.left - box.width / 2, clientY - box.top - box.height / 2);
+        if (distance < least) [nearest, least] = [day, distance];
+    }
+    return nearest;
 }
 
 // Not through NavigationManager, which would render the page again. Blazor keeps its own things in history.state.
@@ -82,7 +98,7 @@ export async function save(stage, fileName) {
     const root = stage.cloneNode(false);
     root.style.cssText = `position:relative;left:0;top:0;transform:none;overflow:hidden;width:${width}px;height:${height}px;background:var(--wr-bg)`;
     const copy = card.cloneNode(true);
-    copy.querySelectorAll('button').forEach(button => button.remove());
+    copy.querySelectorAll('.wr-or, [data-not-saved]').forEach(control => control.remove());
     root.append(copy);
     const pictures = new Map();
     await Promise.all([...copy.querySelectorAll('img')].map(async (image, i) => {
@@ -97,7 +113,7 @@ export async function save(stage, fileName) {
 
     const style = document.createElement('style');
     // As it stands once everything has moved in.
-    style.textContent = `${cardStyles()}\n* { animation: none !important; }`;
+    style.textContent = `${cardStyles()}\n* { animation: none !important; }\n.wr-picked-list { overflow: hidden !important; }`;
     root.prepend(style);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}" viewBox="0 0 ${width} ${height}">`
         + `<foreignObject width="${width}" height="${height}">${new XMLSerializer().serializeToString(root)}</foreignObject></svg>`;
