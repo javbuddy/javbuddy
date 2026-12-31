@@ -1215,7 +1215,7 @@
 .wr-card ::deep .wr-ball-glass i:nth-child(2) { animation-duration: 10s; animation-direction: alternate-reverse; }
 .wr-card ::deep .wr-ball-glass i:nth-child(3) { animation-duration: 12s; }
 .wr-card ::deep .wr-vision span { animation: wrapped-mist-lifts 1.1s backwards; }
-.wr-card ::deep .wr-other-year { animation: wrapped-wall-in 0.4s backwards; }
+.wr-card ::deep .wr-future-text .wr-other-year { animation: wrapped-wall-in 0.4s backwards; }
 
 @keyframes wrapped-fog-drifts {
     from { transform: translateX(-9%); }
@@ -1254,6 +1254,9 @@
 .wr-card ::deep .wr-wind { animation: wrapped-wind-blows 5s infinite backwards; }
 .wr-card ::deep .wr-wind:nth-last-child(2) { animation-delay: 1.4s; }
 .wr-card ::deep .wr-wind:nth-last-child(1) { animation-delay: 2.8s; }
+
+/* The page is drawn again once it knows its window, and that would send it back to the start. */
+.wr-waiting ::deep .wr-weed, .wr-waiting ::deep .wr-wind { visibility: hidden; }
 
 @keyframes wrapped-weed-crosses {
     from { transform: translateX(-360px); }
