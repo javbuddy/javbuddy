@@ -11,13 +11,19 @@ Conventions:
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2027-01-01
+
+This is the fourth release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.4`.
+
+**Updating from 1.0.0-rc.3** needs no steps, and the database stays as it is. To also get the smoother thumbnails for images that are already cached, use **Purge Cache** on **System > Status** once. Coming from 0.22.0 or earlier, also read the notes of 1.0.0-rc.1 and of the versions in between.
+
 ### Added
 
 - **Javbuddy Wrapped: your year as a story.** A full-screen story of up to 15 cards about what you watched in a year: the hours, the days and times of day, your top movies, actors, clips and tags, actors you discovered, what you added, your records, and which type of viewer you are. If you watched an actor on their birthday, that gets a card, too. Move with the arrow keys, a tap or a swipe. It fits wide and tall screens, and a button saves the card you see as an image. Open it from the banner on **System > Statistics > Watched**: the current year at any time, and every past year with something in the watch history. A card shows only once there is enough to tell. From 15 December through January a badge in the sidebar points it out until you open it. (#586)
 
 ### Fixed
 
-- **The colours of a hover preview no longer jump while it plays.** With some graphics cards, Chrome on Windows kept switching how it drew the preview of a scene, highlight or apex, and one of the two ways showed slightly wrong colours. Existing previews are fine and aren't made again.
+- **The colours of a hover preview no longer jump while it plays.** With some graphics cards, Chrome on Windows kept switching how it drew the preview of a scene, highlight or apex, and one of the two ways showed slightly wrong colours. Existing previews are fine and aren't made again. (#783)
 - **Thumbnails are smooth and keep their colors.** Shrunk images, such as posters, covers, actor portraits and photos, looked jagged in fine detail like hair, because most of the original's pixels were skipped instead of averaged. Images with a wide-gamut color profile, such as Display P3 or Adobe RGB, also came out in duller colors. Images that are already cached stay as they are: to have them made again, use **Purge Cache** on **System > Status** once after updating. They are then converted again as they're needed, or all at once by the **Image Cache** task. (#784)
 
 ## [1.0.0-rc.3] - 2026-12-31
@@ -1683,7 +1689,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.3...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.4...HEAD
+[1.0.0-rc.4]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/javbuddy/javbuddy/compare/v0.22.0...v1.0.0-rc.1
