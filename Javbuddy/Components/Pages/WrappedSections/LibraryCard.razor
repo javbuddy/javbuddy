@@ -114,7 +114,7 @@
     // Grows out of the middle of its tile, but stays on the wall.
     private string GrownPlace(int index)
     {
-        var width = Tall ? 146.0 : 184.0;
+        var width = Tall ? 104.0 : 128.0;
         // Those behind it look out by a fifth each: see .wr-grown.
         var whole = width * (1 + 0.2 * (Math.Min(Tiles[index].Length, MostGrown) - 1));
         var (left, top) = (index % Columns * (TileWidth + Gap), index / Columns * (TileHeight + Gap));
