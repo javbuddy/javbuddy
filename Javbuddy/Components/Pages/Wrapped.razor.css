@@ -286,6 +286,8 @@
 .wr-card ::deep .wr-tone-2 { background: linear-gradient(160deg, #7fa651, #2e6f40 55%, #1c472a); }
 .wr-card ::deep .wr-tone-3 { background: linear-gradient(160deg, #bd8336, #7a3b12 55%, #4d240a); }
 .wr-card ::deep .wr-tone-4 { background: linear-gradient(160deg, #8e60a8, #3c2f80 55%, #261d55); }
+/* The tile is for a movie or an actor without a picture. */
+.wr-card ::deep :is(.wr-cover, .wr-avatar, .wr-face-photo):has(> .wr-drawn) { background: none; color: transparent; }
 
 /* Opening: the wall of covers goes on past the card's edges, for windows of another shape. */
 .wr-card ::deep .wr-wall { position: absolute; display: grid; }
@@ -473,6 +475,7 @@
 .wr-tall ::deep .wr-top .wr-month-bar { animation: wrapped-month-grows 0.45s calc(0.15s + var(--wr-turn) * 70ms) backwards ease-out, wrapped-month-best 0.5s 1.5s backwards; }
 .wr-card ::deep .wr-month-hours { animation: wrapped-month-shows 0.3s calc(0.3s + var(--wr-turn) * 70ms) backwards; }
 .wr-card ::deep .wr-month-cover { animation: wrapped-month-unrolls 0.4s calc(0.3s + var(--wr-turn) * 70ms) backwards ease-out; }
+.wr-card ::deep .wr-month-cover:has(.wr-late) { animation-play-state: paused; }
 .wr-card ::deep .wr-month-actor .wr-avatar { animation: wrapped-month-opens 0.35s calc(0.55s + var(--wr-turn) * 70ms) backwards ease-out; }
 
 @keyframes wrapped-month-rises {

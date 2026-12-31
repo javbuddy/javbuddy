@@ -102,11 +102,14 @@ export async function picturesReady(container, longest) {
         await picture.decode().catch(() => { });
         // Too small for its place, or missing: the other one stands in.
         const { least, instead } = picture.dataset;
-        if (!instead || picture.naturalWidth >= Number(least)) return;
-        picture.removeAttribute('data-instead');
-        picture.style.visibility = '';
-        picture.src = instead;
-        await picture.decode().catch(() => { });
+        if (instead && picture.naturalWidth < Number(least)) {
+            picture.removeAttribute('data-instead');
+            picture.style.visibility = '';
+            picture.src = instead;
+            await picture.decode().catch(() => { });
+        }
+        // Its colored tile goes, or a browser that draws the picture a frame late would show it.
+        if (picture.naturalWidth > 0) picture.classList.add('wr-drawn');
     });
     // One that takes longer keeps its own place covered until it is there, and the others go ahead.
     ready.forEach((loaded, i) => {
