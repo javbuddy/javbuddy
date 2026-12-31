@@ -73,16 +73,19 @@ public static class WrappedFavorites
         var top = actors.Take(TopCount).ToList();
         var topIds = top.Select(a => a.Id).ToHashSet();
         var topShare = input.Playbacks.Where(p => p.Actors.Overlaps(topIds)).Sum(p => p.Seconds) / input.Seconds;
-        return new WrappedActors([.. top.Select(a => new WrappedTopActor(a, Together(input, a.Name, p => p.Actors.Contains(a.Id))))], WrappedInput.Best(
+        // The card has room for three.
+        return new WrappedActors([.. top.Select(a => new WrappedTopActor(a, Together(input, a.Name, p => p.Actors.Contains(a.Id))))], [.. WrappedInput.Best(
             Pair(input),
             Climber(input, actors),
-            actors.Count <= TopCount ? null : new WrappedExtra(WrappedText.Count(actors.Count, "actor"), $"your top {top.Count} took {WrappedText.Percent(topShare)} of the time", actors.Count / 20.0)));
+            Birthday(input, actors),
+            actors.Count <= TopCount ? null : new WrappedExtra(WrappedText.Count(actors.Count, "actor"), $"your top {top.Count} took {WrappedText.Percent(topShare)} of the time", actors.Count / 20.0)).Take(3)]);
     }
+
+    // A bigger one is a compilation, which isn't watched for one of them.
+    private const int LargestCast = 8;
 
     private static WrappedExtra? Pair(WrappedInput input)
     {
-        // A big cast is a compilation, not a pair.
-        const int LargestCast = 8;
         var pairs = new Dictionary<(int, int), HashSet<string>>();
         foreach (var playback in input.Playbacks)
         {
@@ -111,6 +114,28 @@ public static class WrappedFavorites
             .OrderByDescending(m => m.Seconds)
             .ToList();
         return new WrappedTogether(who, movies.Count, movies[0].Seconds, [.. movies.Take(Shown).Select(m => m.Movie)]);
+    }
+
+    /// <summary>The actor watched longest of those who were watched on their birthday.</summary>
+    private static WrappedExtra? Birthday(WrappedInput input, IReadOnlyList<ActorStat> actors)
+    {
+        // Rare enough to come before all others.
+        const double Score = 1000;
+        foreach (var actor in actors)
+        {
+            if (!input.Birthdays.TryGetValue(actor.Id, out var born)) continue;
+            var play = input.Playbacks.FirstOrDefault(p => IsOnIt(p, actor.Id, born));
+            if (play is null) continue;
+            var day = play.StartedAt;
+            return new WrappedExtra(
+                WrappedText.Day(day), $"watched {actor.Name} on their birthday", Score,
+                Together: Together(input, $"{actor.Name}, on {day.Day} {WrappedText.Month(day.Month)}", p => IsOnIt(p, actor.Id, born)));
+        }
+        return null;
+
+        static bool IsOnIt(WrappedPlayback playback, int actor, DateTime born) =>
+            (playback.StartedAt.Month, playback.StartedAt.Day) == (born.Month, born.Day)
+            && (playback.IsPlay || playback.IsClipPlay) && playback.Actors.Count <= LargestCast && playback.Actors.Contains(actor);
     }
 
     private static WrappedExtra? Climber(WrappedInput input, IReadOnlyList<ActorStat> actors)

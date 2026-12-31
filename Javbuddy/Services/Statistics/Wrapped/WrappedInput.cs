@@ -14,6 +14,9 @@ public sealed record WrappedInput(
     IReadOnlyDictionary<int, ActorStat> Actors,
     IReadOnlyDictionary<int, string> Tags)
 {
+    /// <summary>When the actors were born, as far as that is known, by id.</summary>
+    public IReadOnlyDictionary<int, DateTime> Birthdays { get; init; } = new Dictionary<int, DateTime>();
+
     public DateTime Start { get; } = new(Year, 1, 1);
 
     public double Seconds { get; } = Playbacks.Sum(p => p.Seconds);

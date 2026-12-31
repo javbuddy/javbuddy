@@ -52,7 +52,10 @@ public sealed partial class LibraryStatisticsService
         var input = new WrappedInput(
             year, running ? today.AddDays(1) : start.AddYears(1), playbacks, [.. all.Where(p => p.StartedAt < start)],
             await LoadWrappedActorsAsync(db, all, ct),
-            await LoadWrappedTagsAsync(db, all, ct));
+            await LoadWrappedTagsAsync(db, all, ct))
+        {
+            Birthdays = await LoadWrappedBirthdaysAsync(db, playbacks, ct),
+        };
         var sessions = WrappedRhythm.Sessions(playbacks);
 
         return new WrappedYear(
@@ -169,6 +172,12 @@ public sealed partial class LibraryStatisticsService
         watched.ExceptWith(unidentified);
         var named = await NameActorsAsync(db, [[.. watched.Select(id => new ActorValue(id, 0))]], ct);
         return named[0].ToDictionary(a => a.Id);
+    }
+
+    private static async Task<IReadOnlyDictionary<int, DateTime>> LoadWrappedBirthdaysAsync(AppDbContext db, List<WrappedPlayback> playbacks, CancellationToken ct)
+    {
+        var watched = playbacks.SelectMany(p => p.Actors).Distinct().ToList();
+        return await db.Actors.AsNoTracking().Where(a => watched.Contains(a.Id) && a.BirthDate != null).ToDictionaryAsync(a => a.Id, a => a.BirthDate!.Value, ct);
     }
 
     private static async Task<IReadOnlyDictionary<int, string>> LoadWrappedTagsAsync(AppDbContext db, List<WrappedPlayback> playbacks, CancellationToken ct)
