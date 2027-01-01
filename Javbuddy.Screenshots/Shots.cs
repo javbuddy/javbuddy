@@ -71,6 +71,16 @@ internal sealed class Shots(ScreenshotBrowser browser, DemoSeeder seeder, DemoSe
         }
         await browser.TakeAsync("library-import", "/add/import");
         await browser.TakeAsync("discover", "/movies/discover");
+        foreach (var phone in new[] { false, true })
+        {
+            await browser.TakeAsync(phone ? "discover-swipe-phone" : "discover-swipe", "/movies/discover", async page =>
+            {
+                // A phone starts with it.
+                if (!phone) await page.Locator(".discover-view-toggle").GetByRole(AriaRole.Button, new() { Name = "Swipe" }).ClickAsync();
+                await Expect(page.Locator(".deck-card.is-top")).ToBeVisibleAsync();
+                return null;
+            }, phone: phone);
+        }
         await browser.TakeAsync("missing", "/missing");
         await browser.TakeAsync("prowlarr-search", $"/movies/{DemoServices.Searched.Code}", async page =>
         {

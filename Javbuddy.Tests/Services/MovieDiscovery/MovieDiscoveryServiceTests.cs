@@ -460,7 +460,9 @@ public class MovieDiscoveryServiceTests
         var movieAddService = Substitute.For<IMovieAddService>();
         var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
+        Assert.True(await service.IsUndecidedAsync(candidateId));
         await service.DismissCandidateAsync(candidateId);
+        Assert.False(await service.IsUndecidedAsync(candidateId));
 
         await using var db2 = await factory.CreateDbContextAsync();
         var updated = await db2.DiscoveredMovieCandidates.SingleAsync(c => c.Id == candidateId);

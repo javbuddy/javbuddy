@@ -482,6 +482,7 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
             Studio = m.Studio.Name,
             SourceName = m.Studio.Name,
             CoverImageUrl = CoverUrl(m),
+            GalleryImageUrls = [.. Enumerable.Range(1, 10).Select(i => CoverUrl(m).Replace(".jpg", $"-still-{i}.jpg"))],
             ActressNames = [.. m.Cast.Select(a => a.Name)],
             ReleaseDate = m.Released,
             IsUpcoming = m.Released > DemoData.Today,

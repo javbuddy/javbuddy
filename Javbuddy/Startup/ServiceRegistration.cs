@@ -465,6 +465,7 @@ public static class ServiceRegistration
         services.AddSingleton<TagLibraryPassLauncher>();
         services.AddSingleton<ActorDiscoveryLauncher>();
         services.AddSingleton<MovieDiscoveryLauncher>();
+        services.AddSingleton<DiscoverDecisionSaver>();
         services.AddSingleton<JavbuddyMetrics>();
         services.AddHostedService<MetricsGaugeRefreshService>();
 

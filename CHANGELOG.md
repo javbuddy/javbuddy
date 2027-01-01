@@ -11,6 +11,14 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **Go through Discover one release at a time.** The new **Swipe** view on **Movies > Discover** shows one cover with its details: swipe or drag it right to add the movie, left to dismiss it, or use the buttons or the arrow keys. **Skip** moves a release to the end, and **Undo last** (`Z`) takes the last one back; a decision is only saved with the next one or when you leave the page. It follows the page's filters and sort order. Phones start with it, other devices with the grid, and your choice is remembered. Studio sites can be slow, so the next five covers, and the next release's extra images, load while you look at the current one.
+
+### Fixed
+
+- **Short pages no longer scroll on phones.** They were as tall as the screen without the browser's address bar, so with the bar showing there was always a bit of nothing to scroll to.
+
 ## [1.0.0-rc.5] - 2027-01-01
 
 This is the fifth release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.5`.

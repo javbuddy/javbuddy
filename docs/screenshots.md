@@ -112,6 +112,12 @@ New and upcoming releases from studio sites, ready to add to your wanted list. S
 
 ![Discover](assets/discover-dark.png)
 
+The **Swipe** view shows one release at a time: drag the cover right to add it, left to dismiss it, or use the buttons or the arrow keys. **Undo last** takes the last one back. Phones start with it.
+
+![Discover, one release at a time](assets/discover-swipe-dark.png)
+
+<img src="assets/discover-swipe-phone-dark.png" alt="Discover on a phone" width="300">
+
 ## Missing
 
 Every tracked movie you don't own yet, in one list. With the regular search for wanted movies on, **Available** shows how many releases your indexers have for each, and the filter above narrows the list to those. The number next to Missing in the sidebar counts the movies with releases you haven't looked at yet.
