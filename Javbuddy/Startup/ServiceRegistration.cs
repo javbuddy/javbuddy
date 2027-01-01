@@ -193,6 +193,7 @@ public static class ServiceRegistration
             .ConfigurePrimaryHttpMessageHandler(PublicAddressGuard.CreateHandler);
         // Remembers for a few minutes which remote covers couldn't be downloaded or decoded (see RemotePosterCropService).
         services.AddMemoryCache();
+        services.AddSingleton<PrerenderHandover>();
 
         return services;
     }

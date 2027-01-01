@@ -11,7 +11,7 @@
     align-items: center;
     gap: 0.6rem;
     margin: 0;
-    padding: 1.1rem 0.25rem 0.5rem;
+    padding: 0.6rem 0.25rem 0;
     border-bottom: 2px solid var(--jb-border);
     font-size: 1rem;
     font-weight: 700;
@@ -21,10 +21,37 @@
     border-bottom-color: var(--jb-dark-border-strong);
 }
 
-.queue-group-note {
-    margin-left: auto;
+.queue-group-toggle {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+    padding: 0.5rem 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-weight: inherit;
+    text-align: left;
+}
+
+.queue-group-arrow {
+    flex: none;
+}
+
+.queue-group-toggle[aria-expanded="true"] .queue-group-arrow {
+    transform: rotate(90deg);
+}
+
+.queue-group-note,
+.queue-group-summary {
+    min-width: 0;
     font-size: 0.85rem;
     font-weight: 400;
+}
+
+.queue-group-note {
+    margin-left: auto;
 }
 
 .queue-group-count {

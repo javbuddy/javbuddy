@@ -9,6 +9,4 @@ public enum QueueRowAction
     Retry,
     TakeOut,
     CancelMerge,
-    MoveUp,
-    MoveDown,
 }

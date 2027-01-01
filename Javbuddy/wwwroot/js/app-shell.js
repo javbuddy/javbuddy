@@ -534,6 +534,33 @@
         window.addEventListener('scroll', loadOnScreen, { passive: true });
     })();
 
+    (function () {
+        // A long page without a windowed grid (which keeps its own position) marks its content with
+        // data-page-scroll="<its path>", and is where it was left on every way back to it. A reload needs no help: the
+        // browser restores that itself.
+        function current() {
+            var content = document.querySelector('[data-page-scroll]');
+            // Navigating changes the address and scrolls to the top while the content is still that of the other page.
+            return content && content.getAttribute('data-page-scroll') === decodePath(location.pathname) ? content : null;
+        }
+        function key(content) { return 'page-scroll:' + content.getAttribute('data-page-scroll'); }
+        window.addEventListener('scroll', function () {
+            var content = current();
+            if (!content) return;
+            try { sessionStorage.setItem(key(content), String(window.scrollY)); } catch (e) { }
+        }, { passive: true });
+        window.lsPageScroll = {
+            restore: function () {
+                var content = current();
+                if (!content || hasHashTarget()) return;
+                try {
+                    var saved = Number(sessionStorage.getItem(key(content)));
+                    if (saved) window.scrollTo({ top: saved, behavior: 'instant' });
+                } catch (e) { }
+            }
+        };
+    })();
+
     // Needs window.Blazor, which blazor.web.js (the last script in <body>) defines.
     document.addEventListener('DOMContentLoaded', function () {
         if (window.Blazor && window.Blazor.addEventListener) {
@@ -543,6 +570,7 @@
                 window.lsMovieBackdrop.apply();
                 window.lsScrollbarWidth.apply();
                 restoreGridScrollEarly();
+                window.lsPageScroll.restore();
                 window.lsPhotoGrid.loadOnScreen(); // Scripts in a page that enhanced navigation brings in don't run.
             });
         }
