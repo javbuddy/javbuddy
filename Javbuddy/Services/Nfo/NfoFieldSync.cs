@@ -15,7 +15,8 @@ public static class NfoFieldSync
     /// written to its existing element, or the element is created when the file has none (or an
     /// empty one) — the drift check flags exactly those cases. Returns whether anything actually
     /// changed, so callers that persist to disk (SyncMovieMetadataToNfoAsync) can skip an
-    /// unnecessary write/timestamp bump.</summary>
+    /// unnecessary write/timestamp bump. A corrected &lt;year&gt; alone doesn't count: the drift check
+    /// doesn't look at it next to a release date, so it only goes along with a write made for another reason.</summary>
     public static bool ApplyFieldUpdates(Movie movie, XElement root)
     {
         var changed = false;
@@ -36,7 +37,18 @@ public static class NfoFieldSync
                 : movie.MetaReleaseDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["releasedate", "premiered"], ["plot", "originaltitle", "title"]);
         changed |= ApplyRuntime(root, movie.MetaRuntimeMinutes);
+        UpdateYear(root, movie.MetaReleaseDate);
         return changed;
+    }
+
+    /// <summary>Makes a filled &lt;year&gt; the release date's. A missing or empty one is left as it is.</summary>
+    private static void UpdateYear(XElement root, DateTime? releaseDate)
+    {
+        if (releaseDate is not { Year: var year }) return;
+        if (root.Element("year") is not { } element || string.IsNullOrWhiteSpace(element.Value)) return;
+        if (int.TryParse(element.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var current) && current == year) return;
+
+        element.Value = year.ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>The part of <see cref="ApplyFieldUpdates"/> that importing an .nfo normalizes: genres and runtime.</summary>

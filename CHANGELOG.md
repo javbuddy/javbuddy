@@ -26,6 +26,7 @@ Conventions:
 - **Adding a code twice at the same moment no longer creates two movies.** With two spellings, such as `HRBP-511` and `hrbp511`, both were added. Now the second one finds the first, as it does when you add them one after the other. (#806)
 - **Removing a download right after the grab now also removes its torrent.** Until the first sync with qBittorrent, up to a minute after the grab, the download left the queue and was reported as removed while its torrent kept downloading. This affected **Activity > Queue**, the API and the MCP tool `remove_download`. Javbuddy now looks for the torrent first. If it isn't there yet, can't be told apart from another one of the same movie, or qBittorrent can't be reached, the download stays in the queue and the message says to try again in a minute. (#805)
 - **A torrent you added to qBittorrent yourself is no longer reported as removed from it.** Taking such a download out of the queue leaves its torrent in qBittorrent, and the question on **Activity > Queue** now says so. In the API and the MCP tool `remove_download`, the new list `unfollowed` names these downloads; `removed` still lists every download that left the queue. (#805)
+- **Changing a movie's release date now also changes the year in its `.nfo`.** `<releasedate>` got the new date while `<year>` kept the old year. A file without a `<year>` doesn't get one. A wrong year that is already in a file isn't reported as a conflict; it is corrected the next time Javbuddy writes the movie's metadata to that file. (#807)
 
 ## [1.0.0-rc.6] - 2027-01-01
 
