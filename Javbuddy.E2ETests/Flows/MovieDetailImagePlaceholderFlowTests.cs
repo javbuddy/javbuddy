@@ -1,6 +1,8 @@
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
 using Javbuddy.Models;
+using Javbuddy.Services.Images;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -12,6 +14,7 @@ namespace Javbuddy.E2ETests.Flows;
 public class MovieDetailImagePlaceholderFlowTests(E2EFixture fixture)
 {
     private const string Hash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";
+    private static readonly byte[] TinyWebp = Convert.FromBase64String("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=");
     private const string Picture = "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='300'><rect width='200' height='300' fill='red'/></svg>";
 
     [Fact]
@@ -82,20 +85,6 @@ public class MovieDetailImagePlaceholderFlowTests(E2EFixture fixture)
             await Expect(page.Locator(selector)).ToHaveCSSAsync("background-image", "none");
             Assert.Equal("", await page.Locator(selector).EvaluateAsync<string>("e => e.style.backgroundColor"));
         }
-
-        // Inserted again with its image already loaded, as when the circuit replaces the prerendered page: no blur is drawn.
-        var drawn = await page.Locator(".movie-detail-poster").EvaluateAsync<string>("""
-            async e => {
-                const again = e.cloneNode(true);
-                again.style.backgroundColor = 'rgb(1, 2, 3)';
-                e.replaceWith(again);
-                if (!again.querySelector('img').complete) return 'the image was not loaded';
-                // After app-shell.js's observer has run for the insertion, and before the browser can draw.
-                await Promise.resolve();
-                return again.style.backgroundImage + again.style.backgroundColor;
-            }
-            """);
-        Assert.Equal("", drawn);
         await page.AssertNoBlazorErrorAsync();
     }
 
@@ -152,51 +141,49 @@ public class MovieDetailImagePlaceholderFlowTests(E2EFixture fixture)
         Assert.NotEqual(0, await page.EvaluateAsync<int>("() => window.animated"));
     }
 
-    // The preview's cover leaves part of its box free, where a blur that came back would flash.
+    // The circuit replaces the prerendered page with its own render, whose images are then loaded already. The preview's cover
+    // leaves part of its box free, where a blur that came back would flash. No request is intercepted here: that turns off
+    // the browser's image cache, and a new element would then have to load its image again.
     [Fact]
-    public async Task PreviewCover_DoesNotShowItsBlurAgain_WhenTheCircuitReplacesThePage()
+    public async Task PreviewCover_DoesNotShowItsBlurAgain_WhenItIsInsertedWithItsImageLoaded()
     {
-        const string code = "E2E-PVBLUR-1";
+        const string code = "E2E-PVBLUR-1", coverUrl = "https://example.com/cover.jpg";
+        var cache = fixture.App.Services.GetRequiredService<ILocalImageCache>();
         await using (var db = await fixture.DbFactory.CreateDbContextAsync())
         {
-            db.Add(new CachedImage { Code = code, Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid(), BlurHash = Hash });
+            foreach (var variant in new[] { "thumb", "full" })
+            {
+                var storageId = Guid.NewGuid();
+                var path = cache.GetStoragePath(storageId);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await File.WriteAllBytesAsync(path, TinyWebp);
+                db.Add(new CachedImage { Code = code, Role = "poster", Variant = variant, StorageId = storageId, SourceUrl = coverUrl, BlurHash = Hash });
+            }
             await db.SaveChangesAsync();
         }
         var settingsId = await R18DevDumpSeeding.EnableSourceAsync(fixture.DbFactory);
-        R18DevDumpSeeding.Write(fixture.App.Services, [new(code, "Maker", "2026-01-01", "Blurred preview", "https://example.com/cover.jpg")]);
+        R18DevDumpSeeding.Write(fixture.App.Services, [new(code, "Maker", "2026-01-01", "Blurred preview", coverUrl)]);
         try
         {
             var page = await fixture.NewPageAsync();
-            var circuit = new TaskCompletionSource();
-            await page.RouteAsync("**/image-cache/**", route => route.FulfillAsync(new() { ContentType = "image/svg+xml", Body = Picture }));
-            await page.RouteAsync("**/_framework/blazor.web*.js", async route =>
-            {
-                await circuit.Task;
-                await route.ContinueAsync();
-            });
-            // What each inserted cover looks like once app-shell.js has seen it, and before it is drawn.
-            await page.AddInitScriptAsync("""
-                window.inserted = [];
-                new MutationObserver(records => {
-                    for (const node of records.flatMap(r => [...r.addedNodes])) {
-                        const box = node.nodeType === 1 && (node.matches('.movie-hero-poster') ? node : node.querySelector('.movie-hero-poster'));
-                        if (box) Promise.resolve().then(() => window.inserted.push(box.style.backgroundImage + box.style.backgroundColor));
-                    }
-                }).observe(document, { childList: true, subtree: true });
-                """);
-
-            await page.GotoAsync($"/movies/{code}", new() { WaitUntil = WaitUntilState.Commit });
-            var cover = page.Locator(".movie-hero-poster");
-            await Expect(cover.Locator("img")).ToHaveJSPropertyAsync("naturalWidth", 200);
-            await Expect(cover).ToHaveCSSAsync("background-image", "none");
-            await page.EvaluateAsync("() => { window.inserted = []; }");
-
-            circuit.SetResult();
+            await page.GotoAsync($"/movies/{code}");
             await page.GetByRole(AriaRole.Button, new() { Name = "Search Prowlarr" }).WaitForInteractiveAsync();
+            var cover = page.Locator(".movie-hero-poster");
+            await Expect(cover.Locator("img")).ToHaveJSPropertyAsync("naturalWidth", 1);
+            await Expect(cover).ToHaveCSSAsync("background-image", "none");
 
-            var inserted = await page.EvaluateAsync<string[]>("() => window.inserted");
-            Assert.NotEmpty(inserted);
-            Assert.All(inserted, blur => Assert.Equal("", blur));
+            var drawn = await cover.EvaluateAsync<string>("""
+                async e => {
+                    const again = e.cloneNode(true);
+                    again.style.backgroundColor = 'rgb(1, 2, 3)';
+                    e.replaceWith(again);
+                    if (!again.querySelector('img').complete) return 'the image was not loaded';
+                    // After app-shell.js's observer has run for the insertion, and before the browser can draw.
+                    await Promise.resolve();
+                    return again.style.backgroundImage + again.style.backgroundColor;
+                }
+                """);
+            Assert.Equal("", drawn);
             await page.AssertNoBlazorErrorAsync();
         }
         finally
