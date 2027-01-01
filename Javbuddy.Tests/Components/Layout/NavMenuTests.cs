@@ -56,6 +56,7 @@ public class NavMenuTests : InteractiveBunitContext
         Services.AddSingleton<BackgroundJobRunner>();
         Services.AddSingleton<ScheduledTaskLauncher>();
         Services.AddSingleton<Javbuddy.Services.Torrents.SortQueue.SortQueueSignal>();
+        Services.AddSingleton<TorrentSyncMemory>();
         Services.AddScoped<ITorrentQueueService, TorrentQueueService>();
         Services.AddScoped<IScheduledTaskOverviewService, ScheduledTaskOverviewService>();
         foreach (var task in tasks)

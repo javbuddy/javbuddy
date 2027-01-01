@@ -19,6 +19,11 @@ Conventions:
 
 - **Breaking (API, MCP): `id` of a deleted movie is now `deletionId`.** This is in `GET /history/deleted` and the MCP tool `get_deleted_movies`. The number belongs to the deletion record. It was never a movie's id, but it looked like one, and usually a different movie has that id. Read `deletionId` instead; `id` is gone. To find the movie again, use its `code`. (#813)
 
+### Fixed
+
+- **Removing a download right after the grab now also removes its torrent.** Until the first sync with qBittorrent, up to a minute after the grab, the download left the queue and was reported as removed while its torrent kept downloading. This affected **Activity > Queue**, the API and the MCP tool `remove_download`. Javbuddy now looks for the torrent first. If it isn't there yet, can't be told apart from another one of the same movie, or qBittorrent can't be reached, the download stays in the queue and the message says to try again in a minute. (#805)
+- **A torrent you added to qBittorrent yourself is no longer reported as removed from it.** Taking such a download out of the queue leaves its torrent in qBittorrent, and the question on **Activity > Queue** now says so. In the API and the MCP tool `remove_download`, the new list `unfollowed` names these downloads; `removed` still lists every download that left the queue. (#805)
+
 ## [1.0.0-rc.6] - 2027-01-01
 
 This is the sixth release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.6`.

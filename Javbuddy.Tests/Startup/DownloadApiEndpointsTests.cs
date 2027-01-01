@@ -308,6 +308,28 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     }
 
     [Fact]
+    public async Task RemoveOne_RightAfterTheGrab_Is502UntilItsTorrentShowsUp_ThenRemovesIt()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIQ-3D" });
+        var row = await SeedDownloadAsync(movie, "fresh");
+        QBittorrentConfigured();
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
+        factory.QBittorrent.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(
+            new QBittorrentTorrentsResult(true, []),
+            new QBittorrentTorrentsResult(true, [new QBittorrentTorrentDto { Hash = "apiq3dhash", Tags = "APIQ-3D", AddedOn = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }]));
+        var client = factory.CreateApiClient();
+
+        var problem = await (await client.DeleteAsync($"/api/v1/queue/{row.Id}")).ProblemAsync(HttpStatusCode.BadGateway);
+        Assert.Empty(problem.GetProperty("unfollowed").EnumerateArray());
+        Assert.Contains("hasn't shown up", Assert.Single(problem.GetProperty("failed").EnumerateArray()).GetProperty("error").GetString());
+        await factory.QBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+
+        var removed = await (await client.DeleteAsync($"/api/v1/queue/{row.Id}")).JsonAsync();
+        Assert.Equal(row.Id, Assert.Single(removed.GetProperty("removed").EnumerateArray()).GetInt32());
+        await factory.QBittorrent.Received(1).DeleteTorrentAsync("apiq3dhash", false, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task RemoveMany_WhenSomeTorrentsStay_Is502ListingBoth_AndRepeatingItChangesNothing()
     {
         var movie = await SeedAsync(new Movie { Code = "APIQ-3C" });
@@ -355,9 +377,10 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     public async Task RemoveMany_IsAPostWithABody_AndIsAllOrNothing()
     {
         var movie = await SeedAsync(new Movie { Code = "APIQ-5" });
-        var first = await SeedDownloadAsync(movie, "one");
-        var second = await SeedDownloadAsync(movie, "two");
+        var first = await SeedDownloadAsync(movie, "one", d => d.Hash = "apiq5one");
+        var second = await SeedDownloadAsync(movie, "two", d => { d.Hash = "apiq5two"; d.AddedOutsideJavbuddy = true; });
         QBittorrentConfigured();
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
         var client = factory.CreateApiClient();
 
         static HttpRequestMessage Remove(object body) => new(HttpMethod.Post, "/api/v1/queue/remove") { Content = Body(body) };
@@ -371,6 +394,8 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
 
         var removed = await (await client.SendAsync(Remove(new { ids = new[] { first.Id, second.Id } }))).JsonAsync();
         Assert.Equal([first.Id, second.Id], removed.GetProperty("removed").EnumerateArray().Select(i => i.GetInt32()));
+        Assert.Equal([second.Id], removed.GetProperty("unfollowed").EnumerateArray().Select(i => i.GetInt32()));
+        await factory.QBittorrent.DidNotReceive().DeleteTorrentAsync("apiq5two", Arg.Any<bool>(), Arg.Any<CancellationToken>());
 
         // API-4 (#279): the bulk removal moved off DELETE-with-a-body; DELETE /queue itself isn't a route any more.
         var oldRoute = await client.SendAsync(new HttpRequestMessage(HttpMethod.Delete, "/api/v1/queue") { Content = Body(new { ids = new[] { first.Id } }) });

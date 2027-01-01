@@ -1548,6 +1548,34 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
     }
 
     [Fact]
+    public async Task RemoveDownload_CountsTakenOverTorrentsSeparately()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPRMT-1" });
+        async Task<int> DownloadAsync(string hash, bool takenOver) => (await SeedAsync(new TorrentDownload
+        {
+            MovieId = movie.Id,
+            MovieCode = "MCPRMT-1",
+            Hash = hash,
+            Status = TorrentDownloadStatus.Seeding,
+            AddedOutsideJavbuddy = takenOver,
+        })).Id;
+        var own = await DownloadAsync("mcprmt1own", false);
+        var takenOver = await DownloadAsync("mcprmt1mine", true);
+        var another = await DownloadAsync("mcprmt1another", true);
+        factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
+        await using var client = await ConnectAsync();
+
+        var both = await CallAsync(client, "remove_download", new() { ["downloadIds"] = new[] { own, takenOver } });
+        var one = await CallAsync(client, "remove_download", new() { ["downloadIds"] = new[] { another } });
+
+        Assert.Equal([own, takenOver], Structured(both).GetProperty("removed").EnumerateArray().Select(i => i.GetInt32()));
+        Assert.Equal([takenOver], Structured(both).GetProperty("unfollowed").EnumerateArray().Select(i => i.GetInt32()));
+        Assert.StartsWith("Removed 1 downloads from the queue and qBittorrent; their files are kept. Stopped following 1 taken-over downloads; their torrents are still in qBittorrent.", Text(both));
+        Assert.StartsWith("Stopped following 1 taken-over downloads;", Text(one));
+    }
+
+    [Fact]
     public async Task RemoveDownload_WhenQBittorrentDoesNotDeleteTheTorrent_IsAToolError_AndKeepsTheDownload()
     {
         var movie = await SeedAsync(new Movie { Code = "MCPRM-2" });

@@ -550,6 +550,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var properties = document.GetProperty("components").GetProperty("schemas").GetProperty("QueueRemovalProblem").GetProperty("properties");
 
         Assert.True(properties.TryGetProperty("removed", out _));
+        Assert.True(properties.TryGetProperty("unfollowed", out _));
         Assert.True(properties.TryGetProperty("failed", out _));
     }
 

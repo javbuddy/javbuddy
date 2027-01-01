@@ -16,6 +16,15 @@ public sealed class TorrentSyncMemory
     private volatile IReadOnlyDictionary<string, string> categories = new Dictionary<string, string>();
     private readonly ConcurrentDictionary<string, IReadOnlyList<long>> fileSizes = new(StringComparer.OrdinalIgnoreCase);
     private volatile int lastJobCheck;
+    private readonly SemaphoreSlim pairing = new(1, 1);
+
+    /// <summary>Held from before qBittorrent's torrents are listed until the hashes found in that list are saved, so that the sync
+    /// and the removal of a download whose torrent isn't known yet never give one torrent to two downloads.</summary>
+    public async Task<IDisposable> LockPairingAsync(CancellationToken ct)
+    {
+        await pairing.WaitAsync(ct);
+        return new Releaser(pairing);
+    }
 
     /// <summary>The download whose javinizer-go job was asked for last (see
     /// <see cref="ITorrentSortService.MarkOrganizedTorrentsSortedAsync"/>); the next pass starts after it.</summary>
@@ -61,5 +70,12 @@ public sealed class TorrentSyncMemory
     public void KeepPostponedDeletions(IReadOnlySet<int> torrentDownloadIds)
     {
         foreach (var id in postponed.Keys.Where(id => !torrentDownloadIds.Contains(id))) postponed.TryRemove(id, out _);
+    }
+
+    private sealed class Releaser(SemaphoreSlim semaphore) : IDisposable
+    {
+        private SemaphoreSlim? held = semaphore;
+
+        public void Dispose() => Interlocked.Exchange(ref held, null)?.Release();
     }
 }

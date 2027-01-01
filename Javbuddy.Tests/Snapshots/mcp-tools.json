@@ -587,10 +587,17 @@
               "type": "integer"
             },
             "type": "array"
+          },
+          "unfollowed": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
           }
         },
         "required": [
-          "removed"
+          "removed",
+          "unfollowed"
         ],
         "type": "object"
       }

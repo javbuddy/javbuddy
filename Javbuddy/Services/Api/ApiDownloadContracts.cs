@@ -105,16 +105,17 @@ public sealed record QueueStatus(int Count, int Queued, int Downloading, int See
 /// <summary>POST /queue/remove: up to 500 queue ids.</summary>
 public sealed record QueueRemoveRequest([ApiNotNull, ApiLimits(Min = 1, Max = ApiDownloadOperations.MaxRemoveIds)] IReadOnlyList<int>? Ids);
 
-/// <summary>The downloads taken out of the queue: removed from qBittorrent (the torrent only; downloaded files stay),
-/// or only no longer tracked, for a taken-over torrent and a download whose <c>hash</c> was still null.</summary>
-public sealed record QueueRemoval(IReadOnlyList<int> Removed);
+/// <summary>The downloads taken out of the queue (<c>removed</c>), with their torrents taken out of qBittorrent (the torrent
+/// only; downloaded files stay). <c>unfollowed</c> lists those of them whose torrent was taken over, and so is still in
+/// qBittorrent and only no longer followed.</summary>
+public sealed record QueueRemoval(IReadOnlyList<int> Removed, IReadOnlyList<int> Unfollowed);
 
-/// <summary>A download that is still in the queue, because qBittorrent didn't remove it or it is being sorted, and
-/// why.</summary>
+/// <summary>A download that is still in the queue, because qBittorrent didn't remove it, its torrent hasn't
+/// shown up there yet or it is being sorted, and why.</summary>
 public sealed record QueueRemovalFailure(int Id, string Error);
 
-/// <summary>The 502 of a queue removal: a ProblemDetails that also lists the downloads that were removed all the same and
-/// the ones that weren't (retry those).</summary>
+/// <summary>The 502 of a queue removal: a ProblemDetails that also lists the downloads that were removed all the same
+/// (<c>removed</c> and <c>unfollowed</c>, as in the 200) and the ones that weren't (retry those).</summary>
 // The route builds the answer from the problem's extensions; this record only documents it.
 public sealed record QueueRemovalProblem(
     string Type,
@@ -122,6 +123,7 @@ public sealed record QueueRemovalProblem(
     int Status,
     string Detail,
     IReadOnlyList<int> Removed,
+    IReadOnlyList<int> Unfollowed,
     IReadOnlyList<QueueRemovalFailure> Failed);
 
 /// <summary>A download that left the queue: sorted (<c>sortedAt</c>), removed (<c>removedAt</c>), or both.

@@ -8,7 +8,7 @@ namespace Javbuddy.Services.Tasks;
 
 /// <summary>Reconciles TorrentDownload rows against qBittorrent's live torrent list: fills in
 /// the Hash for freshly-grabbed rows (correlated by the movie-code tag set at grab time — see
-/// TorrentGrabService — never taking a torrent another row already tracks, the newest added first), updates
+/// <see cref="TorrentPairing"/> — never taking a torrent another row already tracks, the newest added first), updates
 /// progress/speed/ETA/status for already-matched rows, and marks a row RemovedFromClientAt once qBittorrent no longer
 /// reports it, neither in the configured category nor when asked for its hash, or once a grabbed torrent was moved to
 /// another category — which is what keeps Activity &gt; History accurate even after a torrent is removed or the app restarts.
@@ -91,6 +91,19 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
 
     private async Task<string?> SyncAsync(CancellationToken ct)
     {
+        string summary;
+        using (await memory.LockPairingAsync(ct))
+        {
+            summary = await ReconcileAsync(ct);
+        }
+
+        // Not after a skipped sync: qBittorrent can't be asked about these either.
+        if (Synced) await DeleteSeededTorrentsAsync(ct);
+        return summary;
+    }
+
+    private async Task<string> ReconcileAsync(CancellationToken ct)
+    {
         var listedAt = time.GetUtcNow().UtcDateTime;
         var liveResult = await qBittorrentClient.GetTorrentsAsync(ct);
         if (!liveResult.Success)
@@ -105,7 +118,8 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
             .ToDictionary(t => t.Hash!, t => t, StringComparer.OrdinalIgnoreCase);
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var tracked = await db.TorrentDownloads.Where(d => d.RemovedFromClientAt == null).ToListAsync(ct);
+        var followed = await TorrentPairing.FollowedAt(db.TorrentDownloads, listedAt).ToListAsync(ct);
+        var tracked = followed.Where(d => d.RemovedFromClientAt == null).ToList();
 
         // The list above is scoped to the configured category, but a torrent can sit outside it: one taken over from
         // Activity > Torrents, or any other after the setting was changed. Look them up before calling any removed.
@@ -136,10 +150,9 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
         var meaningfulChange = false;
 
         // Each torrent belongs to at most one row: a second grab of a movie must not take the first one's torrent.
-        var claimed = tracked
-            .Where(r => r.Hash is not null)
-            .Select(r => r.Hash!)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // One grabbed while the list was being fetched may have its torrent missing from it: matching it now could take an
+        // earlier grab's torrent. The next sync has a list that covers it.
+        var matches = TorrentPairing.Pair(tracked.Where(r => r.Hash is null && r.GrabbedAt <= listedAt), liveTorrents, TorrentPairing.ClaimedHashes(followed));
         var now = time.GetUtcNow().UtcDateTime;
         var categories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -149,25 +162,16 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
             !row.AddedOutsideJavbuddy && missingHashes.Contains(row.Hash!)
             && memory.CategoryOf(row.Hash!) is { } before && before != (live.Category ?? "");
 
-        // Newest grab first, so that rows of one movie still waiting pair up with its torrents newest to newest.
-        foreach (var row in tracked.OrderByDescending(r => r.GrabbedAt).ThenByDescending(r => r.Id))
+        foreach (var row in tracked)
         {
             if (row.Hash is null)
             {
-                // Grabbed while the list was being fetched, so its torrent may be missing from it: matching now could
-                // take an earlier grab's torrent. The next sync has a list that covers it.
                 if (row.GrabbedAt > listedAt) continue;
 
-                // Freshly grabbed — correlate by the movie-code tag set at grab time.
-                var match = liveTorrents
-                    .Where(t => t.Hash is not null && !claimed.Contains(t.Hash) && HasTag(t, row.MovieCode))
-                    .OrderByDescending(t => t.AddedOn)
-                    .FirstOrDefault();
-                if (match is not null)
+                if (matches.TryGetValue(row, out var match))
                 {
                     row.Hash = match.Hash;
                     categories[match.Hash!] = match.Category ?? "";
-                    claimed.Add(match.Hash!);
                     TorrentLiveProgress.ApplyLiveState(row, match);
                     correlated++;
                     meaningfulChange = true;
@@ -206,9 +210,6 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
             changeNotifier.NotifyChanged();
         }
         Synced = true;
-
-        // Only here: after a skipped sync, qBittorrent can't be asked about these either.
-        await DeleteSeededTorrentsAsync(ct);
         return $"correlated {correlated}, updated {updated}, removed {removed}";
     }
 
@@ -229,8 +230,4 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
         }
         throw new ScheduledTaskFailureLoggedException(reason);
     }
-
-    private static bool HasTag(QBittorrentTorrentDto torrent, string tag) =>
-        torrent.Tags is not null
-        && torrent.Tags.Split(',', StringSplitOptions.TrimEntries).Contains(tag, StringComparer.OrdinalIgnoreCase);
 }
