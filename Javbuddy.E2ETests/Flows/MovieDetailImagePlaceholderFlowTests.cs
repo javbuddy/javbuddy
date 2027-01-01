@@ -98,6 +98,24 @@ public class MovieDetailImagePlaceholderFlowTests(E2EFixture fixture)
         Assert.Equal("", drawn);
         await page.AssertNoBlazorErrorAsync();
     }
+
+    [Fact]
+    public async Task Backdrop_StaysOff_ForWhoeverTurnedItOff()
+    {
+        const string code = "E2E-MDNOBACK-1";
+        await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            db.Add(new Movie { Code = code, Status = MovieStatus.Got, MetaTitle = "No backdrop", MetaSourceName = "r18dev", MetaFetchedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        var page = await fixture.NewPageAsync();
+        await page.Context.AddCookiesAsync([new() { Name = "ls-movie-backdrop", Value = "false", Url = fixture.App.ServerAddress }]);
+
+        await page.GotoInteractiveAsync($"/movies/{code}");
+
+        await Expect(page.Locator(".movie-detail-backdrop")).ToHaveCSSAsync("opacity", "0");
+    }
+
     [Fact]
     public async Task HoveringTheCover_IsAnimated_ButNotByThePageOpeningUnderThePointer()
     {

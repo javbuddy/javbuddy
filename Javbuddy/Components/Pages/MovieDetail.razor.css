@@ -23,7 +23,7 @@
 }
 
 /* On by default — see the "Show backdrop image on movie detail page" toggle in Settings → UI
-   (Components/App.razor's ls-movie-backdrop cookie, same client-side-preference pattern as
+   (wwwroot/js/app-shell.js's ls-movie-backdrop cookie, same client-side-preference pattern as
    ls-theme/ls-sidebar-collapsed). Positioned descendants with z-index: auto paint in tree order
    (CSS2.1 stacking order) — this is the first child of .movie-detail-layout, and
    .movie-detail-sidebar/.movie-detail-main are also given position: relative below so they land in
@@ -34,7 +34,7 @@
    Grid placement on an absolutely positioned grid child sets its containing block to that grid
    area, so this spans only the poster/details row (auto = the layout's padding edge) and stops
    above .movie-detail-wide instead of stretching over the whole page as Scenes/Images grow;
-   the negative bottom carries it through the row gap to the Scenes heading. The
+   the extra height carries it through the row gap to the Scenes heading. The
    eased mask fades its bottom edge gradually into the panel background, which also hides the
    blur's soft edge there now that overflow: hidden no longer clips it. */
 .movie-detail-backdrop {

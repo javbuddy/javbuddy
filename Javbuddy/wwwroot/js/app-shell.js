@@ -176,6 +176,9 @@
         function rest(node) {
             if (node.nodeType !== 1) return;
             var els = node.matches(HOVER_ANIMATED) ? [node] : node.querySelectorAll(HOVER_ANIMATED);
+            if (!els.length) return;
+            // By touch or keyboard no mousemove may ever come, and the list would keep every page closed since in memory.
+            atRest = atRest.filter(function (el) { return el.isConnected; });
             for (var i = 0; i < els.length; i++) {
                 els[i].classList.add('pointer-at-rest');
                 atRest.push(els[i]);

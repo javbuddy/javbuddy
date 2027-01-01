@@ -57,15 +57,21 @@ public sealed class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFa
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // Code is a NOCASE column, so plain equality is case-insensitive and seeks IX_Movies_Code.
         var movie = await WithFilesAndTags(db).FirstOrDefaultAsync(m => m.Code == code, ct);
-        // The grid's thumbnail address and blur, shown until the full cover has loaded.
-        if (movie is not null) await PosterVersion.ApplyAsync(db, [movie], ct);
-        return movie;
+        return await WithPosterAsync(db, movie, ct);
     }
 
     public async Task<Movie?> GetByIdAsync(int movieId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await WithFilesAndTags(db).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+        var movie = await WithFilesAndTags(db).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+        return await WithPosterAsync(db, movie, ct);
+    }
+
+    // The grid's thumbnail address, which the API returns too, and blur: Movie Detail shows them until the full cover has loaded.
+    private static async Task<Movie?> WithPosterAsync(AppDbContext db, Movie? movie, CancellationToken ct)
+    {
+        if (movie is not null) await PosterVersion.ApplyAsync(db, [movie], ct);
+        return movie;
     }
 
     public async Task<bool> ExistsAsync(int movieId, CancellationToken ct = default)

@@ -166,11 +166,15 @@ public class MovieDetailQueryServiceTests
         movie.MovieFiles.Add(new MovieFile { FileName = "abc-123.mp4", VersionTag = "Original" });
         movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = "Drama", ParentTag = new Tag { Name = "Genre" } } });
         await factory.AddRangeAsync(movie, new Movie { Code = "OTHER-1" });
+        await factory.AddAsync(new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", BlurHash = "hash" });
         var movieId = movie.Id;
 
         var found = await TestServices.MovieDetailQueryService(factory).GetByIdAsync(movieId);
 
         Assert.NotNull(found);
+        Assert.Equal("hash", found.PosterBlurHash);
+        Assert.NotNull(found.PosterVersion);
+        Assert.Equal(found.PosterVersion, (await TestServices.MovieDetailQueryService(factory).GetByCodeAsync("ABC-123"))!.PosterVersion);
         Assert.Equal("ABC-123", found.Code);
         Assert.Single(found.MovieFiles);
         Assert.Equal("Genre", Assert.Single(found.MovieTags).Tag.ParentTag?.Name);
