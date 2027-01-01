@@ -1047,11 +1047,7 @@ public class ActorPhotoServiceTests : IDisposable
         return (service, store, await db.ActorPhotos.AsNoTracking().SingleAsync());
     }
 
-    public static TheoryData<byte[]> UnconvertibleOriginals => new()
-    {
-        TestImages.PngHeaderOnly(30_000, 30_000), // too many pixels
-        new byte[] { 1, 2, 3, 4 }, // damaged
-    };
+    public static TheoryData<byte[]> UnconvertibleOriginals => TestImages.Unconvertible;
 
     // Stored directly: an upload would refuse it.
     private async Task<(ActorPhotoService Service, ActorPhoto Photo)> StoreUnconvertibleAsync(

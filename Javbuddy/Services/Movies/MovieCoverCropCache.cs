@@ -12,7 +12,7 @@ namespace Javbuddy.Services.Movies;
 public interface IMovieCoverCropCache
 {
     /// <summary>The variant to serve, made first if it isn't cached; the stored crop itself where the cache mode doesn't keep
-    /// that variant. Null when the movie has no stored crop.</summary>
+    /// that variant. Null when the movie has no stored crop, or one that can't be converted.</summary>
     Task<ImageServingResult?> GetOrCreateAsync(string code, string variant, CancellationToken ct = default);
 
     /// <summary>Stores the crop in place of any earlier one, then refreshes its cached variants.</summary>
@@ -41,9 +41,17 @@ public sealed class MovieCoverCropCache(
 
         if (imageCache.Settings.CachesLocalVariant(variant))
         {
-            var paths = await inFlightConversions.RunOnceAsync($"cover-crop:{code}", () => BuildVariantsAsync(code, CancellationToken.None), ct);
-            if (paths is null) return null;
-            return ImageServingResult.LocalFileOrNotFound(variant == LocalImageCacheService.VariantThumb ? paths.Value.Thumb : paths.Value.Full);
+            try
+            {
+                var paths = await inFlightConversions.RunOnceAsync($"cover-crop:{code}", () => BuildVariantsAsync(code, CancellationToken.None), ct);
+                if (paths is null) return null;
+                return ImageServingResult.LocalFileOrNotFound(variant == LocalImageCacheService.VariantThumb ? paths.Value.Thumb : paths.Value.Full);
+            }
+            catch (UnconvertibleImageException ex)
+            {
+                logger.LogWarning("Can't convert the stored cover crop of {Code}: {Reason}", code, ex.Message);
+                return null;
+            }
         }
 
         return await store.OpenReadAsync(code, ct) is { } stored ? ImageServingResult.Stored(stored) : null;

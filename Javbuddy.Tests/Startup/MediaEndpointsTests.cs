@@ -111,6 +111,30 @@ public sealed class MediaEndpointsTests(ApiAppFactory factory) : IClassFixture<A
         await AssertImageAsync(response, "image/webp", TimeSpan.FromMinutes(5));
     }
 
+    [Theory]
+    [MemberData(nameof(TestImages.Unconvertible), MemberType = typeof(TestImages))]
+    public async Task ALibraryImageThatCantBeConverted_IsA404_OrTheRemoteCover(byte[] image)
+    {
+        using var library = new TempDirectory();
+        var code = $"BADIMG-{image.Length}";
+        var folder = library.AddMovieFolder(code);
+        await File.WriteAllBytesAsync(Path.Combine(folder, "poster.jpg"), image);
+        await File.WriteAllBytesAsync(Path.Combine(folder, "fanart.jpg"), image);
+        await File.WriteAllBytesAsync(Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "extrafanart")).FullName, "fanart1.png"), image);
+        using var app = factory.WithWebHostBuilder(builder => builder.UseSetting("LocalLibrary:RootPaths:0", library.Path));
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
+        {
+            db.Movies.Add(new Movie { Code = code, Status = MovieStatus.Got, MetaCoverUrl = "https://example.com/cover.jpg" });
+            await db.SaveChangesAsync();
+        }
+        using var client = app.CreateClient(new() { AllowAutoRedirect = false });
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/image-cache/{code}/extrafanart/0/thumb")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/image-cache/{code}/fanart/thumb")).StatusCode);
+        var poster = await client.GetAsync($"/image-cache/{code}/poster/thumb");
+        Assert.Equal((HttpStatusCode.Redirect, "https://example.com/cover.jpg"), (poster.StatusCode, poster.Headers.Location?.ToString()));
+    }
+
     private static async Task AssertImageAsync(HttpResponseMessage response, string contentType, TimeSpan maxAge)
     {
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

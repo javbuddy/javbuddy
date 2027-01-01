@@ -78,7 +78,7 @@ public class ImageConverterTests
     [Fact]
     public void CropCoverToBothWebP_BytesThatAreNotAnImage_ThrowsInvalidOperation()
     {
-        Assert.Throws<InvalidOperationException>(() => ImageConverter.CropCoverToBothWebP([1, 2, 3, 4]));
+        Assert.Throws<UnconvertibleImageException>(() => ImageConverter.CropCoverToBothWebP([1, 2, 3, 4]));
     }
 
     [Fact]

@@ -23,6 +23,13 @@ public static class TestImages
         return encoded.ToArray();
     }
 
+    /// <summary>Images <see cref="Javbuddy.Services.Images.ImageConverter"/> can't convert.</summary>
+    public static TheoryData<byte[]> Unconvertible => new()
+    {
+        PngHeaderOnly(30_000, 30_000), // too many pixels
+        new byte[] { 1, 2, 3, 4 }, // damaged
+    };
+
     /// <summary>A PNG that declares <paramref name="width"/> × <paramref name="height"/> pixels but holds almost no data:
     /// a decoder that trusts the header allocates the whole image.</summary>
     public static byte[] PngHeaderOnly(int width, int height)

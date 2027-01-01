@@ -4,6 +4,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -1523,6 +1524,67 @@ public class ActorImageCacheServiceTests
         }
         await db.SaveChangesAsync();
         return (actor.Id, sourceStorageId);
+    }
+
+    [Theory]
+    [MemberData(nameof(TestImages.Unconvertible), MemberType = typeof(TestImages))]
+    public async Task GetOrCreateAsync_ALibraryPortraitThatCantBeConverted_IsNotFound_ButAFailureForTheTask(byte[] image)
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache();
+        var actorId = await AddActorWithAMovieAsync(factory);
+        var path = Path.Combine(cache.RootPath, "portrait.jpg");
+        await File.WriteAllBytesAsync(path, image);
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.ResolveActorImagePathAsync(default!, Arg.Any<IReadOnlyList<string>>(), default).ReturnsForAnyArgs(path);
+        var logger = new ListLogger<ActorImageCacheService>();
+        var service = TestServices.ActorImageCacheService(library, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), logger: logger);
+
+        Assert.Equal(ImageServingResultKind.NotFound, (await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb)).Kind);
+
+        var warning = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Null(warning.Exception);
+        await Assert.ThrowsAnyAsync<UnconvertibleImageException>(() => service.GetOrCreateBothAsync(actorId));
+    }
+
+    [Theory]
+    [MemberData(nameof(UnconvertibleStoredPortraits))]
+    public async Task GetOrCreateAsync_AStoredPortraitThatCantBeConverted_ServesWhatIsCached_AndKeepsTheOriginal(string sourceMovieCode, byte[] image)
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache();
+        var (actorId, sourceId) = await SeedActorWithSourcedImageAsync(factory, sourceMovieCode);
+        var store = TestServices.ActorImageDataStore();
+        await store.StageAsync(sourceId, new MemoryStream(image), ".png");
+        await store.CommitAsync(sourceId);
+        var service = TestServices.ActorImageCacheService(LibraryWithoutActorImages(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(), dataStore: store);
+
+        Assert.Equal(ImageServingResultKind.NotFound, (await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb)).Kind);
+
+        // The cache cleanup removes files one by one, so the thumb can outlast the full image.
+        await using var db = await factory.CreateDbContextAsync();
+        var thumb = await db.ActorImages.SingleAsync(row => row.Variant == ActorImageCacheService.VariantThumb);
+        var thumbPath = cache.GetStoragePath(thumb.StorageId);
+        Directory.CreateDirectory(Path.GetDirectoryName(thumbPath)!);
+        await File.WriteAllBytesAsync(thumbPath, [1]);
+        service = TestServices.ActorImageCacheService(LibraryWithoutActorImages(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(), dataStore: store);
+
+        Assert.Equal(thumbPath, (await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantFull)).FilePath);
+        Assert.NotNull(await store.ReadAsync(sourceId, ".png"));
+    }
+
+    public static TheoryData<string, byte[]> UnconvertibleStoredPortraits
+    {
+        get
+        {
+            var data = new TheoryData<string, byte[]>();
+            foreach (var image in TestImages.Unconvertible)
+            {
+                data.Add(ActorImageCacheService.SourceMovieCodeCustom, image);
+                data.Add(ActorImageCacheService.SourceMovieCodeRemote, image);
+            }
+            return data;
+        }
     }
 
     private static ActorImageCacheService DownloadService(TestDbContextFactory factory, HttpMessageHandler handler, ImageUploadSettings? uploadSettings = null) =>

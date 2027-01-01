@@ -59,6 +59,16 @@ public sealed class MovieCoverCropCacheTests : IDisposable
         Assert.All(await db.CachedImages.ToListAsync(), row => Assert.Equal((MovieCoverCropCache.CustomSourceUrl, true), (row.SourceUrl, row.BlurHash != null)));
     }
 
+    [Theory]
+    [MemberData(nameof(TestImages.Unconvertible), MemberType = typeof(TestImages))]
+    public async Task AStoredCropThatCantBeConverted_CountsAsNone(byte[] image)
+    {
+        await new MovieCoverStore(stores, TimeProvider.System).SaveAsync("ABC-123", image);
+
+        Assert.Null(await Crops.GetOrCreateAsync("ABC-123", "thumb"));
+        Assert.Equal(["ABC-123.jpg"], Objects.Keys);
+    }
+
     [Fact]
     public async Task ANewCrop_ReplacesTheStoredOneAndItsVariants()
     {

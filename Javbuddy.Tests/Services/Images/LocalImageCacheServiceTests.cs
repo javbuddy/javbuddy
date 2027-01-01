@@ -3,6 +3,8 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using SkiaSharp;
 
@@ -23,12 +25,13 @@ public class LocalImageCacheServiceTests : IDisposable
         ILocalImageCache cache,
         ITestLocalLibrary? libraryClient = null,
         JavbuddyMetrics? metrics = null,
-        InFlightImageConversions? inFlightConversions = null)
+        InFlightImageConversions? inFlightConversions = null,
+        ILogger<LocalImageCacheService>? logger = null)
     {
         libraryClient ??= Substitute.For<ITestLocalLibrary>();
         metrics ??= TestServices.JavbuddyMetrics();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
-        return new LocalImageCacheService(libraryClient, cache, factory, metrics, maintenance, inFlightConversions ?? new InFlightImageConversions(), TimeProvider.System);
+        return new LocalImageCacheService(libraryClient, cache, factory, metrics, maintenance, inFlightConversions ?? new InFlightImageConversions(), logger ?? NullLogger<LocalImageCacheService>.Instance, TimeProvider.System);
     }
 
     [Fact]
@@ -354,6 +357,38 @@ public class LocalImageCacheServiceTests : IDisposable
             .Returns("/library/" + fileName);
 
         Assert.Equal("/library/" + fileName, await CreateService(factory, cache, libraryClient).ResolveSourcePathAsync("ABC-123", role, 0));
+    }
+
+    [Theory]
+    [MemberData(nameof(TestImages.Unconvertible), MemberType = typeof(TestImages))]
+    public async Task GetOrCreateAsync_ASourceThatCantBeConverted_CountsAsNone_ButIsAFailureForTheTask(byte[] image)
+    {
+        using var factory = new TestDbContextFactory();
+        var path = Path.Combine(cache.RootPath, "poster.jpg");
+        await File.WriteAllBytesAsync(path, image);
+        var logger = new ListLogger<LocalImageCacheService>();
+        var service = CreateService(factory, cache, LibraryWith(path), logger: logger);
+
+        Assert.Null(await service.GetOrCreateAsync("ABC-123", LocalImageCacheService.RolePoster, 0, LocalImageCacheService.VariantThumb));
+        Assert.Null(await service.GetOrCreateAsync("ABC-123", LocalImageCacheService.RolePoster, 0, LocalImageCacheService.VariantFull));
+
+        Assert.Equal(2, logger.Entries.Count);
+        Assert.All(logger.Entries, entry => Assert.Equal((LogLevel.Warning, null), (entry.Level, entry.Exception)));
+        await Assert.ThrowsAnyAsync<UnconvertibleImageException>(() => service.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0));
+    }
+
+    [Theory]
+    [MemberData(nameof(TestImages.Unconvertible), MemberType = typeof(TestImages))]
+    public async Task GetOrCreateAsync_ASourceReplacedByOneThatCantBeConverted_StillServesTheCachedCopy(byte[] image)
+    {
+        using var factory = new TestDbContextFactory();
+        var path = await WriteSourceAsync("poster.jpg");
+        var service = CreateService(factory, cache, LibraryWith(path));
+        var cached = await service.GetOrCreateAsync("ABC-123", LocalImageCacheService.RolePoster, 0, LocalImageCacheService.VariantThumb);
+        await File.WriteAllBytesAsync(path, image);
+
+        Assert.NotNull(cached);
+        Assert.Equal(cached, await service.GetOrCreateAsync("ABC-123", LocalImageCacheService.RolePoster, 0, LocalImageCacheService.VariantThumb));
     }
 
     private async Task<string> WriteSourceAsync(string fileName, int width = 1200, int height = 1800)

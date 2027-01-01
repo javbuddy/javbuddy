@@ -4,6 +4,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using SkiaSharp;
 
@@ -48,12 +49,29 @@ public sealed class ImageCacheTaskReadAheadTests : IDisposable
     {
         var folders = TestLocalLibrary.Over(factory, library.Path);
         ILocalImageCacheService images = new LocalImageCacheService(folders, cache, factory, TestServices.JavbuddyMetrics(),
-            Substitute.For<IImageCacheMaintenanceService>(), new InFlightImageConversions(), TimeProvider.System);
+            Substitute.For<IImageCacheMaintenanceService>(), new InFlightImageConversions(), NullLogger<LocalImageCacheService>.Instance, TimeProvider.System);
         images = new Interrupted(images, afterReadingAhead, beforeConfirming, afterConfirming);
         var store = TestServices.ActorImageDataStore(stores);
         var task = TestServices.ImageCacheTask(folders, folders, images, Substitute.For<IActorImageCacheService>(), cache, factory, store,
             actorPhotoService: TestServices.ActorPhotoService(factory, cache, store));
         return (await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>()))!;
+    }
+
+    [Theory]
+    [MemberData(nameof(TestImages.Unconvertible), MemberType = typeof(TestImages))]
+    public async Task AnImageThatCantBeConvertedAnyMore_CountsAsFailed_AndKeepsItsCachedCopy(byte[] image)
+    {
+        await AddMovieAsync("ABC-001", stills: 1);
+        await RunAsync();
+        var cached = cache.Files;
+        foreach (var file in Directory.EnumerateFiles(library.Path, "*.jpg", SearchOption.AllDirectories)) await File.WriteAllBytesAsync(file, image);
+
+        var summary = await RunAsync();
+
+        Assert.Contains("0 images cached/up to date", summary);
+        Assert.Contains("6 failed", summary);
+        Assert.Equal(6, cached.Count);
+        Assert.Equal(cached.Order(), cache.Files.Order());
     }
 
     [Theory]
