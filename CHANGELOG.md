@@ -13,7 +13,7 @@ Conventions:
 
 ### Fixed
 
-- **An actor's photo gallery has its full height right after "Show all".** With more than 300 photos, the scrollbar only counted the ones loaded so far and jumped each time more were added. Like **Actors > Photos**, the gallery now only keeps the rows around the visible part in the page, so you can drag the scrollbar straight to the end, and large galleries and albums stay fast.
+- **An actor's photo gallery has its full height right after "Show all".** With more than 300 photos, the scrollbar only counted the ones loaded so far and jumped each time more were added. Like **Actors > Photos**, the gallery now only keeps the rows around the visible part in the page, so you can drag the scrollbar straight to the end, and large galleries and albums stay fast. (#791)
 
 ## [1.0.0-rc.4] - 2027-01-01
 
