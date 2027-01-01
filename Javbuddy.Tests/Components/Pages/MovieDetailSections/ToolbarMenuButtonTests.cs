@@ -112,6 +112,18 @@ public class ToolbarMenuButtonTests : BunitContext
         Assert.Empty(cut.FindAll(".toolbar-menu-list"));
     }
 
+    // app-shell.js keeps an Escape pressed in a marked menu until the menu is bound.
+    [Fact]
+    public void OnlyAnOpenMenu_IsMarkedForEscape()
+    {
+        var cut = RenderMenu();
+        Assert.Empty(cut.FindAll("[data-escape-menu]"));
+
+        cut.Find("button.toolbar-menu-btn").Click();
+
+        Assert.Single(cut.FindAll(".toolbar-menu[data-escape-menu]"));
+    }
+
     /// <summary>Otherwise the focus goes with the entry that had it. A click elsewhere closes the menu too, and keeps the focus
     /// where that put it.</summary>
     [Fact]

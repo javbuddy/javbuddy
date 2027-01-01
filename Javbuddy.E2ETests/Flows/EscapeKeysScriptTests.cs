@@ -56,6 +56,21 @@ public class EscapeKeysScriptTests(E2EFixture fixture)
                 const bound = 'escapeBound' in drawer.dataset;
                 drawer.remove();
                 calls.push(`bound:${bound}`);
+
+                // An open menu in a dialog, not bound yet: its Escape waits for it, and isn't the dialog's.
+                const dialog = el(document.body);
+                bindEscape(dialog, host('dialog'), null);
+                const menu = el(dialog);
+                menu.dataset.escapeMenu = '';
+                const entry = el(menu, 'button');
+                press(entry, 'a');
+                press(entry, 'Escape');
+                press(entry, 'Escape');
+                calls.push('--menu');
+                bindEscape(menu, host('menu'), { stopPropagation: true });
+                calls.push('--menu bound');
+                press(entry, 'Escape');
+                dialog.remove();
                 return calls;
             }
             """);
@@ -73,6 +88,10 @@ public class EscapeKeysScriptTests(E2EFixture fixture)
                 "stopping:HandleBoundKey:Escape",
                 "--unbound",
                 "bound:false",
+                "--menu",
+                "menu:HandleBoundKey:Escape",
+                "--menu bound",
+                "menu:HandleBoundKey:Escape",
             ],
             calls);
     }

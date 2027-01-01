@@ -1,7 +1,7 @@
 @implements IDisposable
 @inject IJSRuntime JS
 
-<div class="toolbar-menu" @ref="menuRef">
+<div class="toolbar-menu" @ref="menuRef" data-escape-menu="@open">
     <button type="button" class="page-toolbar-btn toolbar-menu-btn" @ref="buttonRef" disabled="@Disabled" title="@Title"
             aria-haspopup="menu" aria-expanded="@(open ? "true" : "false")" aria-busy="@(Busy ? "true" : null)" @onclick="Toggle">
         @if (Busy)
@@ -71,7 +71,8 @@
     internal Task FocusButtonAsync() => MenuFocus.ToButtonAsync(buttonRef);
 
     // Bound on the first opening rather than the first render, so a page whose menus are never opened
-    // makes no call for them. The wrapper outlives the menu, so once is enough.
+    // makes no call for them. The wrapper outlives the menu, so once is enough. data-escape-menu keeps an Escape pressed
+    // before the call arrives.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!open || selfRef is not null)

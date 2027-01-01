@@ -371,7 +371,7 @@
         // What stays usable beside an open dialog, and keeps its own keys: the reconnect dialog, the error bar, and what the
         // .nfo editor (Monaco) puts on <body>, its right-click menu and its messages for screen readers.
         var BESIDE_DIALOGS = '#components-reconnect-modal, #blazor-error-ui, .context-view, .monaco-aria-container';
-        // Dialogs an Escape was meant for before they were bound.
+        // Dialogs and menus an Escape was meant for before they were bound.
         var missed = new WeakSet();
         // The dialog, drawer or viewer that can be used now: InertBackground makes those below it inert. One opened over
         // another comes after it in the document.
@@ -387,6 +387,14 @@
         document.addEventListener('keydown', function (event) {
             // Ctrl+Enter submits only from inside the form.
             if (event.key === 'Enter') return;
+            // An open menu is on screen a round trip before it is bound, as its component binds it after that render. An
+            // Escape in it until then is the menu's, not that of a dialog around it.
+            var menu = event.key === 'Escape' && event.target instanceof Element && event.target.closest('[data-escape-menu]');
+            if (menu && !bound.has(menu)) {
+                missed.add(menu);
+                event[STOPPED] = true;
+                return;
+            }
             var dialog = topDialog();
             if (!dialog || dialog.contains(event.target) || event.target.closest(BESIDE_DIALOGS)) return;
             var onKeyDown = bound.get(dialog);
@@ -403,6 +411,8 @@
             bound.delete(element);
         }
         window.javbuddyKeys = {
+            // A menu puts data-escape-menu on the element it binds, while it is open, so an Escape pressed before this call
+            // arrives isn't lost.
             // options: { ctrlEnter: also forward Ctrl+Enter;
             //            keys: other keys to forward by their KeyboardEvent.key (an image viewer's arrows);
             //            stopPropagation: keep every key pressed inside from reaching enclosing bound containers, as

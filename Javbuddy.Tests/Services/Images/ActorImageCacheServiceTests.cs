@@ -1542,8 +1542,11 @@ public class ActorImageCacheServiceTests
 
         Assert.Equal(ImageServingResultKind.NotFound, (await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb)).Kind);
 
-        var warning = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
-        Assert.Null(warning.Exception);
+        // One names the file, the other the actor left without a portrait.
+        var warnings = logger.Entries.Where(entry => entry.Level == LogLevel.Warning).ToList();
+        Assert.Equal(2, warnings.Count);
+        Assert.Contains(path, warnings[0].Message);
+        Assert.All(warnings, warning => Assert.Null(warning.Exception));
         await Assert.ThrowsAnyAsync<UnconvertibleImageException>(() => service.GetOrCreateBothAsync(actorId));
     }
 
@@ -1594,6 +1597,124 @@ public class ActorImageCacheServiceTests
         await using var db = await factory.CreateDbContextAsync();
         Assert.All(await db.ActorImages.ToListAsync(), row => Assert.Equal((ActorImageCacheService.SourceMovieCodeCustom, sourceId), (row.SourceMovieCode, row.SourceStorageId)));
         Assert.NotNull(await store.ReadAsync(sourceId, ".png"));
+    }
+
+    // #795: the newest movie's file is tried first, and ended the search.
+    [Theory]
+    [MemberData(nameof(TestImages.Unconvertible), MemberType = typeof(TestImages))]
+    public async Task GetOrCreateAsync_ALibraryPortraitThatCantBeConverted_IsPassedOverForTheNextMovies(byte[] image)
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache();
+        var (actorId, library) = await AddActorWithPortraitsAsync(factory, cache, image, TestImages.Png(300, 300));
+        var logger = new ListLogger<ActorImageCacheService>();
+        var service = TestServices.ActorImageCacheService(library, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), logger: logger);
+
+        var result = await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb);
+
+        Assert.True(File.Exists(result.FilePath));
+        Assert.False(result.IsStandIn);
+        Assert.Contains("0.png", Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning).Message);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.All(await db.ActorImages.ToListAsync(), row => Assert.Equal("ABC-001", row.SourceMovieCode));
+        // The next scan finds it up to date, not to be converted again.
+        var written = File.GetLastWriteTimeUtc(result.FilePath!);
+        Assert.Equal(result.FilePath, (await service.GetOrCreateBothAsync(actorId)).ThumbPath);
+        Assert.Equal(written, File.GetLastWriteTimeUtc(result.FilePath!));
+    }
+
+    [Theory]
+    [InlineData(ImageCacheMode.LocalMovies)]
+    [InlineData(ImageCacheMode.Thumbnails)]
+    public async Task GetOrCreateAsync_ALibraryPortraitThatCantBeConverted_IsPassedOverForTheDownloadedOne(ImageCacheMode mode)
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache { Settings = new(mode, null, null) };
+        var (actorId, sourceId) = await SeedActorWithSourcedImageAsync(factory, ActorImageCacheService.SourceMovieCodeRemote);
+        var library = await AddPortraitsAsync(factory, cache, actorId, [1, 2, 3, 4]);
+        var store = TestServices.ActorImageDataStore();
+        await store.StageAsync(sourceId, new MemoryStream(TestImages.Png(300, 300)), ".png");
+        await store.CommitAsync(sourceId);
+        var service = TestServices.ActorImageCacheService(library, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), dataStore: store);
+
+        var result = await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb);
+
+        Assert.True(File.Exists(result.FilePath));
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.All(await db.ActorImages.ToListAsync(), row => Assert.Equal((ActorImageCacheService.SourceMovieCodeRemote, sourceId), (row.SourceMovieCode, row.SourceStorageId)));
+        // With its cached files there, it is used as it is.
+        Assert.Equal(result.FilePath, (await service.GetOrCreateBothAsync(actorId)).ThumbPath);
+    }
+
+    [Fact]
+    public async Task GetOrCreateBothAsync_WithOnlyPortraitsThatCantBeConverted_Fails_AndKeepsTheStoredOriginal()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache();
+        var (actorId, sourceId) = await SeedActorWithSourcedImageAsync(factory, ActorImageCacheService.SourceMovieCodeRemote);
+        var library = await AddPortraitsAsync(factory, cache, actorId, [1, 2, 3, 4], TestImages.PngHeaderOnly(30_000, 30_000));
+        var store = TestServices.ActorImageDataStore();
+        await store.StageAsync(sourceId, new MemoryStream([5, 6, 7, 8]), ".png");
+        await store.CommitAsync(sourceId);
+        var logger = new ListLogger<ActorImageCacheService>();
+        var service = TestServices.ActorImageCacheService(library, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), dataStore: store, logger: logger);
+
+        await Assert.ThrowsAnyAsync<UnconvertibleImageException>(() => service.GetOrCreateBothAsync(actorId));
+
+        Assert.Equal(3, logger.Entries.Count(entry => entry.Level == LogLevel.Warning));
+        Assert.NotNull(await store.ReadAsync(sourceId, ".png"));
+    }
+
+    // Another movie's picture would take its place, and its stored original would be deleted.
+    [Fact]
+    public async Task GetOrCreateBothAsync_WhenTheFileOfTheCachedPortraitGoesBad_KeepsThatPortrait()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache();
+        var (actorId, library) = await AddActorWithPortraitsAsync(factory, cache, TestImages.Png(300, 300), TestImages.Png(200, 200));
+        var store = TestServices.ActorImageDataStore();
+        var service = TestServices.ActorImageCacheService(library, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), dataStore: store);
+        var (thumbPath, _) = await service.GetOrCreateBothAsync(actorId);
+        var cached = await File.ReadAllBytesAsync(thumbPath!);
+        await File.WriteAllBytesAsync(Path.Combine(cache.RootPath, "0.png"), [1, 2, 3, 4]);
+
+        await Assert.ThrowsAnyAsync<UnconvertibleImageException>(() => service.GetOrCreateBothAsync(actorId));
+
+        Assert.Equal(cached, await File.ReadAllBytesAsync(thumbPath!));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var row = await db.ActorImages.FirstAsync();
+            Assert.Equal("ABC-000", row.SourceMovieCode);
+            Assert.NotNull(await store.ReadAsync(row.SourceStorageId!.Value, row.SourceExtension));
+        }
+
+        // With its cached files gone, a usable portrait is better than none.
+        foreach (var file in Directory.GetFiles(cache.RootPath, "*.webp", SearchOption.AllDirectories)) File.Delete(file);
+        Assert.True(File.Exists((await service.GetOrCreateBothAsync(actorId)).ThumbPath));
+        await using var after = await factory.CreateDbContextAsync();
+        Assert.All(await after.ActorImages.ToListAsync(), row => Assert.Equal("ABC-001", row.SourceMovieCode));
+    }
+
+    private static async Task<(int ActorId, ITestLocalLibrary Library)> AddActorWithPortraitsAsync(TestDbContextFactory factory, TempImageCache cache, params byte[][] images)
+    {
+        var actor = await factory.AddAsync(new Actor { FirstName = "Noa", LastName = "Araki" });
+        return (actor.Id, await AddPortraitsAsync(factory, cache, actor.Id, images));
+    }
+
+    /// <summary>A movie of the actor's for each of these portraits, ABC-000 with the first one being the newest.</summary>
+    private static async Task<ITestLocalLibrary> AddPortraitsAsync(TestDbContextFactory factory, TempImageCache cache, int actorId, params byte[][] images)
+    {
+        var library = Substitute.For<ITestLocalLibrary>();
+        for (var i = 0; i < images.Length; i++)
+        {
+            var code = $"ABC-00{i}";
+            var path = Path.Combine(cache.RootPath, $"{i}.png");
+            await File.WriteAllBytesAsync(path, images[i]);
+            var movie = await factory.AddAsync(new Movie { Code = code, CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(-i) });
+            await factory.AddAsync(new MovieActor { ActorId = actorId, MovieId = movie.Id });
+            library.ResolveActorImagePathAsync(code, Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(path);
+        }
+        return library;
     }
 
     public static TheoryData<string, byte[]> UnconvertibleStoredPortraits

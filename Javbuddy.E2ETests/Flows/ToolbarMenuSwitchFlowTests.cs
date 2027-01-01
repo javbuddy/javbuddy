@@ -92,4 +92,38 @@ public class ToolbarMenuSwitchFlowTests
         await Expect(play).ToBeFocusedAsync();
         await page.AssertNoBlazorErrorAsync();
     }
+
+    // #797: the menu is visible a round trip before its Escape is bound, here for as long as the test likes.
+    [Theory]
+    [InlineData("button.toolbar-menu-btn", "Tools", ".toolbar-menu-list")]
+    [InlineData(".sort-dropdown-wrapper > button", "Sort", ".sort-dropdown-menu")]
+    public async Task EscapePressedBeforeTheMenuIsBound_ClosesItOnceItIs(string buttons, string label, string list)
+    {
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"E2E-MENU-{label}", MovieStatus.Got);
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync(label == "Tools" ? $"/movies/{movie.Code}" : "/");
+        await page.EvaluateAsync(
+            """
+            () => {
+                const bind = window.javbuddyKeys.bindEscape;
+                window.heldBindings = [];
+                window.javbuddyKeys.bindEscape = (...args) => { window.heldBindings.push(() => bind(...args)); };
+            }
+            """);
+        var button = page.Locator(buttons, new() { HasText = label });
+        var menu = page.Locator(list);
+
+        await button.FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(menu).ToBeVisibleAsync();
+        await page.WaitForFunctionAsync("() => window.heldBindings.length === 1");
+        await page.Keyboard.PressAsync("Tab");
+        await Expect(menu.Locator(":focus")).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Escape");
+        await page.EvaluateAsync("() => window.heldBindings.forEach(bind => bind())");
+
+        await Expect(menu).ToHaveCountAsync(0);
+        await Expect(button).ToBeFocusedAsync();
+        await page.AssertNoBlazorErrorAsync();
+    }
 }

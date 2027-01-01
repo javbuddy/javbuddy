@@ -129,7 +129,7 @@ Thumbs.db
 - `Mei.jpg` is a single stage name and matches the actor `Mei`.
 - `Thumbs.db` (a Windows Explorer thumbnail cache) isn't an image, so it's skipped.
 
-`ActorImageCacheService` is what actually calls this: for a given actor, it searches every movie already linked to them in the DB (via `Movie.MetaActresses`, newest movie first — **not** a library-wide folder scan) and caches the first `.actors/` match it finds as WebP (thumb + full), keyed by source file size/mtime so a changed or added image gets picked up rather than serving a stale cache forever. That search runs when an actor has no cached portrait yet and once a day in the Image Cache task (System → Tasks runs it on demand); a request for a portrait that is already cached serves it as it is.
+`ActorImageCacheService` is what actually calls this: for a given actor, it searches every movie already linked to them in the DB (via `Movie.MetaActresses`, newest movie first — **not** a library-wide folder scan) and caches the first `.actors/` match it finds as WebP (thumb + full), keyed by source file size/mtime so a changed or added image gets picked up rather than serving a stale cache forever. A match that can't be converted (damaged, too large, or not a JPEG, PNG or WebP) is skipped with a warning for the next movie's, then for the portrait downloaded for the actor; but when the cached portrait was made from that file, it is kept. With the image cache disabled, the first match is served as it is, unchecked. That search runs when an actor has no cached portrait yet and once a day in the Image Cache task (System → Tasks runs it on demand); a request for a portrait that is already cached serves it as it is.
 
 ## Video, trailer, and subtitle files
 
