@@ -267,7 +267,7 @@ Domain services (`Services/<Group>/*.cs`):
 | `MovieCleanupSessionTracker.cs` / `MovieCleanupSessionSummary.cs` | The review session under way (queue position, decisions) and the summary shown at its end |
 | `RemoteImageDownloader.cs` | Bounded "download image from URL" transport shared by the actor portrait, movie cover and movie extrafanart flows; `RemoteImageDownloadMessages.cs` holds the shared failure wording |
 | `PublicAddressGuard.cs` | Connection callback for the `UserImageImport` HTTP client: those URL imports refuse loopback/private/link-local addresses, also after DNS and redirects |
-| `SearchService.cs` | Header search box: ranked substring match across movies/actors (`MovieTextSearch`, shared with the Movies grid's text filter, and `ActorSearch`) |
+| `SearchService.cs` | Header search box, `GET /search` and `search_library`: ranked substring match across movies/actors, for the API and MCP also how many match in all (`MovieTextSearch`, shared with the Movies grid's text filter, and `ActorSearch`) |
 | `TorrentChangeNotifier.cs` | Cross-circuit pub/sub for torrent queue changes |
 | `TorrentGrabService.cs` | Send a torrent to qBittorrent |
 | `TorrentQueueService.cs` | Activity > Queue reads (active downloads, count for the sidebar badge, per-status counts for `/queue/status`) and removal of selected downloads from qBittorrent (the torrent only; files are kept) |

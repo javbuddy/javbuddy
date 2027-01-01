@@ -1686,7 +1686,7 @@
             "format": "date-time",
             "type": "string"
           },
-          "id": {
+          "deletionId": {
             "format": "int32",
             "type": "integer"
           },
@@ -1706,7 +1706,7 @@
         "required": [
           "code",
           "deletedAt",
-          "id",
+          "deletionId",
           "previousStatus",
           "title",
           "webUrl"
@@ -5014,11 +5014,19 @@
       },
       "SearchResponse": {
         "properties": {
+          "actorTotal": {
+            "format": "int32",
+            "type": "integer"
+          },
           "actors": {
             "items": {
               "$ref": "#/components/schemas/SearchActor"
             },
             "type": "array"
+          },
+          "movieTotal": {
+            "format": "int32",
+            "type": "integer"
           },
           "movies": {
             "items": {
@@ -5028,7 +5036,9 @@
           }
         },
         "required": [
+          "actorTotal",
           "actors",
+          "movieTotal",
           "movies"
         ],
         "type": "object"

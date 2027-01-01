@@ -60,7 +60,7 @@ public static class ApiSystemOperations
     }
 
     /// <summary>The header search's movie and actor matches for <paramref name="q"/>, at most
-    /// <paramref name="take"/> of each (1–50, default 10).</summary>
+    /// <paramref name="take"/> of each (1–50, default 10), and how many there are in all.</summary>
     public static async Task<ApiOutcome<SearchResponse>> SearchAsync(string? q, int? take, ISearchService search, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -78,7 +78,7 @@ public static class ApiSystemOperations
             return ApiError.Invalid(errors);
         }
 
-        var results = await search.SearchAsync(q!.Trim(), resolvedTake, ct);
+        var results = await search.SearchAndCountAsync(q!.Trim(), resolvedTake, ct);
         return ApiOutcome.Ok(ApiMappers.ToSearchResponse(results));
     }
 

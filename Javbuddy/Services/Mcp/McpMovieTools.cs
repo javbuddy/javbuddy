@@ -29,14 +29,14 @@ public sealed class McpMovieTools(
 {
     [McpServerTool(Name = "search_library", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(SearchResponse))]
-    [Description("Search the library as the header search box does: movies by code (hyphens and spaces ignored) or title and actors by name, Japanese name or alias; the movie whose code was given comes first, then codes and names starting with the text.")]
+    [Description("Search the library as the header search box does: movies by code (hyphens and spaces ignored) or title and actors by name, Japanese name or alias; the movie whose code was given comes first, then codes and names starting with the text. movieTotal and actorTotal count all matches, also those take leaves out.")]
     public async Task<CallToolResult> SearchLibrary(
         [Description("The text to look for.")] string query,
         [Description("The most movies, and the most actors, to return (1-50, default 10).")] int? take = null,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiSystemOperations.SearchAsync(query, take, search, ct),
-            r => $"{r.Movies.Count} movies and {r.Actors.Count} actors match \"{query.Trim()}\".");
+            r => $"{r.Movies.Count} of {r.MovieTotal} movies and {r.Actors.Count} of {r.ActorTotal} actors match \"{query.Trim()}\".");
 
     [McpServerTool(Name = "check_codes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(CodeStatusResponse))]

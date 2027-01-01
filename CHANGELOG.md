@@ -11,6 +11,14 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **API and MCP: a search says how many movies and actors match in all.** `GET /search` and the MCP tool `search_library` return at most `take` of each, and the tool gave that number as the number of matches. Both now also return `movieTotal` and `actorTotal`, and the tool says, for example, "10 of 25 movies and 0 of 0 actors match". (#813)
+
+### Changed
+
+- **Breaking (API, MCP): `id` of a deleted movie is now `deletionId`.** This is in `GET /history/deleted` and the MCP tool `get_deleted_movies`. The number belongs to the deletion record. It was never a movie's id, but it looked like one, and usually a different movie has that id. Read `deletionId` instead; `id` is gone. To find the movie again, use its `code`. (#813)
+
 ## [1.0.0-rc.6] - 2027-01-01
 
 This is the sixth release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.6`.

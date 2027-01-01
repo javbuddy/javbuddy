@@ -3245,7 +3245,7 @@
                   "format": "date-time",
                   "type": "string"
                 },
-                "id": {
+                "deletionId": {
                   "type": "integer"
                 },
                 "previousStatus": {
@@ -3268,7 +3268,7 @@
               "required": [
                 "code",
                 "deletedAt",
-                "id",
+                "deletionId",
                 "previousStatus",
                 "title",
                 "webUrl"
@@ -6852,6 +6852,9 @@
       "name": "search_library",
       "outputSchema": {
         "properties": {
+          "actorTotal": {
+            "type": "integer"
+          },
           "actors": {
             "items": {
               "properties": {
@@ -6880,6 +6883,9 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "movieTotal": {
+            "type": "integer"
           },
           "movies": {
             "items": {
@@ -6931,7 +6937,9 @@
           }
         },
         "required": [
+          "actorTotal",
           "actors",
+          "movieTotal",
           "movies"
         ],
         "type": "object"

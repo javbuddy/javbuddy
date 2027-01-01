@@ -62,6 +62,7 @@ public static class ActivityApiEndpoints
 
         history.MapGet("/deleted", GetDeletedAsync)
             .WithSummary("Movies removed from the library, newest first")
+            .WithDescription("deletionId numbers the deletion record: it isn't a movie id, and no route takes it.")
             .Produces<Page<DeletedMovieItem>>()
             .ProducesValidationProblem();
 

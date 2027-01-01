@@ -476,7 +476,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal("MCPSRCH-1", movie.GetProperty("code").GetString());
         Assert.Equal("got", movie.GetProperty("status").GetString());
         Assert.Equal("/movies/MCPSRCH-1", movie.GetProperty("webUrl").GetString());
-        Assert.Contains("1 movies", Text(result));
+        Assert.Equal("1 of 1 movies and 0 of 0 actors match \"MCPSRCH\".", Text(result));
         foreach (var property in content.EnumerateObject())
         {
             Assert.True(schema.GetProperty("properties").TryGetProperty(property.Name, out _), $"{property.Name} isn't in the output schema");
@@ -1273,6 +1273,24 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task SearchLibrary_SaysHowManyMatchInAll()
+    {
+        foreach (var i in Enumerable.Range(1, 3))
+        {
+            await SeedAsync(new Movie { Code = $"MCPTOT-{i}" });
+        }
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "search_library", new() { ["query"] = "MCPTOT", ["take"] = 2 });
+
+        Assert.Equal("2 of 3 movies and 0 of 0 actors match \"MCPTOT\".", Text(result));
+        var content = Structured(result);
+        Assert.Equal(2, content.GetProperty("movies").GetArrayLength());
+        Assert.Equal(3, content.GetProperty("movieTotal").GetInt32());
+        Assert.Equal(0, content.GetProperty("actorTotal").GetInt32());
+    }
+
+    [Fact]
     public async Task GetDownloadHistory_Since_AndGetDeletedMovies()
     {
         var movie = await SeedAsync(new Movie { Code = "MCPDL-3" });
@@ -1288,7 +1306,11 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         Assert.Equal(["after"], history.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("releaseTitle").GetString()));
         Assert.StartsWith("Invalid arguments:", Text(badSince));
-        Assert.Equal("MCPDEL-1", Assert.Single(deleted.GetProperty("items").EnumerateArray()).GetProperty("code").GetString());
+        var deletion = Assert.Single(deleted.GetProperty("items").EnumerateArray());
+        Assert.Equal("MCPDEL-1", deletion.GetProperty("code").GetString());
+        // Not "id": the server instructions say that a movie result's id is a movieId.
+        Assert.True(deletion.GetProperty("deletionId").GetInt32() > 0);
+        Assert.False(deletion.TryGetProperty("id", out _));
     }
 
     [Fact]

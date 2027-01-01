@@ -143,9 +143,10 @@ public sealed record HistoryItem(
     string WebUrl);
 
 /// <summary>A movie removed from the library, newest first. <c>previousStatus</c> is what it was when deleted.
-/// <c>webUrl</c> is the page for its code.</summary>
+/// <c>webUrl</c> is the page for its code. <c>deletionId</c> numbers the deletion record: it isn't a movie id, and no
+/// route takes it.</summary>
 public sealed record DeletedMovieItem(
-    int Id,
+    int DeletionId,
     string Code,
     string? Title,
     ApiMovieStatus PreviousStatus,

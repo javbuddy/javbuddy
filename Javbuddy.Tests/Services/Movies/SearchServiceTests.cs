@@ -192,6 +192,56 @@ public class SearchServiceTests
         Assert.Equal(3, result.Movies.Count);
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task SearchAndCountAsync_CountsAllMatches_WhateverTheLimit(int limit)
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync(
+            new Movie { Code = "AAA-001" },
+            new Movie { Code = "AAA-002" },
+            new Movie { Code = "BBB-001", Title = "About aaa" },
+            new Movie { Code = "BBB-002" },
+            new Actor { FirstName = "Aaa", LastName = "One" },
+            new Actor { FirstName = "Two", LastName = "Aaa" },
+            // Matches by both aliases, and is still one actor.
+            new Actor { FirstName = "Three", Aliases = { new ActorAlias { Name = "Aaa" }, new ActorAlias { Name = "Aaab" } } },
+            new Actor { FirstName = "Four" });
+        // An unidentified placeholder isn't found, so it isn't counted either.
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.Add(new Actor { FirstName = "Aaa placeholder", PlaceholderMovieId = db.Movies.Single(m => m.Code == "BBB-002").Id });
+            await db.SaveChangesAsync();
+        }
+
+        var result = await TestServices.SearchService(factory).SearchAndCountAsync("aaa", limit);
+
+        Assert.Equal((Math.Min(limit, 3), 3), (result.Found.Movies.Count, result.MovieTotal));
+        Assert.Equal((Math.Min(limit, 3), 3), (result.Found.Actors.Count, result.ActorTotal));
+    }
+
+    // Written with another zero-padding, only the code match finds the first movie; the title finds the second.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task SearchAndCountAsync_CountsTheMovieWhoseCodeWasTyped(int limit)
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync(
+            new Movie { Code = "SIVR-505" },
+            new Movie { Code = "AAA-001", Title = "Like SIVR-0505" },
+            new Movie { Code = "AAA-002" });
+
+        var result = await TestServices.SearchService(factory).SearchAndCountAsync("SIVR-0505", limit);
+
+        Assert.Equal("SIVR-505", result.Found.Movies[0].Code);
+        Assert.Equal((Math.Min(limit, 2), 2), (result.Found.Movies.Count, result.MovieTotal));
+        Assert.Equal(0, result.ActorTotal);
+    }
+
     [Fact]
     public async Task SearchAsync_MatchesActorsByName()
     {

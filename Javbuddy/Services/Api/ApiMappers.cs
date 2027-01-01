@@ -94,13 +94,15 @@ public static partial class ApiMappers
 
     /// <summary>Same rules as the header search box: a movie has a poster once metadata named its source, and an actor
     /// an image once a thumbnail is stored.</summary>
-    public static SearchResponse ToSearchResponse(SearchResults results) => new(
-        [.. results.Movies.Where(m => !string.IsNullOrWhiteSpace(m.Code)).Select(m => ToSearchMovie(m))],
-        [.. results.Actors.Select(a => new SearchActor(
+    public static SearchResponse ToSearchResponse(CountedSearchResults results) => new(
+        [.. results.Found.Movies.Select(m => ToSearchMovie(m))],
+        [.. results.Found.Actors.Select(a => new SearchActor(
             a.Id,
             a.DisplayName,
             a.HasImage ? ActorThumbUrl(a.Id) : null,
-            ActorWebUrl(a.DisplayName)))]);
+            ActorWebUrl(a.DisplayName)))],
+        results.MovieTotal,
+        results.ActorTotal);
 
     private static SearchMovie ToSearchMovie(Movie movie) => new(
         movie.Id,

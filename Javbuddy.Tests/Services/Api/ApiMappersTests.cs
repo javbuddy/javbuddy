@@ -180,8 +180,9 @@ public class ApiMappersTests
             [withArtwork, withoutArtwork],
             [new ActorSearchResult(5, "Yua", "Mikami", HasImage: true), new ActorSearchResult(6, "Solo", null, HasImage: false)]);
 
-        var response = ApiMappers.ToSearchResponse(results);
+        var response = ApiMappers.ToSearchResponse(new CountedSearchResults(results, 12, 2));
 
+        Assert.Equal((12, 2), (response.MovieTotal, response.ActorTotal));
         var first = response.Movies[0];
         Assert.Equal("Meta", first.Title);
         Assert.Equal("/movies/ABP-001", first.WebUrl);
@@ -203,7 +204,7 @@ public class ApiMappersTests
     {
         var results = new SearchResults([new Movie { Id = 1, Code = "ABP-001", Status = MovieStatus.Got, NfoBaselineJson = "{}" }], []);
 
-        var json = JsonSerializer.Serialize(ApiMappers.ToSearchResponse(results), WebJson);
+        var json = JsonSerializer.Serialize(ApiMappers.ToSearchResponse(new CountedSearchResults(results, 1, 0)), WebJson);
 
         Assert.Contains("\"status\":\"got\"", json);
         Assert.DoesNotContain("nfoBaselineJson", json, StringComparison.OrdinalIgnoreCase);
