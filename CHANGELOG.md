@@ -38,6 +38,7 @@ This is the fifth release candidate for 1.0.0, for trying it out before the fina
 - **A damaged or oversized library image or actor portrait no longer causes a server error.** Each view of a poster, fanart, extrafanart still or portrait that can't be converted gave a 500 and a long error in the log. Now a poster, fanart or portrait is still shown from the cache if it is there in that size (a portrait in either size), and a poster or fanart otherwise from the movie's online image. If there is nothing to show, it gives a 404, and the log has a short warning. The **Image Cache** task still counts such an image as failed and keeps its cached copy. (#787)
 - **A damaged portrait file no longer hides a usable one.** When an actor's portrait in the newest movie's `.actors` folder can't be converted, Javbuddy now tries those of the actor's other movies, then the portrait it downloaded before. Until now the actor showed initials. A portrait already cached from the damaged file is kept. The log has a warning for each file it skips. With the image cache disabled, files are still served unchecked. (#795)
 - **Escape closes a toolbar, filter or sort menu right after it opened.** Pressed in the menu very quickly, above all on a slow connection, it could do nothing. (#797)
+- **Long words on the last card of Javbuddy Wrapped are no longer cut off.** In a month, a name or a tag with wide letters, such as November, the end of the last letter was missing. (#799)
 
 ## [1.0.0-rc.4] - 2027-01-01
 
