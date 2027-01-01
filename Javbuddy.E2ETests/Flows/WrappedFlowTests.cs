@@ -187,6 +187,30 @@ public sealed class WrappedFlowTests : IAsyncLifetime
         await page.AssertNoBlazorErrorAsync();
     }
 
+    /// <summary>What is wider than its tile is cut off.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Summary_LongAndWideWords_FitTheirTile(bool phone)
+    {
+        var page = await NewPageAsync(phone);
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await OpenAsync(page, "summary");
+        await Expect(page.Locator(phone ? "article.wr-tall" : "article.wr-wide")).ToBeVisibleAsync();
+
+        var cut = await page.Locator(".wr-sum-tile.wr-theme-months b").EvaluateAsync<string[]>("""
+            b => ['November', 'September', 'Romance', 'Hamamoto', 'Amane'].filter(word => {
+                b.textContent = word;
+                b.style.setProperty('--wr-letters', word.length);
+                const text = document.createRange();
+                text.selectNodeContents(b);
+                return text.getBoundingClientRect().width > b.getBoundingClientRect().width;
+            })
+            """);
+
+        Assert.Empty(cut);
+    }
+
     /// <summary>Its colored tile would flash up otherwise, and then turn into the picture.</summary>
     [Fact]
     public async Task APictureThatComesLate_KeepsItsPlaceCovered_WhileTheOthersGoAhead()

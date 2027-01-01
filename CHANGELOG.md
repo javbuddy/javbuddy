@@ -11,27 +11,34 @@ Conventions:
 
 ## [Unreleased]
 
+## [1.0.0-rc.5] - 2027-01-01
+
+This is the fifth release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.5`.
+
+**Updating from 1.0.0-rc.4** needs no steps, and the database stays as it is. Coming from 0.22.0 or earlier, also read the notes of 1.0.0-rc.1 and of the versions in between.
+
 ### Added
 
-- **Move or delete several photos of an actor at once.** Tick photos on the actor's page, or press **Select**, and choose **Move to album** or **Delete**. Shift-click ticks everything in between, and **Select all** takes the whole album.
+- **Move or delete several photos of an actor at once.** Tick photos on the actor's page, or press **Select**, and choose **Move to album** or **Delete**. Shift-click ticks everything in between, and **Select all** takes the whole album. (#796)
 
 ### Changed
 
-- **Seek-bar thumbnails show up faster the first time you scrub.** The thumbnails under the pointer are now loaded first; before, those at the start of the movie were, so pointing further into a movie took longer. The player and **Review** also load the thumbnails in the background, starting 2 seconds after a video begins to play, unless the browser is set to save data.
-- **Moving a photo to another album is easier to find, and can be undone.** The viewer on an actor's page now shows which album the photo is in, at the top left. Click it, or press `M`, for a list of the albums you can search; type a new name to make that album and move the photo in one go. Within an album, the viewer then goes on to the next photo. A message says where the photo went, with **Undo**.
-- **An actor's photo albums are shown as covers.** They are in one row that scrolls sideways, so many albums no longer fill the Photos section, and with more than 8 there is a **Find album** button, too. **New album** is at the end of the row, and **Edit**, next to the name of the album you're looking at, has **Rename** and **Delete album and photos**; it replaces the **Albums** button. **Add photos** starts with that album chosen.
-- **The Photos section of an actor without photos takes one line.** It has **New album** and **Add photos** beside the heading, and nothing below it.
+- **Seek-bar thumbnails show up faster the first time you scrub.** The thumbnails under the pointer are now loaded first; before, those at the start of the movie were, so pointing further into a movie took longer. The player and **Review** also load the thumbnails in the background, starting 2 seconds after a video begins to play, unless the browser is set to save data. (#793)
+- **Moving a photo to another album is easier to find, and can be undone.** The viewer on an actor's page now shows which album the photo is in, at the top left. Click it, or press `M`, for a list of the albums you can search; type a new name to make that album and move the photo in one go. Within an album, the viewer then goes on to the next photo. A message says where the photo went, with **Undo**. (#796)
+- **An actor's photo albums are shown as covers.** They are in one row that scrolls sideways, so many albums no longer fill the Photos section, and with more than 8 there is a **Find album** button, too. **New album** is at the end of the row, and **Edit**, next to the name of the album you're looking at, has **Rename** and **Delete album and photos**; it replaces the **Albums** button. **Add photos** starts with that album chosen. (#796)
+- **The Photos section of an actor without photos takes one line.** It has **New album** and **Add photos** beside the heading, and nothing below it. (#796)
 
 ### Fixed
 
-- **An actor's photos no longer end up on an empty selection.** After the last photo under **Uncategorized** was moved to an album, or the album you were looking at was deleted in another tab, the Photos section said "No photos in this selection yet." with no album selected. It now goes back to all photos.
+- **An actor's photos no longer end up on an empty selection.** After the last photo under **Uncategorized** was moved to an album, or the album you were looking at was deleted in another tab, the Photos section said "No photos in this selection yet." with no album selected. It now goes back to all photos. (#788)
 - **An actor's photo gallery has its full height right after "Show all".** With more than 300 photos, the scrollbar only counted the ones loaded so far and jumped each time more were added. Like **Actors > Photos**, the gallery now only keeps the rows around the visible part in the page, so you can drag the scrollbar straight to the end, and large galleries and albums stay fast. (#791)
 - **Reloading an actor's page keeps "Show all" open, and your place in it.** The gallery came back with its first rows only, so the page was too short and you ended up at its bottom. Going back to the actor's page works too, and the album you were looking at stays selected. Your browser remembers this for the last gallery you left open, until you close it. (#791)
 - **Actor photos no longer flash while the page opens.** On **Actors > Photos** and an actor's page, photos start to load with the page, fade in once they have arrived, and stay. (#791)
-- **Photos scanned at 1200 dpi show again.** An A4 page at that resolution has 139 megapixels, over the limit of 120 that came with 0.17.0, so a photo added to an actor before then could stop showing, and a new one was refused. The limit is now 150 megapixels; it stays at 64 for PNG and GIF. A stored photo that can't be converted, because it is still over the limit or its file is damaged, no longer causes a server error: what is still cached of it is shown, otherwise it gives a 404, and the log has a warning.
+- **Photos scanned at 1200 dpi show again.** An A4 page at that resolution has 139 megapixels, over the limit of 120 that came with 0.17.0, so a photo added to an actor before then could stop showing, and a new one was refused. The limit is now 150 megapixels; it stays at 64 for PNG and GIF. A stored photo that can't be converted, because it is still over the limit or its file is damaged, no longer causes a server error: what is still cached of it is shown, otherwise it gives a 404, and the log has a warning. (#792)
 - **A damaged or oversized library image or actor portrait no longer causes a server error.** Each view of a poster, fanart, extrafanart still or portrait that can't be converted gave a 500 and a long error in the log. Now a poster, fanart or portrait is still shown from the cache if it is there in that size (a portrait in either size), and a poster or fanart otherwise from the movie's online image. If there is nothing to show, it gives a 404, and the log has a short warning. The **Image Cache** task still counts such an image as failed and keeps its cached copy. (#787)
 - **A damaged portrait file no longer hides a usable one.** When an actor's portrait in the newest movie's `.actors` folder can't be converted, Javbuddy now tries those of the actor's other movies, then the portrait it downloaded before. Until now the actor showed initials. A portrait already cached from the damaged file is kept. The log has a warning for each file it skips. With the image cache disabled, files are still served unchecked. (#795)
 - **Escape closes a toolbar, filter or sort menu right after it opened.** Pressed in the menu very quickly, above all on a slow connection, it could do nothing. (#797)
+- **Long words on the last card of Javbuddy Wrapped are no longer cut off.** In a month, a name or a tag with wide letters, such as November, the end of the last letter was missing. (#799)
 
 ## [1.0.0-rc.4] - 2027-01-01
 
@@ -1711,7 +1718,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.4...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.5...HEAD
+[1.0.0-rc.5]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.4...v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.1...v1.0.0-rc.2

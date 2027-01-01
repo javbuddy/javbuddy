@@ -33,6 +33,11 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
 
     private const int HistoryDays = 400;
 
+    private static readonly DateTime RecapStart = new(DemoData.RecapYear, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>Those the recap's year discovers.</summary>
+    private static readonly IReadOnlyList<DemoActor> NewActors = [.. DemoData.Actors.Where((_, i) => i is 4 or 5 or 7 or 9)];
+
     private readonly Random random = new(42);
     private Dictionary<string, int> movieIds = [];
     private Dictionary<string, int> actorIds = [];
@@ -329,6 +334,10 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
         }
     }
 
+    /// <summary>Not before it was added, and one with a new actor not before the recap's year. In January, the days of
+    /// <see cref="HistoryDays"/> begin before that.</summary>
+    private static bool CanBeWatched(DemoMovie movie, DateTime date) => movie.Added < date && (date >= RecapStart || !movie.Cast.Any(NewActors.Contains));
+
     private async Task SaveWatchHistoryAsync()
     {
         await using var db = await OpenAsync();
@@ -341,7 +350,7 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
             if (random.NextDouble() > chance) continue;
             for (var i = random.Next(1, 4); i > 0; i--)
             {
-                var watchable = DemoData.Owned.Where(m => m.Added < date).ToList();
+                var watchable = DemoData.Owned.Where(m => CanBeWatched(m, date)).ToList();
                 // Some movies are watched again and again.
                 var movie = watchable[(int)(watchable.Count * Math.Pow(random.NextDouble(), 2.2))];
                 var id = movieIds[movie.Code];
@@ -362,8 +371,7 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
     {
         // Its own, so that the other pages stay the same.
         var random = new Random(586);
-        var newActors = DemoData.Actors.Where((_, i) => i is 4 or 5 or 7 or 9).ToList();
-        var start = new DateTime(DemoData.RecapYear, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var start = RecapStart;
         await using var db = await OpenAsync();
         var scenes = (await db.Scenes.AsNoTracking().ToListAsync()).ToLookup(s => s.MovieId);
         var highlights = (await db.MovieHighlights.AsNoTracking().ToListAsync()).ToLookup(h => h.MovieId);
@@ -372,7 +380,7 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
         // The older a movie, the less often; the first few get most of it.
         DemoMovie? Pick(DateTime date, double favorites, Func<DemoMovie, bool>? with = null)
         {
-            var choice = DemoData.Owned.Where(m => m.Added < date && (date >= start || !m.Cast.Any(newActors.Contains)) && with?.Invoke(m) != false).ToList();
+            var choice = DemoData.Owned.Where(m => CanBeWatched(m, date) && with?.Invoke(m) != false).ToList();
             return choice.Count == 0 ? null : choice[(int)(choice.Count * Math.Pow(random.NextDouble(), favorites))];
         }
 
