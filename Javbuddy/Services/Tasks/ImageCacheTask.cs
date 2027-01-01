@@ -384,8 +384,8 @@ public sealed class ImageCacheTask(
 
     /// <summary>Runs one item's caching; when it fails, logs that through <paramref name="logFailure"/> and returns false.
     /// Broad by design: a single bad source image (undecodable, wrong format, corrupt file) can fail at several different
-    /// points in the decode/convert/write pipeline with different exception types (InvalidOperationException from
-    /// ImageConverter, ArgumentException from ActorImageDataStore, IOException/UnauthorizedAccessException from disk I/O).
+    /// points in the decode/convert/write pipeline with different exception types (UnconvertibleImageException
+    /// from ImageConverter and ActorImageDataStore, IOException/UnauthorizedAccessException from disk I/O).
     /// Skip this one item and keep the run going rather than enumerating every failure mode one exception type at a
     /// time.</summary>
     private static async Task<bool?> TryCacheAsync(Func<Task<bool?>> cache, Action<Exception> logFailure)

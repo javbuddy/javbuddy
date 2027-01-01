@@ -21,11 +21,13 @@ public interface IActorImageCacheService
     /// first if needed; for the source variant, the stored original bytes when there are any. Not
     /// found if no local image was found in any linked movie's ".actors" subfolder. A portrait already cached is served
     /// without looking in the library for a newer one: <see cref="GetOrCreateBothAsync"/> does that. That an actor has none
-    /// is remembered for a few minutes, the first of them even after a rename (<see cref="MissingActorPortraits"/>).</summary>
+    /// is remembered for a few minutes, the first of them even after a rename (<see cref="MissingActorPortraits"/>). One that
+    /// can't be converted counts as none, except that what is still cached of the actor's portrait is served.</summary>
     Task<ImageServingResult> GetOrCreateAsync(int actorId, string variant, CancellationToken ct = default);
 
     /// <summary>Generates/ensures both Thumb and Full cached WebP files in a single decode pass, from the actor's
-    /// image in the library as it is now.</summary>
+    /// image in the library as it is now. Throws <see cref="UnconvertibleImageException"/> when that, or the stored original
+    /// of an uploaded or downloaded portrait, can't be converted.</summary>
     Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(int actorId, CancellationToken ct = default);
 
     /// <summary>Attempts to download an external image URL and cache it locally for the actor.
@@ -128,9 +130,21 @@ public sealed class ActorImageCacheService(
         var searchKey = await GetSearchKeyAsync(actorId, ct);
         if (searchKey is not null && missingPortraits.IsMissing(actorId, searchKey)) return ImageServingResult.LocalFileOrNotFound(null);
 
-        var (thumbPath, fullPath) = await GetOrCreateBothAsync(actorId, ct);
+        string? thumbPath, fullPath;
+        var unconvertible = false;
+        try
+        {
+            (thumbPath, fullPath) = await GetOrCreateBothAsync(actorId, ct);
+        }
+        catch (UnconvertibleImageException ex)
+        {
+            logger.LogWarning("Can't convert the portrait of actor {ActorId}: {Reason}", actorId, ex.Message);
+            unconvertible = true;
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            (thumbPath, fullPath) = await FindStoredPairAsync(db, actorId, ct);
+        }
         if (searchKey is not null && thumbPath is null && fullPath is null) missingPortraits.Remember(actorId, searchKey);
-        if (variant == VariantThumb) return ImageServingResult.LocalFileOrNotFound(thumbPath);
+        if (variant == VariantThumb) return ImageServingResult.LocalFileOrNotFound(thumbPath) with { IsStandIn = unconvertible };
 
         // Building the cache may just have stored the source bytes.
         if (isSourceVariant && await OpenSourceAsync(actorId, ct) is { } storedSource)
@@ -138,7 +152,7 @@ public sealed class ActorImageCacheService(
             return ImageServingResult.Stored(storedSource);
         }
 
-        return ImageServingResult.LocalFileOrNotFound(fullPath);
+        return ImageServingResult.LocalFileOrNotFound(fullPath) with { IsStandIn = unconvertible };
     }
 
     private sealed record StoredPortrait(string Variant, Guid StorageId, string SourceMovieCode, DateTime UpdatedAt, bool IsPlaceholder);
@@ -832,7 +846,8 @@ public sealed class ActorImageCacheService(
         return true;
     }
 
-    /// <summary>The cached files of the portrait the actor has now, for a caller whose own picture lost to it.</summary>
+    /// <summary>The cached files of the portrait the actor has now, for a caller whose own picture lost to it or can't be
+    /// converted.</summary>
     private async Task<(string? ThumbPath, string? FullPath)> FindStoredPairAsync(AppDbContext db, int actorId, CancellationToken ct)
     {
         var rows = await db.ActorImages.AsNoTracking().Where(a => a.ActorId == actorId).Select(a => new { a.Variant, a.StorageId }).ToListAsync(ct);

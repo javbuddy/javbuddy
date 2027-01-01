@@ -14,11 +14,14 @@ public interface ILocalImageCacheService
 {
     /// <summary>Returns the absolute path to the cached (and up to date) WebP file for this
     /// image, converting/caching it first if needed. Null if no local source exists for this
-    /// role/index at all (the caller should fall back to a remote URL, if any, or 404).</summary>
+    /// role/index at all (the caller should fall back to a remote URL, if any, or 404). A source that can't be converted
+    /// counts as none, except that this variant of a poster or fanart is still served if it was cached earlier, however
+    /// old. Not of extrafanart: its index is a place in the folder, so that copy may be of another still.</summary>
     Task<string?> GetOrCreateAsync(string code, string role, int index, string variant, CancellationToken ct = default);
 
     /// <summary>Generates/ensures both Thumb and Full cached WebP files in a single decode pass,
-    /// avoiding redundant network/disk reads and duplicate decodes.</summary>
+    /// avoiding redundant network/disk reads and duplicate decodes. Throws <see cref="UnconvertibleImageException"/> for a
+    /// source that can't be converted: two nulls say that there is none, which gets a cached copy pruned.</summary>
     /// <param name="known">This image's rows, for a caller that read those of many images at once. They may be out of date by
     /// now, so they can only answer that a cached copy is there and current, which saves the query. To convert, the rows are
     /// read again. With them, two nulls mean that there is no source and that these rows show no copy, which isn't enough to
@@ -39,7 +42,7 @@ public interface ILocalImageCacheService
     Task<string?> ResolveSourcePathAsync(string code, string role, int index, CancellationToken ct = default);
 }
 
-public sealed class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, IImageCacheMaintenanceService cacheMaintenance, InFlightImageConversions inFlightConversions, TimeProvider timeProvider) : ILocalImageCacheService
+public sealed class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, IImageCacheMaintenanceService cacheMaintenance, InFlightImageConversions inFlightConversions, ILogger<LocalImageCacheService> logger, TimeProvider timeProvider) : ILocalImageCacheService
 {
     public const string RolePoster = "poster";
     public const string RoleFanart = "fanart";
@@ -75,8 +78,16 @@ public sealed class LocalImageCacheService(ILocalLibraryClient localLibraryClien
         if (!srcExists) return null;
 
         // Cache miss: generate both variants in one decode pass
-        var (thumbPath, fullPath) = await GetOrCreateBothInternalAsync(code, role, index, srcPath!, srcInfo!, ct);
-        return variant == VariantThumb ? thumbPath : fullPath;
+        try
+        {
+            var (thumbPath, fullPath) = await GetOrCreateBothInternalAsync(code, role, index, srcPath!, srcInfo!, ct);
+            return variant == VariantThumb ? thumbPath : fullPath;
+        }
+        catch (UnconvertibleImageException ex)
+        {
+            logger.LogWarning("Can't convert the image of movie {Code} ({Role} index {Index}): {Reason}", code, role, index, ex.Message);
+            return role != RoleExtraFanart && existing is not null && imageCache.GetStoragePath(existing.StorageId) is var stale && File.Exists(stale) ? stale : null;
+        }
     }
 
     public async Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(string code, string role, int index, CancellationToken ct = default, IReadOnlyCollection<CachedImage>? known = null) =>

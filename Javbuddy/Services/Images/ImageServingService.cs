@@ -23,6 +23,10 @@ public enum ImageServingResultKind
 /// the endpoint itself stays a thin mapping from this to Results.File/Stream/Redirect/NotFound.</summary>
 public readonly record struct ImageServingResult(ImageServingResultKind Kind, string? FilePath = null, string? RedirectUrl = null, StoredObject? Object = null)
 {
+    /// <summary>The file stands in for an image that can't be made now, such as the thumbnail for the full size, so a browser
+    /// must not keep it under that image's URL.</summary>
+    public bool IsStandIn { get; init; }
+
     public static ImageServingResult NotFound() => new(ImageServingResultKind.NotFound);
     public static ImageServingResult LocalFile(string path) => new(ImageServingResultKind.LocalFile, FilePath: path);
     public static ImageServingResult Redirect(string url) => new(ImageServingResultKind.Redirect, RedirectUrl: url);
