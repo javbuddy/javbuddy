@@ -5,6 +5,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -13,7 +14,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-public class ActorPhotosTests : BunitContext
+public class ActorPhotosTests : InteractiveBunitContext
 {
     private readonly IActorPhotoService photoService = Substitute.For<IActorPhotoService>();
 
@@ -547,7 +548,7 @@ public class ActorPhotosTests : BunitContext
         await ReportLayoutAsync(cut);
         var total = TotalHeight(cut);
 
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), total - 900, 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(GetGridGeneration(cut), total - 900, 900));
 
         var ids = RenderedIds(cut);
         Assert.Equal(5000, ids[^1]);
@@ -564,7 +565,7 @@ public class ActorPhotosTests : BunitContext
         var cut = Render<ActorPhotos>();
         await ReportLayoutAsync(cut);
         const double start = 100000;
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), start, 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(GetGridGeneration(cut), start, 900));
 
         var top = start;
         for (var i = 0; i < 3; i++)
@@ -620,7 +621,7 @@ public class ActorPhotosTests : BunitContext
         SetUpLargeCollection();
         var cut = Render<ActorPhotos>();
 
-        await cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(width, 40, 32, tileHeight, 0, 900, null));
+        await cut.InvokeAsync(() => Grid(cut).OnLayoutMetricsChanged(width, 40, 32, tileHeight, 0, 900, null));
 
         Assert.Equal(120, cut.FindAll(".actor-photo-tile").Count);
     }
@@ -650,7 +651,7 @@ public class ActorPhotosTests : BunitContext
         SetUpLargeCollection();
         var cut = Render<ActorPhotos>();
         await ReportLayoutAsync(cut);
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), TotalHeight(cut), 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(GetGridGeneration(cut), TotalHeight(cut), 900));
         Assert.DoesNotContain(1, RenderedIds(cut));
 
         cut.Find("input[type='search']").Input("Hidden Album");
@@ -674,9 +675,9 @@ public class ActorPhotosTests : BunitContext
         cut.FindAll(".sort-dropdown-item").First(button => button.TextContent.Contains("Oldest")).Click();
         Assert.Equal(250, RenderedIds(cut)[0]);
 
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(previous, TotalHeight(cut), 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(previous, TotalHeight(cut), 900));
         Assert.Equal(250, RenderedIds(cut)[0]);
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), TotalHeight(cut), 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(GetGridGeneration(cut), TotalHeight(cut), 900));
         Assert.Equal(1, RenderedIds(cut)[^1]);
     }
 
@@ -688,7 +689,7 @@ public class ActorPhotosTests : BunitContext
             .Returns(OperationResult.Ok());
         var cut = Render<ActorPhotos>();
         await ReportLayoutAsync(cut);
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), TotalHeight(cut) - 900, 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(GetGridGeneration(cut), TotalHeight(cut) - 900, 900));
         cut.FindAll(".actor-photo-tile")[^1].Click();
 
         await cut.InvokeAsync(() => cut.Find(".gallery-topbar-actions button.btn-outline-danger").Click());
@@ -731,8 +732,10 @@ public class ActorPhotosTests : BunitContext
             .Returns(new List<ActorWithPhotoCountSummary>());
     }
 
+    private static ActorPhotoGrid Grid(IRenderedComponent<ActorPhotos> cut) => cut.FindComponent<ActorPhotoGrid>().Instance;
+
     private static Task<double> ReportLayoutAsync(IRenderedComponent<ActorPhotos> cut, double width = 900, double top = 0, double? confirmedWidth = null) =>
-        cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(width, 40, 32, JustifiedGridLayout.DefaultTileHeight, top, 900,
+        cut.InvokeAsync(() => Grid(cut).OnLayoutMetricsChanged(width, 40, 32, JustifiedGridLayout.DefaultTileHeight, top, 900,
             confirmedWidth is { } confirmed ? [confirmed, 40, 32, JustifiedGridLayout.DefaultTileHeight] : null));
 
     private static double TotalHeight(IRenderedComponent<ActorPhotos> cut) =>
@@ -759,7 +762,7 @@ public class ActorPhotosTests : BunitContext
         cut.FindComponents<DropdownToggleItem>().Single(i => i.Instance.Label == "Favorites only").Find("button").Click();
         cut.WaitForAssertion(() => Assert.Contains(js.Calls, c => c.EndsWith("AnimatedPhotoOverlay.razor.js", StringComparison.Ordinal)));
 
-        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        await cut.InvokeAsync(() => Grid(cut).DisposeAsync().AsTask());
         await cut.InvokeAsync(js.Answer);
 
         Assert.False(Renderer.UnhandledException.IsCompleted);
@@ -842,5 +845,58 @@ public class ActorPhotosTests : BunitContext
         Assert.Empty(cut.FindAll(".action-error-notice"));
         Assert.Single(cut.FindAll(".actor-photo-tile"));
         Assert.False(Renderer.UnhandledException.IsCompleted);
+    }
+
+    [Fact]
+    public void TheHandedOverPhotos_AreShownWhileTheListLoads_WithTheirFullCounts()
+    {
+        var photos = Enumerable.Range(1, 300)
+            .Select(id => new GlobalActorPhotoItem(id, 1, "Actor", null, null, 1, new DateTime(2026, 12, 1).AddMinutes(-id))).ToList();
+        Interactive = false;
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>()).Returns(new List<ActorWithPhotoCountSummary>());
+        ServePhotos(photos);
+        var handedOver = Render<ActorPhotos>().Instance.PrerenderedFirstScreen;
+        Assert.NotNull(handedOver);
+
+        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", true)); // Interactive is only read by the first render.
+        var pending = new TaskCompletionSource<IReadOnlyList<ActorWithPhotoCountSummary>>();
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+        ComponentFactories.Add(() => new ActorPhotos { PrerenderedFirstScreen = handedOver });
+        var cut = Render<ActorPhotos>();
+
+        Assert.Equal("Photos (300)", cut.Find("h1").TextContent.Trim());
+        Assert.Equal("(300)", cut.Find(".actor-photos-timeline-count").TextContent);
+        Assert.Equal(120, cut.FindAll(".actor-photo-tile").Count);
+        cut.Find(".actor-photo-tile").Click();
+        Assert.EndsWith("/ 120", cut.Find(".gallery-index").TextContent.Trim());
+
+        pending.SetResult(new List<ActorWithPhotoCountSummary>());
+
+        cut.WaitForAssertion(() => Assert.EndsWith("/ 300", cut.Find(".gallery-index").TextContent.Trim()));
+    }
+
+    // The delete drops the query for the rest of the list, so it has to be asked for again.
+    [Fact]
+    public async Task ADeleteWhileTheListLoads_StillLoadsTheWholeList()
+    {
+        var photos = Enumerable.Range(1, 300)
+            .Select(id => new GlobalActorPhotoItem(id, 1, "Actor", null, null, 1, new DateTime(2026, 12, 1).AddMinutes(-id))).ToList();
+        var loading = new TaskCompletionSource<IReadOnlyList<GlobalActorPhotoItem>>();
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>()).Returns(new List<ActorWithPhotoCountSummary>());
+        photoService.GetGlobalPhotosAsync(Arg.Any<GlobalPhotoFilter>(), Arg.Any<CancellationToken>())
+            .Returns(loading.Task, Task.FromResult<IReadOnlyList<GlobalActorPhotoItem>>([.. photos.Where(p => p.Id != 4)]));
+        photoService.DeletePhotoAsync(1, 4, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        var first = CompressedJson.ToHandoverBytes(new ActorPhotos.ActorPhotosFirstScreen([.. photos.Take(120)], [300], 300));
+        ComponentFactories.Add(() => new ActorPhotos { PrerenderedFirstScreen = first });
+        var cut = Render<ActorPhotos>();
+
+        cut.FindAll(".actor-photo-tile")[3].Click();
+        cut.Find(".gallery-topbar-actions button.btn-outline-danger").Click();
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+        loading.SetResult(photos);
+
+        cut.WaitForAssertion(() => Assert.Equal("4 / 299", cut.Find(".gallery-index").TextContent.Trim()));
+        Assert.Equal("Photos (299)", cut.Find("h1").TextContent.Trim());
+        Assert.Equal("(299)", cut.Find(".actor-photos-timeline-count").TextContent);
     }
 }

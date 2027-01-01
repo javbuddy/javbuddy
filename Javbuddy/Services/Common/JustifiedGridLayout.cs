@@ -19,9 +19,9 @@ public readonly record struct JustifiedGridAnchor(int Group, int Item, double Of
 /// <summary>A tile's flex-basis: <paramref name="Percent"/> of the grid's width less <paramref name="Inset"/> px.</summary>
 public readonly record struct JustifiedGridTile(double Percent, double Inset);
 
-/// <summary>Replicates the CSS flex-wrap line breaking of ActorPhotos.razor.css's justified grid (fixed tile height,
+/// <summary>Replicates the CSS flex-wrap line breaking of ActorPhotoGrid.razor.css's justified grid (fixed tile height,
 /// width distributed via flex-grow/flex-basis) for a list of groups, each under a heading. It knows every row's exact
-/// position, so the page can render only the rows around the viewport and reserve the height of the others.</summary>
+/// position, so the component can render only the rows around the viewport and reserve the height of the others.</summary>
 public sealed class JustifiedGridLayout
 {
     public const double DefaultTileHeight = 220;
@@ -61,7 +61,7 @@ public sealed class JustifiedGridLayout
 
     private Group Place(IEnumerable<double> aspectRatios, double top)
     {
-        // The page writes the ratio with four decimals.
+        // The component writes the ratio with four decimals.
         double[] ratios = [.. aspectRatios.Select(ratio => Math.Round(ratio, 4))];
         var rowStarts = new List<int>();
         var used = 0.0;
@@ -157,6 +157,18 @@ public sealed class JustifiedGridLayout
         var windowTop = sections[0].SpaceAbove > 0 ? above + metrics.HeadingHeight + sections[0].SpaceAbove : above;
         var windowBottom = sections[^1].IsCut ? sectionsEnd - metrics.SectionGap - sections[^1].SpaceBelow : sectionsEnd;
         return new(sections, above, TotalHeight - sectionsEnd, windowTop, windowBottom);
+    }
+
+    /// <summary>Only the first <paramref name="rows"/> rows of the first group, for a grid that ends there.</summary>
+    public JustifiedGridWindow Head(int rows)
+    {
+        if (groups.Count == 0) return new([], 0, 0, 0, 0);
+
+        var group = groups[0];
+        var isCut = rows < group.RowStarts.Length;
+        var count = isCut ? group.RowStarts[rows] : group.ItemCount;
+        var bottom = metrics.HeadingHeight + Math.Min(group.GridHeight, rows * rowHeight - TileGap);
+        return new([new(0, 0, count, 0, 0, isCut)], 0, 0, 0, bottom);
     }
 
     /// <summary>The first item of the row at <paramref name="y"/>, and how far below that row's top it is.</summary>

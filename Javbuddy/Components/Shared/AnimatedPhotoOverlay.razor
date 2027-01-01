@@ -1,8 +1,8 @@
 @using Javbuddy.Models
 @* An actor gallery tile's animation layer: left empty for AnimatedPhotoOverlay.razor.js's bindAnimatedHover,
    which puts the animated image or the muted, looping clip in while the tile is hovered (Blazor never touches
-   the contents of an element it rendered without children), and a badge saying the tile moves. Shared by
-   ActorPhotoGallery.razor and ActorPhotos.razor; render it right after the tile's still. *@
+   the contents of an element it rendered without children), and a badge saying the tile moves. Used by
+   ActorPhotoGrid.razor; render it right after the tile's still. *@
 @if (Kind != ActorPhotoMediaKind.Still)
 {
     <div class="animated-photo-live" data-animated-src="@Src" data-animated-kind="@(Kind == ActorPhotoMediaKind.Video ? "video" : "image")"></div>

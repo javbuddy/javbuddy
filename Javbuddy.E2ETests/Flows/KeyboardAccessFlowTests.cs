@@ -125,7 +125,7 @@ public class KeyboardAccessFlowTests
         await page.AssertNoBlazorErrorAsync();
     }
 
-    // The collapsed grid holds up to 300 tiles and shows five rows of them.
+    // The collapsed grid has only the tiles of the five rows it shows, once it knows how many fit.
     [Fact]
     public async Task CollapsedActorPhotos_TabStopsOnlyAtTheVisibleTiles()
     {
@@ -136,10 +136,9 @@ public class KeyboardAccessFlowTests
             var page = await fixture.NewPageAsync();
             await page.GotoInteractiveAsync("/actors/KbdGallery");
             var tiles = page.Locator(".actor-photo-gallery .actor-photo-tile");
-            var clipped = page.Locator(".actor-photo-gallery .actor-photo-tile[inert]");
-            await Expect(tiles).ToHaveCountAsync(120);
-            await Expect(clipped).Not.ToHaveCountAsync(0);
-            var shown = 120 - await clipped.CountAsync();
+            await page.Locator(".actor-photo-gallery [data-window-top]").WaitForAsync();
+            var shown = await tiles.CountAsync();
+            Assert.InRange(shown, 5, 119);
             Assert.Equal(0, shown % 5);
 
             await tiles.Nth(shown - 1).FocusAsync();
@@ -149,10 +148,10 @@ public class KeyboardAccessFlowTests
 
             // A narrower window has fewer tiles in a row.
             await page.SetViewportSizeAsync(900, 800);
-            await Expect(clipped).Not.ToHaveCountAsync(120 - shown);
+            await Expect(tiles).Not.ToHaveCountAsync(shown);
 
             await showAll.ClickAsync();
-            await Expect(clipped).ToHaveCountAsync(0);
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Show fewer photos" })).ToBeAttachedAsync();
             await tiles.Nth(1).FocusAsync();
             await page.Keyboard.PressAsync("Enter");
             await Expect(page.Locator(".gallery-index")).ToHaveTextAsync("2 / 120");
