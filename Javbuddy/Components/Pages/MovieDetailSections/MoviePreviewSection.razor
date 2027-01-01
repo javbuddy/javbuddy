@@ -28,11 +28,14 @@
     <div class="alert alert-danger py-2 movie-cover-save-notice" role="alert">@previewAddError</div>
 }
 
-<MoviePreviewDetails Preview="Preview" OnBrowseCatalog="BrowseCatalog" />
+<MoviePreviewDetails Preview="Preview" PosterBlurHash="@PosterBlurHash" OnBrowseCatalog="BrowseCatalog" />
 <R18DevRelatedReleasesShelf Related="Related" OnSeeAll="BrowseRelated" />
 
 @code {
     [Parameter, EditorRequired] public R18DevMovieDetail Preview { get; set; } = null!;
+
+    /// <summary>Shown blurred behind the cover until it has loaded; null while none is known.</summary>
+    [Parameter] public string? PosterBlurHash { get; set; }
 
     [Parameter] public R18DevRelatedReleases Related { get; set; } = R18DevRelatedReleases.None;
 

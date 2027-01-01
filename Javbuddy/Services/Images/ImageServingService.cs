@@ -44,6 +44,10 @@ public interface IImageServingService
     /// /image-cache URL: an unchanged poster keeps one URL the browser can paint from cache, while a
     /// cropped, replaced or refreshed one gets a new URL instead of the cached old image.</summary>
     Task<string> GetPosterVersionAsync(string code, CancellationToken ct = default);
+
+    /// <summary>The BlurHash of the movie's cached poster thumbnail, to show behind the poster while it loads; null until it
+    /// is known.</summary>
+    Task<string?> GetPosterBlurHashAsync(string code, CancellationToken ct = default);
 }
 
 /// <summary>Resolves a movie's poster/fanart request: local WebP cache hit, else (poster only) the
@@ -134,5 +138,14 @@ public sealed class ImageServingService(
             .FirstOrDefaultAsync(ct);
 
         return PosterVersion.Compute(cachedAt, coverUrl, source);
+    }
+
+    public async Task<string?> GetPosterBlurHashAsync(string code, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.CachedImages
+            .Where(c => c.Code == code && c.Role == LocalImageCacheService.RolePoster && c.Index == 0 && c.Variant == LocalImageCacheService.VariantThumb)
+            .Select(c => c.BlurHash)
+            .FirstOrDefaultAsync(ct);
     }
 }

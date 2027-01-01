@@ -2,12 +2,12 @@ using SkiaSharp;
 
 namespace Javbuddy.Services.Images;
 
-/// <summary>A BlurHash (https://blurha.sh) of a poster thumbnail — a ~28-character string that decodes to a blurred
-/// stand-in of the picture. A poster card paints it behind its image while the image loads, so a fast scroll fills
+/// <summary>A BlurHash (https://blurha.sh) of a poster or portrait thumbnail — a ~28-character string that decodes to a blurred
+/// stand-in of the picture. A poster card, and Movie Detail's cover and cast portraits, paint it behind the image while that loads, so a fast scroll fills
 /// the grid with the covers' own colours and shapes instead of empty boxes. Computed from the already-small
 /// thumbnail when it is written (the cache's conversion paths), and backfilled for thumbnails cached before the
-/// column existed (ImageCacheTask). The decoder lives in App.razor's script; <see cref="AverageColor"/> reads the
-/// first component so the card has a plain background colour before any script runs.</summary>
+/// column existed (ImageCacheTask). The decoder lives in wwwroot/js/app-shell.js; <see cref="AverageColor"/> reads the
+/// first component so the element has a plain background colour before any script runs.</summary>
 public static class BlurHashes
 {
     // 3 across by 4 down suits a 2:3 portrait cover: 12 components, a 28-character hash.
@@ -64,6 +64,12 @@ public static class BlurHashes
         var y = size / 9 + 1;
         return hash.Length == 6 + 2 * (x * y - 1);
     }
+
+    /// <summary>The hash for an element's data-blurhash, which app-shell.js paints as its background; null if it isn't valid.</summary>
+    public static string? ValidOrNull(string? hash) => IsValid(hash) ? hash : null;
+
+    /// <summary>That element's inline style, its plain colour until the script has painted it; null if the hash isn't valid.</summary>
+    public static string? PlaceholderStyle(string? hash) => AverageColor(hash) is { } color ? $"background-color:{color}" : null;
 
     /// <summary>The hash's average colour as "#rrggbb" (its first, DC component), or null if the hash isn't valid.</summary>
     public static string? AverageColor(string? hash)

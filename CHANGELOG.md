@@ -15,9 +15,15 @@ Conventions:
 
 - **Go through Discover one release at a time.** The new **Swipe** view on **Movies > Discover** shows one cover with its details: swipe or drag it right to add the movie, left to dismiss it, or use the buttons or the arrow keys. **Skip** moves a release to the end, and **Undo last** (`Z`) takes the last one back; a decision is only saved with the next one or when you leave the page. It follows the page's filters and sort order. Phones start with it, other devices with the grid, and your choice is remembered. Studio sites can be slow, so the next five covers, and the next release's extra images, load while you look at the current one.
 
+### Changed
+
+- **A movie's page no longer opens with an empty box for its cover.** Until the full cover has loaded, its place shows the smaller one from the **Movies** page, and the cast's photos a blurred version in the same colors. Each image then appears whole instead of painting from top to bottom. For photos already in the library, the **Image Cache** task makes that blurred version the next time it runs.
+- **The blurred cover behind a movie's page is now on by default.** It also appears at once instead of painting from top to bottom, and loads from a much smaller image. To turn it off, use **Show backdrop image on movie detail page** in **Settings → UI**; if you had already turned it off there, it stays off.
+
 ### Fixed
 
 - **Short pages no longer scroll on phones.** They were as tall as the screen without the browser's address bar, so with the bar showing there was always a bit of nothing to scroll to.
+- **A movie's cover no longer dims twice while its page opens** when the pointer is over it.
 
 ## [1.0.0-rc.5] - 2027-01-01
 

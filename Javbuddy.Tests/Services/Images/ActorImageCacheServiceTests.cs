@@ -202,6 +202,7 @@ public class ActorImageCacheServiceTests
             var records = db.ActorImages.Where(ai => ai.ActorId == actorId).ToList();
             Assert.Equal(2, records.Count);
             Assert.All(records, r => Assert.Equal(ActorImageCacheService.SourceMovieCodeCustom, r.SourceMovieCode));
+            Assert.All(records, r => Assert.True(BlurHashes.IsValid(r.BlurHash)));
         }
 
         var hasCustom = await service.HasCustomImageAsync(actorId);
@@ -376,6 +377,7 @@ public class ActorImageCacheServiceTests
             {
                 Assert.Equal(ActorImageCacheService.SourceMovieCodeRemote, r.SourceMovieCode);
                 Assert.Equal("https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg", r.SourceUrl);
+                Assert.True(BlurHashes.IsValid(r.BlurHash));
             });
         }
     }
@@ -777,6 +779,8 @@ public class ActorImageCacheServiceTests
         Assert.NotNull(thumbPath);
         Assert.NotNull(fullPath);
         Assert.False(httpCalled, "HTTP request should not be made when a local image is found");
+        await using var saved = await factory.CreateDbContextAsync();
+        Assert.All(await saved.ActorImages.ToListAsync(), r => Assert.True(BlurHashes.IsValid(r.BlurHash)));
 
         await using (var db = await factory.CreateDbContextAsync())
         {

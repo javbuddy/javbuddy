@@ -72,7 +72,7 @@ public class MovieDetailQueryServiceTests
             db.Actors.AddRange(yua, remu);
             await db.SaveChangesAsync();
             db.MovieActors.AddRange(new MovieActor { MovieId = movie.Id, ActorId = yua.Id }, new MovieActor { MovieId = movie.Id, ActorId = remu.Id });
-            db.ActorImages.Add(new ActorImage { ActorId = yua.Id, Variant = "thumb", SourceMovieCode = "X", StorageId = Guid.NewGuid() });
+            db.ActorImages.Add(new ActorImage { ActorId = yua.Id, Variant = "thumb", SourceMovieCode = "X", StorageId = Guid.NewGuid(), BlurHash = "hash" });
             await db.SaveChangesAsync();
         }
 
@@ -81,6 +81,8 @@ public class MovieDetailQueryServiceTests
         Assert.Equal(["Mikami Yua", "Airi Suzumura", "Unknown Person"], cast.Select(c => c.Name));
         Assert.True(cast[0].HasImage);
         Assert.NotNull(cast[0].ImageVersion);
+        Assert.Equal("hash", cast[0].BlurHash);
+        Assert.Null(cast[1].BlurHash);
         Assert.Equal(27, cast[0].Age);
         Assert.NotNull(cast[1].ActorId);
         Assert.False(cast[1].HasImage);
@@ -164,11 +166,15 @@ public class MovieDetailQueryServiceTests
         movie.MovieFiles.Add(new MovieFile { FileName = "abc-123.mp4", VersionTag = "Original" });
         movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = "Drama", ParentTag = new Tag { Name = "Genre" } } });
         await factory.AddRangeAsync(movie, new Movie { Code = "OTHER-1" });
+        await factory.AddAsync(new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", BlurHash = "hash" });
         var movieId = movie.Id;
 
         var found = await TestServices.MovieDetailQueryService(factory).GetByIdAsync(movieId);
 
         Assert.NotNull(found);
+        Assert.Equal("hash", found.PosterBlurHash);
+        Assert.NotNull(found.PosterVersion);
+        Assert.Equal(found.PosterVersion, (await TestServices.MovieDetailQueryService(factory).GetByCodeAsync("ABC-123"))!.PosterVersion);
         Assert.Equal("ABC-123", found.Code);
         Assert.Single(found.MovieFiles);
         Assert.Equal("Genre", Assert.Single(found.MovieTags).Tag.ParentTag?.Name);

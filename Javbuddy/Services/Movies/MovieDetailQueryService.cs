@@ -1,13 +1,14 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Images;
 using Javbuddy.Services.Jellyfin;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
 
 /// <summary>One name from a movie's cast text, with the tracked actor it resolved to (if any).</summary>
-public sealed record MovieCastEntry(string Name, int? ActorId, bool HasImage, long? ImageVersion = null, int? Age = null, DateTime? BirthDate = null, bool IsPlaceholder = false)
+public sealed record MovieCastEntry(string Name, int? ActorId, bool HasImage, long? ImageVersion = null, int? Age = null, DateTime? BirthDate = null, bool IsPlaceholder = false, string? BlurHash = null)
 {
     // Performers are at least MinimumActorAge, so an age at release below it means bad metadata:
     // a wrong release date, a wrong birthdate, or the name matched the wrong actor.
@@ -55,13 +56,22 @@ public sealed class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFa
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // Code is a NOCASE column, so plain equality is case-insensitive and seeks IX_Movies_Code.
-        return await WithFilesAndTags(db).FirstOrDefaultAsync(m => m.Code == code, ct);
+        var movie = await WithFilesAndTags(db).FirstOrDefaultAsync(m => m.Code == code, ct);
+        return await WithPosterAsync(db, movie, ct);
     }
 
     public async Task<Movie?> GetByIdAsync(int movieId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await WithFilesAndTags(db).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+        var movie = await WithFilesAndTags(db).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+        return await WithPosterAsync(db, movie, ct);
+    }
+
+    // The grid's thumbnail address, which the API returns too, and blur: Movie Detail shows them until the full cover has loaded.
+    private static async Task<Movie?> WithPosterAsync(AppDbContext db, Movie? movie, CancellationToken ct)
+    {
+        if (movie is not null) await PosterVersion.ApplyAsync(db, [movie], ct);
+        return movie;
     }
 
     public async Task<bool> ExistsAsync(int movieId, CancellationToken ct = default)
@@ -154,25 +164,29 @@ public sealed class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFa
         var linkedIds = linkedActors.Select(a => a.Id).Concat(placeholders.Select(p => p.Id)).ToList();
         var actorThumbnails = await db.ActorImages
             .Where(ai => ai.Variant == "thumb" && linkedIds.Contains(ai.ActorId))
-            .Select(ai => new { ai.ActorId, ai.UpdatedAt })
-            .ToDictionaryAsync(ai => ai.ActorId, ai => ai.UpdatedAt.Ticks, ct);
+            .Select(ai => new { ai.ActorId, ai.UpdatedAt, ai.BlurHash })
+            .ToDictionaryAsync(ai => ai.ActorId, ct);
 
         var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
         var entries = castNames.Select(name =>
         {
             var match = castIndex.FindMatch(name);
-            var hasImage = match is not null && actorThumbnails.ContainsKey(match.Id);
-            var imageVersion = match is not null && actorThumbnails.TryGetValue(match.Id, out var v) ? v : (long?)null;
+            var thumbnail = match is not null ? actorThumbnails.GetValueOrDefault(match.Id) : null;
             var birthDate = match is not null ? birthDates[match.Id] : null;
             var age = ActorPhysicalAttributesHelper.CalculateAgeAtRelease(birthDate, movie.MetaReleaseDate, today);
-            return new MovieCastEntry(name, match?.Id, hasImage, imageVersion, age, birthDate);
+            return new MovieCastEntry(name, match?.Id, thumbnail is not null, thumbnail?.UpdatedAt.Ticks, age, birthDate, BlurHash: thumbnail?.BlurHash);
         }).ToList();
-        entries.AddRange(placeholders.Select(placeholder => new MovieCastEntry(
-            ActorDisplayName.Placeholder(placeholder.FirstName, placeholder.LastName),
-            placeholder.Id,
-            actorThumbnails.ContainsKey(placeholder.Id),
-            actorThumbnails.TryGetValue(placeholder.Id, out var version) ? version : null,
-            IsPlaceholder: true)));
+        entries.AddRange(placeholders.Select(placeholder =>
+        {
+            var thumbnail = actorThumbnails.GetValueOrDefault(placeholder.Id);
+            return new MovieCastEntry(
+                ActorDisplayName.Placeholder(placeholder.FirstName, placeholder.LastName),
+                placeholder.Id,
+                thumbnail is not null,
+                thumbnail?.UpdatedAt.Ticks,
+                IsPlaceholder: true,
+                BlurHash: thumbnail?.BlurHash);
+        }));
         return entries;
     }
 }

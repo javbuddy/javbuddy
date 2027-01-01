@@ -22,10 +22,12 @@
                     @if (cast.ActorId is not null)
                     {
                         <div class="movie-detail-cast-avatar-wrap">
-                            <a class="movie-detail-cast-avatar @(cast.HasImage ? "movie-detail-cast-avatar-photo" : "")" href="@($"/actors/{Uri.EscapeDataString(cast.Name)}")">
+                            <a class="movie-detail-cast-avatar @(cast.HasImage ? "movie-detail-cast-avatar-photo" : "")" href="@($"/actors/{Uri.EscapeDataString(cast.Name)}")"
+                               style="@(cast.HasImage ? BlurHashes.PlaceholderStyle(cast.BlurHash) : null)" data-blurhash="@(cast.HasImage ? BlurHashes.ValidOrNull(cast.BlurHash) : null)">
                                 @if (cast.HasImage)
                                 {
-                                    <img src="@MovieDetailText.ActorThumbUrl(cast.ActorId, cast.ImageVersion)" alt="@cast.Name" loading="lazy" />
+                                    @* Not lazy: it is on the first screen, and a lazy image only starts to load after the layout. *@
+                                    <img src="@MovieDetailText.ActorThumbUrl(cast.ActorId, cast.ImageVersion)" alt="@cast.Name" />
                                 }
                                 else
                                 {

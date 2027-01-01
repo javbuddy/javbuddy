@@ -6,6 +6,7 @@
 @using Javbuddy.Services.Prowlarr
 @using Javbuddy.Services.R18Dev
 @using Javbuddy.Components.Pages.MovieDetailSections
+@using Javbuddy.Components.Pages.MoviesSections
 @inject IMovieDetailQueryService MovieDetailQuery
 @inject IImageServingService ImageServing
 @inject IJellyfinClient JellyfinClient
@@ -47,6 +48,7 @@
 else if (movie is null && preview is not null)
 {
     <MoviePreviewSection Preview="preview"
+                         PosterBlurHash="@posterBlurHash"
                          Related="related"
                          BackHref="@BackHref"
                          BackLabel="@BackLabel"
@@ -83,13 +85,17 @@ else
         <div class="movie-detail-layout">
             @if (HasFetchedMetadata)
             {
-                <div class="movie-detail-backdrop" style="background-image: url('@BackdropFullUrl()')"></div>
+                @* The thumbnail: blurred and faint, the full image looks no different and is several times the size. *@
+                <img class="movie-detail-backdrop" src="@BackdropThumbUrl()" alt="" />
             }
             <div class="movie-detail-sidebar">
                 @if (HasFetchedMetadata)
                 {
-                    <button type="button" class="movie-detail-poster movie-detail-poster-clickable" @onclick="() => OpenDialog(MovieDetailDialog.PosterLightbox)" title="Click to view large poster" aria-label="View large poster">
+                    <button type="button" class="movie-detail-poster movie-detail-poster-clickable" @onclick="() => OpenDialog(MovieDetailDialog.PosterLightbox)" title="Click to view large poster" aria-label="View large poster"
+                            style="@BlurHashes.PlaceholderStyle(posterBlurHash)" data-blurhash="@BlurHashes.ValidOrNull(posterBlurHash)">
                         <img src="@PosterFullUrl()" alt="Cover" />
+                        @* Behind the cover until that has loaded: the grid's own thumbnail, so usually in the browser's cache already. *@
+                        <img class="movie-detail-poster-thumb" src="@MoviePosterText.ThumbUrl(movie.Code, movie.PosterVersion)" alt="" fetchpriority="high" />
                     </button>
                 }
                 else
@@ -261,6 +267,8 @@ else
     // Changes only when the poster does, so an unchanged cover is painted straight from the browser's
     // cache while a changed one gets a new URL.
     private string? posterVersion;
+    // Painted behind the cover until its thumbnail or the cover itself has loaded.
+    private string? posterBlurHash;
     private string? jellyfinWebUrl;
     private MovieWatched? watched;
     private bool loadingRawNfo;
@@ -290,7 +298,7 @@ else
     public MovieActorTags? PrerenderedActorTags { get; set; }
 
     public sealed record MovieDetailFirstScreen(
-        string RouteCode, Movie? Movie, R18DevMovieDetail? Preview, R18DevRelatedReleases Related, string? PosterVersion,
+        string RouteCode, Movie? Movie, R18DevMovieDetail? Preview, R18DevRelatedReleases Related, string? PosterVersion, string? PosterBlurHash,
         string? JellyfinWebUrl, List<MovieCastEntry> Cast, IReadOnlyList<SceneItem> Scenes, IReadOnlyList<SceneActorItem> SceneCast,
         IReadOnlyList<HighlightItem> Highlights, IReadOnlyList<ApexItem> Apexes, MovieWatched? Watched);
 
@@ -328,7 +336,7 @@ else
         if (!RendererInfo.IsInteractive)
         {
             var screen = new MovieDetailFirstScreen(
-                RouteCode, movie, preview, related, posterVersion, jellyfinWebUrl, castEntries, scenes, sceneCast, highlights, apexes, watched);
+                RouteCode, movie, preview, related, posterVersion, posterBlurHash, jellyfinWebUrl, castEntries, scenes, sceneCast, highlights, apexes, watched);
             var screenBytes = JsonBytes(screen);
             PrerenderedFirstScreen = screenBytes <= FirstScreenBudgetBytes ? screen : null;
             PrerenderedActorTags = screenBytes + JsonBytes(actorTags) <= FirstScreenBudgetBytes ? actorTags : null;
@@ -364,6 +372,7 @@ else
         preview = screen.Preview;
         related = screen.Related;
         posterVersion = screen.PosterVersion;
+        posterBlurHash = screen.PosterBlurHash;
         jellyfinWebUrl = screen.JellyfinWebUrl;
         castEntries = screen.Cast;
         scenes = screen.Scenes;
@@ -405,6 +414,7 @@ else
         jellyfinWebUrl = null;
         watched = null;
         posterVersion = null;
+        posterBlurHash = null;
         imagesRefresh = 0;
         coverSaveNotice = null;
         coverSaveNoticeIsWarning = false;
@@ -496,6 +506,8 @@ else
 
     private string BackdropFullUrl() => $"/image-cache/{Uri.EscapeDataString(movie!.Code)}/fanart/full";
 
+    private string BackdropThumbUrl() => $"/image-cache/{Uri.EscapeDataString(movie!.Code)}/fanart/thumb";
+
 
     // The editor has closed by now, so a failed reload shows on the page.
     private Task ReloadAfterConflictAsync() => UiGuard.RunAsync(ReloadAllAsync, Logger, e =>
@@ -533,9 +545,13 @@ else
             CloseDialog(MovieDetailDialog.MetadataEditor);
             var found = await ReleaseBrowseService.GetPreviewAsync(RouteCode);
             if (version != loadVersion) return;
+            // Known once its cover has been shown before.
+            var previewBlurHash = found is null ? null : await ImageServing.GetPosterBlurHashAsync(found.DvdId);
+            if (version != loadVersion) return;
             // Together: without the preview, the page would say for a moment that the movie doesn't exist.
             movie = null;
             preview = found;
+            posterBlurHash = previewBlurHash;
             loaded = true;
             pendingParts = MovieParts.Core;
             screenLoaded = true;
@@ -544,6 +560,7 @@ else
         }
 
         movie = current;
+        posterBlurHash = current.PosterBlurHash;
         loaded = true;
 
         // The link only changes with the movie's Jellyfin ids, so an edit that leaves them alone keeps it.
