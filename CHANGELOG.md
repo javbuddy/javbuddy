@@ -14,18 +14,21 @@ Conventions:
 ### Added
 
 - **Go through Discover one release at a time.** The new **Swipe** view on **Movies > Discover** shows one cover with its details: swipe or drag it right to add the movie, left to dismiss it, or use the buttons or the arrow keys. **Skip** moves a release to the end, and **Undo last** (`Z`) takes the last one back; a decision is only saved with the next one or when you leave the page. It follows the page's filters and sort order. Phones start with it, other devices with the grid, and your choice is remembered. Studio sites can be slow, so the next five covers, and the next release's extra images, load while you look at the current one.
-
 - **The players remember the volume.** A movie, scene, highlight or apex, and the video on the Review and Cleanup pages, starts at the volume you last set in any of them, and muted if you had muted it. Each browser remembers its own.
+- **Fold the groups on Activity > Queue.** Click a heading, such as **Not ready yet**, to hide its downloads; the count stays. The folded **Sorting** group still says what is being sorted and how many wait. Your browser remembers which groups are folded.
 
 ### Changed
 
 - **A movie's page no longer opens with an empty box for its cover.** Until the full cover has loaded, its place shows the smaller one from the **Movies** page, and the cast's photos a blurred version in the same colors. Each image then appears whole instead of painting from top to bottom. For photos already in the library, the **Image Cache** task makes that blurred version the next time it runs.
 - **The blurred cover behind a movie's page is now on by default.** It also appears at once instead of painting from top to bottom, and loads from a much smaller image. To turn it off, use **Show backdrop image on movie detail page** in **Settings → UI**; if you had already turned it off there, it stays off.
+- **Put the sort queue in order by dragging.** On **Activity > Queue**, drag a waiting download by the handle on its left, also with a finger, or select the handle and press the up and down arrow keys. **Move to top** makes it the next one. These replace the ↑ and ↓ buttons, and waiting downloads are now in short rows so that more of them fit on the screen.
 
 ### Fixed
 
 - **Short pages no longer scroll on phones.** They were as tall as the screen without the browser's address bar, so with the bar showing there was always a bit of nothing to scroll to.
 - **A movie's cover no longer dims twice while its page opens** when the pointer is over it.
+- **Activity > Queue no longer flashes while it opens.** With more than about 100 downloads, the list gave way to placeholders for a moment each time the page was opened or reloaded, which also lost your place.
+- **Going back to Activity > Queue returns to where you were.** It started at the top after you had opened a movie or **Review**.
 
 ## [1.0.0-rc.5] - 2027-01-01
 

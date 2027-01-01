@@ -16,6 +16,10 @@
     line-height: 1;
 }
 
+.queue-row-now {
+    font-size: 0.75rem;
+}
+
 .queue-row-poster {
     width: 64px;
     aspect-ratio: 2 / 3;

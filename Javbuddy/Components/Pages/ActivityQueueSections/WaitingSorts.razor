@@ -1,0 +1,92 @@
+@using Javbuddy.Components.Pages.MoviesSections
+@using Javbuddy.Services.Torrents.SortQueue
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* The sorts that wait for their turn, in short rows that can be dragged into another order. The script moves the rows only
+   visually; the new order comes with the next render. *@
+
+<div class="waiting-sorts" @ref="list">
+    @for (var i = 0; i < Rows.Count; i++)
+    {
+        var (row, place) = (Rows[i], i + 1);
+        var movieCode = row.Download.MovieCode;
+        <div @key="row.Id" class="waiting-sort" role="group" aria-label="@movieCode" data-sort-id="@row.Id" data-focus-home="@($"download-{row.Id}")" tabindex="-1">
+            <button type="button" class="waiting-sort-grip" aria-label="@($"Move {movieCode}, number {place} of {Rows.Count}")" title="Drag to move, or press the up and down arrow keys">
+                <svg viewBox="0 0 12 18" width="12" height="18" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.6" /><circle cx="9" cy="3" r="1.6" /><circle cx="3" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="3" cy="15" r="1.6" /><circle cx="9" cy="15" r="1.6" /></svg>
+            </button>
+            <span class="waiting-sort-place text-muted small">@place</span>
+            <span class="waiting-sort-poster">
+                <img src="@MoviePosterText.ThumbUrl(movieCode, row.PosterVersion)" alt="" loading="lazy" draggable="false" onerror="this.style.display='none'" />
+            </span>
+            <span class="waiting-sort-movie" title="@Describe(row)"><a class="data-table-link" href="@($"/movies/{Uri.EscapeDataString(movieCode)}")">@movieCode</a> @row.Title</span>
+            <label class="queue-row-delete"><input type="checkbox" aria-label="@($"Delete download afterwards: {movieCode}")" checked="@row.Sort!.DeleteAfterwards" @onchange="e => OnDeleteAfterwardsChanged.InvokeAsync((row, (bool)e.Value!))" /> <span>Delete<span class="waiting-sort-wide"> download</span> afterwards</span></label>
+            <span class="waiting-sort-actions">
+                <button type="button" class="sort-icon-btn" aria-label="@($"Move {movieCode} to top")" title="Move to top" aria-disabled="@(place == 1 ? "true" : null)" disabled="@Busy(row.Id)" @onclick="() => MoveAsync(row.Id, 1 - place)">
+                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 2h12M8 14V5.5M4.5 9 8 5.5 11.5 9" /></svg>
+                </button>
+                <button type="button" class="sort-icon-btn" aria-label="@($"Remove from queue: {movieCode}")" title="Remove from queue" disabled="@Busy(row.Id)" @onclick="() => OnTakeOut.InvokeAsync(row)">
+                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13" /></svg>
+                </button>
+            </span>
+        </div>
+    }
+</div>
+<div class="visually-hidden" role="status">@announcement</div>
+
+@code {
+    /// <summary>In the order they are sorted in.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<SortQueueRow> Rows { get; set; } = [];
+
+    /// <summary>Whether something is being done with the download of this id.</summary>
+    [Parameter, EditorRequired] public Func<int, bool> Busy { get; set; } = null!;
+
+    /// <summary>Moves the row by so many places, up when negative. Returns whether that worked.</summary>
+    [Parameter, EditorRequired] public Func<SortQueueRow, int, Task<bool>> OnMove { get; set; } = null!;
+
+    [Parameter] public EventCallback<SortQueueRow> OnTakeOut { get; set; }
+
+    [Parameter] public EventCallback<(SortQueueRow Row, bool Delete)> OnDeleteAfterwardsChanged { get; set; }
+
+    private readonly JsModule module = new("./Components/Pages/ActivityQueueSections/WaitingSorts.razor.js");
+    private ElementReference list;
+    private DotNetObjectReference<WaitingSorts>? self;
+    private string? announcement;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        self = DotNetObjectReference.Create(this);
+        await module.BindAsync(JS, "bindWaitingSorts", () => [list, self]);
+    }
+
+    // What doesn't fit into the row, such as which of two releases of the movie it is.
+    private static string Describe(SortQueueRow row) => string.Join(" · ", new[]
+    {
+        row.Title, row.Download.ReleaseTitle, row.Download.Indexer, row.Download.Size is long size ? ByteSizeFormatter.Format(size) : null,
+    }.Where(t => !string.IsNullOrWhiteSpace(t)));
+
+    /// <summary>A row was dropped, or moved with the keyboard. Called by the script.</summary>
+    [JSInvokable]
+    public Task MoveRowAsync(int id, int places) => InvokeAsync(() => MoveAsync(id, places));
+
+    private async Task MoveAsync(int id, int places)
+    {
+        var from = Rows.ToList().FindIndex(r => r.Id == id);
+        // It may have left the list since.
+        if (from < 0) return;
+        var to = Math.Clamp(from + places, 0, Rows.Count - 1);
+        if (to == from) return;
+
+        var row = Rows[from];
+        var moved = $"{row.Download.MovieCode} is now number {to + 1} of {Rows.Count}";
+        announcement = await OnMove(row, to - from) ? moved : null;
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await module.DisposeAsync();
+        self?.Dispose();
+    }
+}

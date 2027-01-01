@@ -5,13 +5,14 @@
 @using Javbuddy.Services.Torrents
 @using Javbuddy.Services.Torrents.SortQueue
 
-@* One download on the Queue page: what it is, where it stands and what can be done about it now. *@
+@* One download on the Queue page: what it is, where it stands and what can be done about it now. Those that wait in the sort
+   queue are in WaitingSorts. *@
 
 <div class="queue-row" role="group" aria-label="@Download.MovieCode" data-focus-home="@($"download-{Row.Id}")" tabindex="-1">
     <span class="queue-row-lead">
         @if (Group == SortQueueGroup.Sorting)
         {
-            <span class="text-muted small">@Place</span>
+            <span class="queue-row-now text-muted">Now</span>
         }
         else if (Group is not (SortQueueGroup.Seeding or SortQueueGroup.SortedToday))
         {
@@ -84,11 +85,6 @@
     <div class="queue-row-actions">
         @switch (Group)
         {
-            case SortQueueGroup.Sorting when Row.Sort!.Stage == SortStage.Waiting:
-                <button type="button" class="sort-icon-btn" aria-label="Move @Download.MovieCode up" title="Move up" disabled="@(Busy || !CanMoveUp)" @onclick="() => OnAction.InvokeAsync(QueueRowAction.MoveUp)">↑</button>
-                <button type="button" class="sort-icon-btn" aria-label="Move @Download.MovieCode down" title="Move down" disabled="@(Busy || !CanMoveDown)" @onclick="() => OnAction.InvokeAsync(QueueRowAction.MoveDown)">↓</button>
-                @ActionButton(QueueRowAction.TakeOut, "Remove from queue")
-                break;
             case SortQueueGroup.Sorting when Row.Sort!.Stage == SortStage.Merging:
                 @ActionButton(QueueRowAction.CancelMerge, "Cancel")
                 break;
@@ -135,13 +131,6 @@
     [Parameter] public SortReadiness? Readiness { get; set; }
 
     [Parameter] public FfmpegProgress? MergeProgress { get; set; }
-
-    /// <summary>The place in the sort queue, from 1.</summary>
-    [Parameter] public int Place { get; set; }
-
-    [Parameter] public bool CanMoveUp { get; set; }
-
-    [Parameter] public bool CanMoveDown { get; set; }
 
     /// <summary>Another download is being sorted, so this one would have to wait.</summary>
     [Parameter] public bool QueueInUse { get; set; }
@@ -197,9 +186,6 @@
         {
             @switch (sort.Stage)
             {
-                case SortStage.Waiting:
-                    <span class="text-muted">@(CanMoveUp ? "Waiting" : "Next")</span>
-                    break;
                 case SortStage.Merging:
                     var percent = (MergeProgress?.PercentComplete ?? 0).ToString("0", CultureInfo.InvariantCulture);
                     <span>Merging the parts, @percent%</span>

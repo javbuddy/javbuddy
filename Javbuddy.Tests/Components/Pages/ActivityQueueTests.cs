@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Components.Pages.ActivityQueueSections;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
@@ -12,6 +13,7 @@ using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -50,6 +52,8 @@ public class ActivityQueueTests : InteractiveBunitContext
         Services.AddSingleton<SortQueueSignal>();
         Services.AddScoped<ISortQueueOverviewService, SortQueueOverviewService>();
         Services.AddSingleton(syncMemory);
+        Services.AddMemoryCache();
+        Services.AddSingleton<PrerenderHandover>();
         if (queue is null) Services.AddScoped<ITorrentQueueService, TorrentQueueService>();
         else Services.AddSingleton(queue);
         return factory;
@@ -126,54 +130,74 @@ public class ActivityQueueTests : InteractiveBunitContext
         Assert.Contains("1 movie of this download is sorted. Left: SMPL-002", Group(cut, SortQueueGroup.Ready).TextContent);
     }
 
-    [Fact]
-    public void ThePrerender_HandsOverTheRows_WithOnlyWhatThePageAndLivePollUse()
-    {
-        Interactive = false;
-        using var factory = SetUpServices();
-        qbittorrent.GetExternalUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbit.local:8080");
-        var seeded = SeedTorrent(factory, TorrentDownloadStatus.Downloading, hash: "abc");
-        using (var db = factory.CreateDbContext())
-        {
-            var stored = db.TorrentDownloads.Single(d => d.Id == seeded.Id);
-            stored.ErrorMessage = "stalled";
-            db.SaveChanges();
-        }
-
-        var cut = Render<ActivityQueue>();
-
-        var handedOver = CompressedJson.FromBytes<ActivityQueue.QueueFirstScreen>(cut.Instance.PrerenderedFirstScreen!)!;
-        Assert.Equal("http://qbit.local:8080", handedOver.QBittorrentUrl);
-        var row = Assert.Single(handedOver.Rows).Download;
-        Assert.Equal(("abc", TorrentDownloadStatus.Downloading, "Downloading Release"), (row.Hash, row.Status, row.ReleaseTitle));
-        Assert.Null(row.ErrorMessage);
-    }
-
     /// <summary>A queue that isn't handed over is replaced by loading slots for a moment each time the page opens.</summary>
     [Fact]
-    public void ALongQueueOfJapaneseTitles_IsHandedOver_AndShownWithoutLoadingItAgain()
+    public void AQueueOfAnyLength_IsHandedOver_AndShownWithoutLoadingItAgain()
     {
-        const int count = 100;
-        // As varied as real titles, so that they don't compress better than those do.
-        var random = new Random(1);
+        const int count = 400;
         List<SortQueueRow> rows = [.. Enumerable.Range(1, count).Select(id => new SortQueueRow(
             new TorrentDownload { Id = id, MovieCode = $"ABCD-{id:000}", ReleaseTitle = $"ABCD-{id:000} 1080p", Hash = Guid.NewGuid().ToString("N"), Status = TorrentDownloadStatus.Seeding },
-            string.Concat(Enumerable.Range(0, 60).Select(_ => (char)random.Next(0x4E00, 0x6000))), null, null))];
+            "Title", null, null))];
         using var factory = SetUpServices();
+        qbittorrent.GetExternalUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbit.local:8080");
         var overview = Substitute.For<ISortQueueOverviewService>();
         overview.GetAsync(Arg.Any<CancellationToken>()).Returns(rows);
         Services.AddSingleton(overview);
         Interactive = false;
-        var handedOver = Render<ActivityQueue>().Instance.PrerenderedFirstScreen;
-        Assert.NotNull(handedOver);
+        var key = Render<ActivityQueue>().Instance.PrerenderedKey;
         overview.ClearReceivedCalls();
 
         Interactive = true;
-        ComponentFactories.Add(() => new ActivityQueue { PrerenderedFirstScreen = handedOver });
+        ComponentFactories.Add(() => new ActivityQueue { PrerenderedKey = key });
         var cut = Render<ActivityQueue>();
 
         Assert.Equal(count, cut.FindAll(".queue-row").Count);
+        Assert.Equal("http://qbit.local:8080", cut.Find("a.page-toolbar-btn").GetAttribute("href"));
         overview.DidNotReceiveWithAnyArgs().GetAsync(default);
+
+        // Another one with the same key, such as a page the browser kept, loads its own rows.
+        Render<ActivityQueue>();
+        overview.ReceivedWithAnyArgs(1).GetAsync(default);
+    }
+
+    [Fact]
+    public async Task AFoldedGroup_KeepsItsCount_AndIsRememberedInTheCookie()
+    {
+        using var factory = SetUpServices();
+        SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-001", jobId: "j1", stage: SortStage.Organizing, configure: s => s.Position = 1);
+        SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-002", jobId: "j2", stage: SortStage.Waiting, configure: s => s.Position = 2);
+        SeedTorrent(factory, TorrentDownloadStatus.Downloading, code: "ABCD-003");
+        var cut = Render<ActivityQueue>();
+
+        await Group(cut, SortQueueGroup.Sorting).QuerySelector(".queue-group-toggle")!.ClickAsync();
+
+        var sorting = Group(cut, SortQueueGroup.Sorting);
+        Assert.Equal("false", sorting.QuerySelector(".queue-group-toggle")!.GetAttribute("aria-expanded"));
+        Assert.Equal("2", sorting.QuerySelector(".queue-group-count")!.TextContent);
+        Assert.Contains("ABCD-001 moving the files, 1 waiting", sorting.TextContent);
+        Assert.Empty(sorting.QuerySelectorAll("a"));
+        Assert.Contains("ABCD-003", Group(cut, SortQueueGroup.NotReady).TextContent);
+        var saved = JSInterop.Invocations["lsJsonCookie.set"].Last().Arguments;
+        Assert.Equal(QueueViewState.CookieName, saved[0]);
+        Assert.Equal([SortQueueGroup.Sorting], JsonCookieState.TryParse<QueueViewState>((string)saved[1]!)!.ToGroups());
+
+        await Group(cut, SortQueueGroup.Sorting).QuerySelector(".queue-group-toggle")!.ClickAsync();
+        Assert.Contains("ABCD-002", Group(cut, SortQueueGroup.Sorting).TextContent);
+    }
+
+    [Fact]
+    public void AGroupFoldedBefore_IsFoldedInThePrerender()
+    {
+        Interactive = false;
+        using var factory = SetUpServices();
+        SeedTorrent(factory, TorrentDownloadStatus.Downloading, code: "ABCD-003");
+        var http = new DefaultHttpContext();
+        http.Request.Headers.Cookie = $"{QueueViewState.CookieName}={Uri.EscapeDataString("""{"Folded":["NotReady","Unknown"]}""")}";
+        Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = http });
+
+        var cut = Render<ActivityQueue>();
+
+        Assert.DoesNotContain("ABCD-003", Group(cut, SortQueueGroup.NotReady).TextContent);
     }
 
     [Fact]
@@ -200,7 +224,6 @@ public class ActivityQueueTests : InteractiveBunitContext
         var sorting = Group(cut, SortQueueGroup.Sorting).TextContent;
         Assert.True(sorting.IndexOf("ABCD-001", StringComparison.Ordinal) < sorting.IndexOf("ABCD-002", StringComparison.Ordinal));
         Assert.Contains("Moving the files", sorting);
-        Assert.Contains("Next", sorting);
         var needsYou = Group(cut, SortQueueGroup.NeedsYou).TextContent;
         Assert.Contains("disk full", needsYou);
         Assert.Contains("No actresses.", needsYou);
@@ -281,12 +304,13 @@ public class ActivityQueueTests : InteractiveBunitContext
         sortQueue.SetDeleteAfterwardsAsync(default, default).ReturnsForAnyArgs(OperationResult.Ok());
         var cut = Render<ActivityQueue>();
 
-        // The running sort stays first.
-        Assert.True(cut.Find("button[aria-label='Move ABCD-002 up']").HasAttribute("disabled"));
-        Assert.True(cut.Find("button[aria-label='Move ABCD-003 down']").HasAttribute("disabled"));
-        await cut.Find("button[aria-label='Move ABCD-003 up']").ClickAsync();
-        await cut.FindAll(".queue-row-delete input")[2].ChangeAsync(new ChangeEventArgs { Value = true });
-        await cut.FindAll("button").Last(b => b.TextContent == "Remove from queue").ClickAsync();
+        // The running sort stays first and can't be moved.
+        Assert.Empty(cut.FindAll("button[aria-label^='Move ABCD-001']"));
+        Assert.Equal("true", cut.Find("button[aria-label='Move ABCD-002 to top']").GetAttribute("aria-disabled"));
+        Assert.Contains("Completed Release", cut.Find(".waiting-sort-movie").GetAttribute("title"));
+        await cut.Find("button[aria-label='Move ABCD-003 to top']").ClickAsync();
+        await cut.Find("input[aria-label='Delete download afterwards: ABCD-003']").ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.Find("button[aria-label='Remove from queue: ABCD-003']").ClickAsync();
 
         await sortQueue.Received(1).MoveAsync(last.Id, -1, Arg.Any<CancellationToken>());
         await sortQueue.Received(1).SetDeleteAfterwardsAsync(last.Id, true, Arg.Any<CancellationToken>());
@@ -400,17 +424,65 @@ public class ActivityQueueTests : InteractiveBunitContext
     }
 
     [Fact]
-    public void TheHandedOverFirstScreen_RoundTripsThroughJson()
+    public async Task ADroppedRow_IsInItsNewPlaceAtOnce_AndBackWhenThatFailed()
     {
-        var download = new TorrentDownload { Id = 4, MovieId = 5, MovieCode = "ABCD-001", ReleaseTitle = "ABCD-001 4K", Status = TorrentDownloadStatus.Queued, Progress = 0.5 };
-        var screen = new ActivityQueue.QueueFirstScreen("http://qbittorrent:8080",
-            [new SortQueueRow(download, "Title", "v1", new QueuedSort { TorrentDownloadId = 4, Stage = SortStage.Waiting })]);
+        using var factory = SetUpServices();
+        var ids = new[] { "ABCD-001", "ABCD-002", "ABCD-003" }
+            .Select((code, i) => SeedTorrent(factory, TorrentDownloadStatus.Completed, code: code, jobId: code, stage: SortStage.Waiting, configure: s => s.Position = i + 1).Id).ToList();
+        var moving = new TaskCompletionSource<OperationResult>();
+        sortQueue.MoveAsync(default, default).ReturnsForAnyArgs(moving.Task);
+        var cut = Render<ActivityQueue>();
+        List<string?> Shown() => [.. cut.FindAll(".waiting-sort").Select(r => r.GetAttribute("aria-label"))];
 
-        var back = HandoverJson.RoundTrip(screen);
+        // Further down than there are rows.
+        var move = cut.InvokeAsync(() => cut.FindComponent<WaitingSorts>().Instance.MoveRowAsync(ids[0], 5));
 
-        Assert.Equal("http://qbittorrent:8080", back.QBittorrentUrl);
-        var row = Assert.Single(back.Rows);
-        Assert.Equal(("ABCD-001 4K", 0.5, "Title", SortStage.Waiting), (row.Download.ReleaseTitle, row.Download.Progress, row.Title, row.Sort!.Stage));
+        cut.WaitForAssertion(() => Assert.Equal(["ABCD-002", "ABCD-003", "ABCD-001"], Shown()));
+        await sortQueue.Received(1).MoveAsync(ids[0], 2, Arg.Any<CancellationToken>());
+
+        moving.SetResult(OperationResult.Fail("This download isn't waiting in the sort queue."));
+        await move;
+
+        cut.WaitForAssertion(() => Assert.Equal(["ABCD-001", "ABCD-002", "ABCD-003"], Shown()));
+        Assert.Contains("isn't waiting", cut.Find("div.alert-danger").TextContent);
+        Assert.DoesNotContain("is now number", cut.Markup);
+    }
+
+    /// <summary>A load that read the queue before the second move was saved would put that row back for a moment.</summary>
+    [Fact]
+    public async Task MovesThatOverlap_AreSavedInTurn_AndNoLoadInBetweenUndoesThem()
+    {
+        using var factory = SetUpServices();
+        var ids = new[] { "ABCD-001", "ABCD-002", "ABCD-003" }
+            .Select((code, i) => SeedTorrent(factory, TorrentDownloadStatus.Completed, code: code, jobId: code, stage: SortStage.Waiting, configure: s => s.Position = i + 1).Id).ToList();
+        var saves = new[] { new TaskCompletionSource<OperationResult>(), new TaskCompletionSource<OperationResult>() };
+        sortQueue.MoveAsync(default, default).ReturnsForAnyArgs(saves[0].Task, saves[1].Task);
+        var cut = Render<ActivityQueue>();
+        var waiting = cut.FindComponent<WaitingSorts>();
+        List<string?> Shown() => [.. cut.FindAll(".waiting-sort").Select(r => r.GetAttribute("aria-label"))];
+
+        var first = cut.InvokeAsync(() => waiting.Instance.MoveRowAsync(ids[0], 1));
+        var second = cut.InvokeAsync(() => waiting.Instance.MoveRowAsync(ids[0], 1));
+        cut.WaitForAssertion(() => Assert.Equal(["ABCD-002", "ABCD-003", "ABCD-001"], Shown()));
+        await sortQueue.ReceivedWithAnyArgs(1).MoveAsync(default, default);
+
+        // The database still has the old order, here and when something else changes the queue.
+        Services.GetRequiredService<TorrentChangeNotifier>().NotifyChanged();
+        saves[0].SetResult(OperationResult.Ok());
+        await first;
+        await cut.InvokeAsync(() => { });
+        Assert.Equal(["ABCD-002", "ABCD-003", "ABCD-001"], Shown());
+        await sortQueue.ReceivedWithAnyArgs(2).MoveAsync(default, default);
+
+        using (var db = factory.CreateDbContext())
+        {
+            db.QueuedSorts.Where(s => s.TorrentDownloadId == ids[0]).ExecuteUpdate(s => s.SetProperty(q => q.Position, 9));
+        }
+        saves[1].SetResult(OperationResult.Ok());
+        await second;
+
+        cut.WaitForAssertion(() => Assert.Contains("ABCD-001 is now number 3 of 3", cut.Markup));
+        Assert.Equal(["ABCD-002", "ABCD-003", "ABCD-001"], Shown());
     }
 
     [Fact]
