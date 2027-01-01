@@ -51,11 +51,14 @@ export function init(root, config, videoSelector, key) {
 
     // A highlight span or apex marker under the pointer: hovering
     // previews, and clicking seeks to, its start rather than the pointer's position.
-    const highlightAt = (event) => event.target instanceof Element ? event.target.closest('.highlight-segment[data-start], .apex-marker[data-start]') : null;
+    const secondsFor = (event) => {
+        const highlight = highlightAt(event);
+        return highlight ? Number(highlight.dataset.start) : secondsAt(event.clientX);
+    };
 
     const showPreview = (event) => {
         const highlight = highlightAt(event);
-        const seconds = highlight ? Number(highlight.dataset.start) : secondsAt(event.clientX);
+        const seconds = secondsFor(event);
         showThumbnail(seconds);
         const name = highlight ? highlight.dataset.highlightName : sceneNameAt(seconds);
         label.textContent = name ? `${formatTime(seconds)} · ${name}` : formatTime(seconds);
@@ -65,13 +68,12 @@ export function init(root, config, videoSelector, key) {
     };
 
     const hidePreview = () => preview.classList.remove('scrub-bar-preview-visible');
-    const preloadSheets = () => showThumbnail.preload();
+    const preloadSheets = (event) => showThumbnail.preload(secondsFor(event));
 
     const seek = (event) => {
         const video = document.querySelector(videoSelector);
         if (!video) return;
-        const highlight = highlightAt(event);
-        video.currentTime = highlight ? Number(highlight.dataset.start) : secondsAt(event.clientX);
+        video.currentTime = secondsFor(event);
         if (video.paused) {
             video.play().catch(() => { });
         }
@@ -128,6 +130,7 @@ export function init(root, config, videoSelector, key) {
 
     const video = document.querySelector(videoSelector);
     const container = root.closest('.cleanup-player-column, .video-player-column') || root.parentElement;
+    const unbindWarm = warmOncePlaying(video, () => showThumbnail.warm(video));
     // Without native controls there's no strip at the video's bottom that a double-click must skip.
     const unbindFullscreen = bindFullscreen(root, container, video, fullscreenBtn, 'scrub-bar-is-fullscreen', transport ? 0 : CONTROLS_STRIP_PX, () => dispose(key));
 
@@ -139,6 +142,7 @@ export function init(root, config, videoSelector, key) {
         unbindTouchScrub();
         document.removeEventListener('timeupdate', onTimeUpdate, true);
         unbindFullscreen();
+        unbindWarm();
         transport?.unbind();
         if (thumb) releaseTrickplayThumbnails(thumb);
     });
@@ -154,6 +158,7 @@ export function dispose(key) {
 
 function noThumbnails() { }
 noThumbnails.preload = () => { };
+noThumbnails.warm = () => { };
 
 // Decoded sheets kept per thumb, in bytes: enough to keep every sheet of a movie up to 4 hours
 // decoded at once (15 sheets at 10 s intervals), so scrubbing never waits on one again. At 1x a
@@ -161,6 +166,34 @@ noThumbnails.preload = () => { };
 // decoded smaller than the canvas's 400 px to fit (~223 px for 4 hours, ~305 px for 2 hours).
 const DECODED_BUDGET_BYTES = 160 * 1024 * 1024;
 const PRELOAD_CONCURRENCY = 2;
+const WARM_DELAY_MS = 2000;
+
+// Calls `warm` 2 seconds after `video` starts playing, paused since or not, so a player that is skipped straight
+// away downloads no sheets and the video's own start comes first. Calls it again whenever the video has recovered
+// from buffering, which warming stops for. Never when the browser is set to save data. Returns an unbind.
+export function warmOncePlaying(video, warm) {
+    if (!video || navigator.connection?.saveData) return () => { };
+    let timer = 0;
+    const arm = () => {
+        // canplay also comes for a video that hasn't been started.
+        if (video.paused && video.played.length === 0) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            if (video.isConnected) warm();
+        }, WARM_DELAY_MS);
+    };
+    video.addEventListener('playing', arm);
+    video.addEventListener('canplay', arm);
+    // The trickplay may have loaded after the video started.
+    arm();
+    return () => {
+        clearTimeout(timer);
+        video.removeEventListener('playing', arm);
+        video.removeEventListener('canplay', arm);
+    };
+}
+
+const isBuffering = (video) => video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA && !video.ended;
 
 // The latest trickplayThumbnails() call for each thumb, so a sheet that finishes decoding after the
 // layout was swapped (ClipControls' setTrickplay) doesn't draw the old movie's thumbnail, and the
@@ -186,9 +219,11 @@ export function releaseTrickplayThumbnails(thumb) {
 // 1x (past ~5 hours at 10 s intervals) drops the farthest decoded sheet and decodes it again when the
 // pointer returns.
 //
-// The returned function's `preload(fromSeconds, toSeconds)` downloads every sheet covering that
-// range at low priority, nearest the pointer first. Callers start it on the first hover, so a player
-// that's never scrubbed costs nothing.
+// The returned function's `preload(atSeconds, fromSeconds, toSeconds)` shows the thumbnail at `atSeconds` and
+// downloads every sheet covering the range, nearest the pointer first. Callers call it when the pointer enters.
+// `warm(video, fromSeconds, toSeconds)` only downloads them, nearest the playhead first, one at a time and without
+// decoding any, for a player that is open but not hovered yet. It stops while the video is buffering, until it is
+// called again (see warmOncePlaying).
 export function trickplayThumbnails(thumb, config) {
     thumbOwners.get(thumb)?.release();
     const owner = { release: () => { } };
@@ -228,13 +263,21 @@ export function trickplayThumbnails(thumb, config) {
     const thumbIndexAt = (seconds) => Math.min(Math.max(Math.floor(((seconds - startSeconds) * 1000) / config.intervalMs), 0), config.thumbnailCount - 1);
     const sheetUrl = (sheetIndex) => config.tileUrlTemplate.replace('{index}', sheetIndex);
 
-    // By sheet index: { blob: Promise<Blob>, bitmap, failed }.
+    // By sheet index, once requested: { aborter, blob, bitmap, failed }.
     const sheets = new Map();
+    // Null until the first hover. Until then sheets are only downloaded, since decoded ones take far more memory.
     let wanted = null;
     let range = null;
+    // The sheet to work outwards from while no thumbnail is wanted yet.
+    let startSheet = 0;
+    // The video whose playback warming makes way for.
+    let warmingFor = null;
 
     owner.release = () => {
-        for (const sheet of sheets.values()) sheet.bitmap?.close();
+        for (const sheet of sheets.values()) {
+            sheet.aborter.abort();
+            sheet.bitmap?.close();
+        }
         sheets.clear();
     };
 
@@ -250,28 +293,68 @@ export function trickplayThumbnails(thumb, config) {
         thumb.dataset.sheet = sheetUrl(Math.floor(index / thumbsPerSheet));
     };
 
-    const sheetEntry = (sheetIndex) => {
-        let sheet = sheets.get(sheetIndex);
-        if (!sheet) {
-            sheet = { blob: null, bitmap: null, failed: false };
-            sheets.set(sheetIndex, sheet);
+    // The wanted sheet first, then the preloaded range's sheets nearest to it.
+    const focusSheet = () => (wanted === null ? startSheet : Math.floor(wanted / thumbsPerSheet));
+    const byDistance = () => {
+        const focus = focusSheet();
+        const candidates = [focus];
+        if (range) {
+            for (let i = range[0]; i <= range[1]; i++) {
+                if (i !== focus) candidates.push(i);
+            }
+            candidates.sort((a, b) => Math.abs(a - focus) - Math.abs(b - focus));
         }
-        return sheet;
+        return candidates;
     };
 
-    const download = (sheetIndex, priority) => {
-        const sheet = sheetEntry(sheetIndex);
-        sheet.blob ??= fetch(sheetUrl(sheetIndex), { priority }).then((response) => {
+    const downloading = new Set();
+    const download = async (sheetIndex, priority) => {
+        const sheet = { aborter: new AbortController(), blob: null, bitmap: null, failed: false };
+        sheets.set(sheetIndex, sheet);
+        downloading.add(sheetIndex);
+        try {
+            const response = await fetch(sheetUrl(sheetIndex), { priority, signal: sheet.aborter.signal });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            return response.blob();
-        });
-        return sheet;
+            sheet.blob = await response.blob();
+        } catch {
+            sheet.failed = true;
+        }
+        // Released, or cancelled for the wanted sheet.
+        if (!isCurrent() || sheets.get(sheetIndex) !== sheet) return;
+        downloading.delete(sheetIndex);
+        downloadNext();
+        pump();
+    };
+
+    // Forgets the sheet too, so it is downloaded again when its turn comes.
+    const cancelDownload = (sheetIndex) => {
+        sheets.get(sheetIndex).aborter.abort();
+        sheets.delete(sheetIndex);
+        downloading.delete(sheetIndex);
+    };
+
+    // The wanted sheet starts at once, in a slot of its own; when sheets the pointer has passed fill that too,
+    // the farthest one makes way.
+    const downloadNext = () => {
+        const focus = focusSheet();
+        if (wanted !== null && !sheets.has(focus)) {
+            if (downloading.size > PRELOAD_CONCURRENCY) {
+                cancelDownload([...downloading].reduce((a, b) => (Math.abs(b - focus) > Math.abs(a - focus) ? b : a)));
+            }
+            download(focus, 'high');
+        }
+        if (wanted === null && isBuffering(warmingFor)) return;
+        while (range && downloading.size < (wanted === null ? 1 : PRELOAD_CONCURRENCY)) {
+            const next = byDistance().find((i) => !sheets.has(i));
+            if (next === undefined) return;
+            download(next, 'low');
+        }
     };
 
     const decode = async (sheetIndex) => {
-        const sheet = download(sheetIndex, 'high');
+        const sheet = sheets.get(sheetIndex);
         try {
-            const full = await createImageBitmap(await sheet.blob);
+            const full = await createImageBitmap(sheet.blob);
             const bitmap = scale < 1
                 ? await createImageBitmap(full, { resizeWidth: Math.round(full.width * scale), resizeHeight: Math.round(full.height * scale), resizeQuality: 'medium' })
                 : full;
@@ -287,37 +370,10 @@ export function trickplayThumbnails(thumb, config) {
         }
     };
 
-    // The wanted sheet first, then the preloaded range's sheets nearest to it.
-    const focusSheet = () => (wanted === null ? (range?.[0] ?? 0) : Math.floor(wanted / thumbsPerSheet));
-    const byDistance = () => {
-        const focus = focusSheet();
-        const candidates = [focus];
-        if (range) {
-            for (let i = range[0]; i <= range[1]; i++) {
-                if (i !== focus) candidates.push(i);
-            }
-            candidates.sort((a, b) => Math.abs(a - focus) - Math.abs(b - focus));
-        }
-        return candidates;
-    };
-
-    let downloading = 0;
-    const downloadAhead = () => {
-        while (range && isCurrent() && downloading < PRELOAD_CONCURRENCY) {
-            const next = byDistance().find((i) => !sheets.get(i)?.blob);
-            if (next === undefined) return;
-            downloading++;
-            download(next, 'low').blob.catch(() => { }).finally(() => {
-                downloading--;
-                downloadAhead();
-            });
-        }
-    };
-
     const nextToDecode = () => {
         const focus = focusSheet();
         const candidates = byDistance();
-        const pending = candidates.find((i) => !sheets.get(i)?.bitmap && !sheets.get(i)?.failed);
+        const pending = candidates.find((i) => sheets.get(i)?.blob && !sheets.get(i).bitmap && !sheets.get(i).failed);
         if (pending === undefined) return null;
 
         const decoded = [...sheets.entries()].filter(([, sheet]) => sheet.bitmap);
@@ -332,7 +388,7 @@ export function trickplayThumbnails(thumb, config) {
     // One decode at a time, so at most one full-size sheet is in memory besides the kept ones.
     let decoding = false;
     const pump = async () => {
-        if (decoding) return;
+        if (decoding || wanted === null) return;
         decoding = true;
         try {
             let next;
@@ -345,17 +401,40 @@ export function trickplayThumbnails(thumb, config) {
     const show = (seconds) => {
         wanted = thumbIndexAt(seconds);
         draw(wanted);
+        downloadNext();
         pump();
     };
 
-    show.preload = (fromSeconds = startSeconds, toSeconds = startSeconds + config.durationSeconds) => {
-        if (range) return;
+    const setRange = (fromSeconds, toSeconds) => {
         range = [Math.floor(thumbIndexAt(fromSeconds) / thumbsPerSheet), Math.min(Math.floor(thumbIndexAt(toSeconds) / thumbsPerSheet), sheetCount - 1)];
-        downloadAhead();
-        pump();
+    };
+
+    show.preload = (atSeconds, fromSeconds = startSeconds, toSeconds = startSeconds + config.durationSeconds) => {
+        // Each hover tries the sheets that failed once more.
+        for (const [index, sheet] of sheets) {
+            if (sheet.failed) sheets.delete(index);
+        }
+        setRange(fromSeconds, toSeconds);
+        show(atSeconds);
+    };
+
+    show.warm = (video, fromSeconds = startSeconds, toSeconds = startSeconds + config.durationSeconds) => {
+        // A hover that began before these thumbnails were there came without a preload, so the range is still to be set.
+        if (!isCurrent() || (wanted !== null && range)) return;
+        warmingFor = video;
+        startSheet = Math.floor(thumbIndexAt(video.currentTime) / thumbsPerSheet);
+        setRange(fromSeconds, toSeconds);
+        downloadNext();
     };
 
     return show;
+}
+
+// The highlight or apex on a seek track under the pointer. pointerenter's target is the track itself, whatever is
+// under the pointer.
+export function highlightAt(event) {
+    const target = event.type === 'pointerenter' ? document.elementFromPoint(event.clientX, event.clientY) : event.target;
+    return target instanceof Element ? target.closest('.highlight-segment[data-start], .apex-marker[data-start]') : null;
 }
 
 // Centers the hover preview on the pointer, kept inside the track.

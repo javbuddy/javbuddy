@@ -5,7 +5,7 @@
 // Runs in the browser like ScrubBar.razor.js, whose trickplay, preview and fullscreen helpers it
 // reuses. Loop is remembered in localStorage, which may be unavailable (private mode, blocked).
 import { watchConnection } from '../../js/circuit-connection.js';
-import { bindFullscreen, bindTouchScrub, bindTransport, formatTime, placePreview, releaseTrickplayThumbnails, trickplayThumbnails } from './ScrubBar.razor.js';
+import { bindFullscreen, bindTouchScrub, bindTransport, formatTime, highlightAt, placePreview, releaseTrickplayThumbnails, trickplayThumbnails, warmOncePlaying } from './ScrubBar.razor.js';
 
 const LOOP_KEY = 'javbuddy-clip-loop';
 // Keyed by a per-component string, not the root element: the component is disposed after its element has left
@@ -85,7 +85,12 @@ export function init(root, dotnet, options, key) {
 
     state.setTrickplay = (config) => {
         state.showThumbnail = config && config.width > 0 ? trickplayThumbnails(thumb, config) : null;
+        if (!state.showThumbnail) releaseTrickplayThumbnails(thumb);
         thumb.hidden = !state.showThumbnail;
+        state.unbindWarm?.();
+        state.unbindWarm = state.showThumbnail
+            ? warmOncePlaying(video, () => state.showThumbnail.warm(video, start, end() ?? undefined))
+            : null;
     };
     state.setTrickplay(options.trickplay);
 
@@ -242,7 +247,6 @@ export function init(root, dotnet, options, key) {
 
     // A highlight span under the pointer: hovering previews, and clicking seeks to, the
     // highlight's start rather than the pointer's position. Its data-start is from the clip's start.
-    const highlightAt = (event) => event.target instanceof Element ? event.target.closest('.highlight-segment[data-start], .apex-marker[data-start]') : null;
     const secondsFor = (event) => {
         const highlight = highlightAt(event);
         return highlight ? start + Number(highlight.dataset.start) : secondsAt(event.clientX);
@@ -257,7 +261,7 @@ export function init(root, dotnet, options, key) {
         preview.classList.add('clip-controls-preview-visible');
     };
     const hidePreview = () => preview.classList.remove('clip-controls-preview-visible');
-    const preloadSheets = () => state.showThumbnail?.preload(start, end() ?? undefined);
+    const preloadSheets = (event) => state.showThumbnail?.preload(secondsFor(event), start, end() ?? undefined);
 
     const seek = (event) => {
         video.currentTime = secondsFor(event);
@@ -335,6 +339,7 @@ export function init(root, dotnet, options, key) {
         unbindTouchScrub();
         transport.unbind();
         unbindFullscreen();
+        state.unbindWarm?.();
         if (frame) cancelAnimationFrame(frame);
         if (thumb) releaseTrickplayThumbnails(thumb);
     };
