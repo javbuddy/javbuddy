@@ -2233,6 +2233,65 @@ public class NfoSyncServiceTests
         Assert.Equal(File.GetLastWriteTimeUtc(nfoPath), reloaded.NfoBaselineLastWriteUtc);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AChangedReleaseDate_ShowsItsYearInTheProposedAndTheWrittenNfo(bool push)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
+        await File.WriteAllTextAsync(nfoPath, DatedNfo("2020", "2020-01-01"));
+        UpdateMovie(factory, movieId, m => m.MetaReleaseDate = new DateTime(2020, 1, 1));
+        Assert.False((await service.CheckMovieNfoConflictAsync(movieId)).HasConflict);
+        UpdateMovie(factory, movieId, m => m.MetaReleaseDate = new DateTime(2024, 6, 15));
+        await service.CheckMovieNfoConflictAsync(movieId);
+
+        var proposed = XDocument.Parse((await service.GenerateProposedNfoAsync(movieId))!).Root!;
+        Assert.Equal("2024", proposed.Element("year")!.Value);
+        Assert.Equal("2024-06-15", proposed.Element("releasedate")!.Value);
+
+        if (push) Assert.Equal(1, (await service.PushNfoDriftAsync([movieId], includeExternal: false)).Written);
+        else Assert.True(await service.SyncMovieMetadataToNfoAsync(movieId));
+
+        Assert.Equal(DatedNfo("2024", "2024-06-15"), await File.ReadAllTextAsync(nfoPath));
+        Assert.Equal(NfoDriftKind.None, Reload(factory, movieId).NfoDriftKind);
+    }
+
+    [Fact]
+    public async Task AWrongYearNextToTheRightReleaseDate_IsNoDrift_AndIsOnlyCorrectedWithAnotherChange()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
+        var before = DatedNfo("2020", "2024-06-15", "<rating>5</rating>");
+        await File.WriteAllTextAsync(nfoPath, before);
+        UpdateMovie(factory, movieId, m => (m.MetaReleaseDate, m.MetaRatingScore) = (new DateTime(2024, 6, 15), 5));
+
+        Assert.False((await service.CheckMovieNfoConflictAsync(movieId)).HasConflict);
+        Assert.False(await service.SyncMovieMetadataToNfoAsync(movieId));
+
+        // A rating is never written, so a push of this drift has nothing to write either.
+        UpdateMovie(factory, movieId, m => m.MetaRatingScore = 8);
+        await service.CheckMovieNfoConflictAsync(movieId);
+        Assert.Equal(new NfoDriftPushResult(0, 0, 0, StillDrifting: 1), await service.PushNfoDriftAsync([movieId], includeExternal: false));
+        Assert.Equal(before, await File.ReadAllTextAsync(nfoPath));
+        Assert.Empty(NfoHistory(factory, "DRF-001"));
+
+        // Only the cast differs besides the rating.
+        using (var db = factory.CreateDbContext())
+        {
+            db.MovieActors.Add(new MovieActor { MovieId = movieId, Actor = new Actor { FirstName = "Yui", LastName = "Hatano" } });
+            db.SaveChanges();
+        }
+        await service.CheckMovieNfoConflictAsync(movieId);
+        Assert.Equal(1, (await service.PushNfoDriftAsync([movieId], includeExternal: false)).Written);
+        Assert.Equal("2024", XDocument.Load(nfoPath).Root!.Element("year")!.Value);
+    }
+
+    private static string DatedNfo(string year, string releaseDate, string extra = "") =>
+        $"<movie><title>Title A</title><plot>Plot A</plot><year>{year}</year><releasedate>{releaseDate}</releasedate>{extra}<actor><name>Mikami Yua</name></actor></movie>";
+
     [Fact]
     public async Task PushNfoDriftAsync_ReconcilesEveryLinkedActor_InTheFileAndTheCastText()
     {

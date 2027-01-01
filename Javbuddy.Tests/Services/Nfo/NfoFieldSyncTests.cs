@@ -135,6 +135,7 @@ public class NfoFieldSyncTests
 
         Assert.False(NfoFieldSync.ApplyFieldUpdates(movie, root));
         Assert.Null(root.Element("releasedate"));
+        Assert.Equal("2020", root.Element("year")!.Value);
     }
 
     [Fact]
@@ -145,6 +146,52 @@ public class NfoFieldSyncTests
 
         Assert.True(NfoFieldSync.ApplyFieldUpdates(movie, root));
         Assert.Equal("2024-06-15", root.Element("releasedate")!.Value);
+        Assert.Equal("2024", root.Element("year")!.Value);
+        Assert.False(NfoFieldSync.ApplyFieldUpdates(movie, root));
+    }
+
+    [Theory]
+    [InlineData("<year>2020</year><releasedate>2020-01-01</releasedate>", "<year>2024</year><releasedate>2024-06-15</releasedate>")]
+    [InlineData("<year>2020</year><premiered>2020-01-01</premiered>", "<year>2024</year><premiered>2024-06-15</premiered>")]
+    [InlineData("<year>unknown</year><releasedate>2020-01-01</releasedate>", "<year>2024</year><releasedate>2024-06-15</releasedate>")]
+    [InlineData("<year> 2024 </year><releasedate>2024-01-01</releasedate>", "<year> 2024 </year><releasedate>2024-06-15</releasedate>")]
+    [InlineData("<releasedate>2020-01-01</releasedate>", "<releasedate>2024-06-15</releasedate>")]
+    [InlineData("<year></year><releasedate>2020-01-01</releasedate>", "<year></year><releasedate>2024-06-15</releasedate>")]
+    [InlineData("<year /><releasedate>2020-01-01</releasedate>", "<year /><releasedate>2024-06-15</releasedate>")]
+    public void AFilledYear_FollowsTheReleaseDate(string before, string after)
+    {
+        var root = Load($"<movie><title>T</title>{before}</movie>");
+        var movie = new Movie { Code = "ABC-123", MetaTitle = "T", MetaReleaseDate = new DateTime(2024, 6, 15) };
+
+        Assert.True(NfoFieldSync.ApplyFieldUpdates(movie, root));
+        Assert.Equal($"<movie><title>T</title>{after}</movie>", root.ToString(SaveOptions.DisableFormatting));
+    }
+
+    [Fact]
+    public void AWrongYearNextToTheRightReleaseDate_IsCorrected_ButIsNoChangeByItself()
+    {
+        const string xml = "<movie><title>T</title><year>2020</year><releasedate>2024-06-15</releasedate></movie>";
+        var root = Load(xml);
+        var movie = new Movie { Code = "ABC-123", MetaTitle = "T", MetaReleaseDate = new DateTime(2024, 6, 15) };
+
+        Assert.Equal(NfoDriftKind.None, NfoDriftDetector.Evaluate(movie, NfoDriftDetector.ReadNfo(root), baseline: null).Kind);
+        Assert.False(NfoFieldSync.ApplyFieldUpdates(movie, root));
+        Assert.Equal("2024", root.Element("year")!.Value);
+
+        root = Load(xml);
+        movie.MetaTitle = "New";
+        Assert.True(NfoFieldSync.ApplyFieldUpdates(movie, root));
+        Assert.Equal("2024", root.Element("year")!.Value);
+    }
+
+    [Fact]
+    public void AMovieWithoutAReleaseDate_LeavesTheYearAlone()
+    {
+        var root = Load("<movie><title>T</title><year>2020</year></movie>");
+        var movie = new Movie { Code = "ABC-123", MetaTitle = "New" };
+
+        Assert.True(NfoFieldSync.ApplyFieldUpdates(movie, root));
+        Assert.Equal("2020", root.Element("year")!.Value);
     }
 
     /// <summary>Some tools write 0 for a runtime they don't know.</summary>
