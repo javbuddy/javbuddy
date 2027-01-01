@@ -1,0 +1,21 @@
+.actor-album-picker { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 1rem; }
+.actor-album-step { flex: none; }
+/* A long album name wraps in the button rather than running out of the card. Closed, the button is below an open menu's
+   backdrop of the Movies section, and open, its own backdrop and list are above that section's Filter and Sort buttons
+   (z-index 40, and later on the page). */
+.actor-album-menu { z-index: auto; min-width: 0; overflow-wrap: anywhere; }
+.actor-album-backdrop { z-index: 41; }
+.actor-album-menu.is-open { z-index: 42; }
+.actor-album-position { flex: none; margin-left: 0.25rem; color: var(--jb-muted); font-size: 0.85rem; }
+.actor-album-search-row { padding: 0.4rem 1rem; }
+.actor-album-search { width: 100%; padding: 0.35rem 0.6rem; color: #e7e9ee; background-color: var(--jb-dark-raised); border: 1px solid #4a5064; border-radius: 4px; font-size: 0.85rem; }
+.actor-album-search::placeholder { color: #8a90a2; }
+.actor-album-search:focus { outline: none; border-color: var(--jb-info-bright); }
+.actor-album-list { max-height: 320px; overflow-y: auto; overscroll-behavior-y: contain; }
+.actor-album-empty { padding: 0.5rem 1rem; color: #8a90a2; font-size: 0.85rem; }
+
+@media (max-width: 640.98px) {
+    /* The menu docks at the bottom of the screen. A fixed height keeps the search box in place while typing shortens the list. */
+    .actor-album-list { height: 50vh; height: 50dvh; max-height: none; }
+    .actor-album-position { display: none; }
+}

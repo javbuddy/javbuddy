@@ -11,6 +11,14 @@ Conventions:
 
 ## [Unreleased]
 
+### Changed
+
+- **Many photo albums no longer fill the Photos section of an actor's page.** With more than 8 albums, one button names the album you're looking at and opens a list you can search, and the arrows beside it go to the previous and next album. With up to 8 albums, they are all shown as buttons, as before.
+
+### Fixed
+
+- **An actor's photos no longer end up on an empty selection.** After the last photo under **Uncategorized** was moved to an album, or the album you were looking at was deleted in another tab, the Photos section said "No photos in this selection yet." with no album selected. It now goes back to all photos.
+
 ## [1.0.0-rc.4] - 2027-01-01
 
 This is the fourth release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.4`.
