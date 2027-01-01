@@ -245,7 +245,7 @@ else
 
     private void CloseSearchModal() => showSearchModal = false;
 
-    private Task OnMovieAdded(Movie movie) => ApplyAddedAsync(movie);
+    private Task OnMovieAdded(MovieAddOutcome outcome) => ApplyAddedAsync(outcome.Movie);
 
     private async Task AddAsync(string code)
     {
@@ -255,7 +255,7 @@ else
         {
             var outcome = await MovieAddService.AddIfNotTrackedAsync(code);
             existing = outcome.Existing;
-            await ApplyAddedAsync(outcome.Existing ?? outcome.Added!.Movie);
+            await ApplyAddedAsync(outcome.Movie);
         }, Logger, e => addError = e, $"Couldn't add {code}");
         addingCodes.Remove(code);
     }

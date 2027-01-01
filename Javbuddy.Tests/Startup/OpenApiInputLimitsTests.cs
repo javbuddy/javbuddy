@@ -153,8 +153,9 @@ public sealed partial class OpenApiInputLimitsTests(ApiAppFactory factory) : ICl
     {
         if (field["maxLength"] is { } maxLength)
         {
-            yield return (new string('A', (int)maxLength), true);
-            yield return (new string('A', (int)maxLength + 1), false);
+            // Letters and digits, since a movie's code must look like one.
+            yield return ("ABCD".PadRight((int)maxLength, '1'), true);
+            yield return ("ABCD".PadRight((int)maxLength + 1, '1'), false);
         }
         if (field["maxItems"] is { } maxItems)
         {

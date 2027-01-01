@@ -218,6 +218,11 @@ public class CodeNormalizationTests
     [InlineData("OFJE-600_4K")]
     [InlineData("IESP-049-F")]
     [InlineData("FC2-PPV-1234567")]
+    [InlineData("FC2-1234567")]
+    [InlineData("KIN8-1234")]
+    [InlineData("abc2-123")]
+    [InlineData("ABC2_123-4K")]
+    [InlineData("3AB2-123")]
     [InlineData("010120_001")]
     [InlineData("carib-010120-001")]
     [InlineData("010120-001-CARIB")]
@@ -237,6 +242,12 @@ public class CodeNormalizationTests
     [InlineData("505")]
     [InlineData("2024")]
     [InlineData("summer 2024")]
+    [InlineData("hello world")]
+    [InlineData("ABC2-1")]
+    [InlineData("ABC2")]
+    [InlineData("2024-01-05")]
+    [InlineData("2024-01")]
+    [InlineData("20240105")]
     [InlineData("the 100 best")]
     [InlineData("ひみつ2")]
     public void LooksLikeCode_AnythingElse_IsFalse(string? text) => Assert.False(CodeNormalization.LooksLikeCode(text));
@@ -246,5 +257,88 @@ public class CodeNormalizationTests
     {
         Assert.Null(CodeNormalization.GetZeroPaddingToleranceKey(null));
         Assert.Null(CodeNormalization.GetZeroPaddingToleranceKey(""));
+    }
+
+    [Theory]
+    // Plain: one hyphen, and only a number without one loses its zero-padding.
+    [InlineData("HRBP-511", "HRBP-511")]
+    [InlineData(" hrbp-511 ", "HRBP-511")]
+    [InlineData("hrbp511", "HRBP-511")]
+    [InlineData("hrbp00511", "HRBP-511")]
+    [InlineData("hrbp00011", "HRBP-011")]
+    [InlineData("hrbp01195", "HRBP-1195")]
+    [InlineData("hrbp11", "HRBP-11")]
+    [InlineData("hrbp00000", "HRBP-000")]
+    [InlineData("hrbp-00511", "HRBP-00511")]
+    [InlineData("pbd123", "PBD-123")]
+    [InlineData("cospuri-449", "COSPURI-449")]
+    // A distributor's prefix, a retailer's suffix and a maker's number stay.
+    [InlineData("118abw-001", "118ABW-001")]
+    [InlineData("118abw00001", "118ABW00001")]
+    [InlineData("h_068ofje-600", "H_068OFJE-600")]
+    [InlineData("tkmih-007", "TKMIH-007")]
+    [InlineData("3dsvr-0123", "3DSVR-0123")]
+    [InlineData("ofje-600dod", "OFJE-600DOD")]
+    [InlineData("ofje-600_4k", "OFJE-600_4K")]
+    [InlineData("iesp-049-f", "IESP-049-F")]
+    [InlineData("t28-585", "T28-585")]
+    [InlineData("t28585", "T28585")]
+    [InlineData("s2mbd-012", "S2MBD-012")]
+    [InlineData("n1234", "N1234")]
+    [InlineData("fc2-ppv-1234567", "FC2-PPV-1234567")]
+    [InlineData("fc2ppv1234567", "FC2PPV1234567")]
+    [InlineData("fc2-1234567", "FC2-1234567")]
+    // A date or a studio's name: as given.
+    [InlineData(" carib-010120-001 ", "carib-010120-001")]
+    [InlineData("1pondo-010120_001", "1pondo-010120_001")]
+    [InlineData("10musume-010120_01", "10musume-010120_01")]
+    [InlineData("caribbeancompr-010120_001", "caribbeancompr-010120_001")]
+    [InlineData("carib-010120-001-4k", "carib-010120-001-4k")]
+    [InlineData("010120-001", "010120-001")]
+    [InlineData("010120_001", "010120_001")]
+    [InlineData("010120-001-carib", "010120-001-carib")]
+    [InlineData("heydouga-4017-ppv123", "heydouga-4017-ppv123")]
+    [InlineData("tokyo-hot-n1234", "tokyo-hot-n1234")]
+    [InlineData("h4610-ori1234", "h4610-ori1234")]
+    [InlineData("C0930-ki200101", "C0930-ki200101")]
+    [InlineData("mesubuta-200101_123_01", "mesubuta-200101_123_01")]
+    [InlineData("1000giri-130101-abc", "1000giri-130101-abc")]
+    [InlineData("th101-000-123456", "th101-000-123456")]
+    // No code at all, which only the Add New page takes.
+    [InlineData("hello world", "HELLO WORLD")]
+    public void ToStandardForm_IsOneFormOfTheSameCode(string code, string expected)
+    {
+        var standard = CodeNormalization.ToStandardForm(code);
+
+        Assert.Equal(expected, standard);
+        Assert.Equal(standard, CodeNormalization.ToStandardForm(standard));
+        // The library goes on matching the code as it was given.
+        Assert.Equal(CodeNormalization.GetCanonicalKey(code), CodeNormalization.GetCanonicalKey(standard));
+    }
+
+    /// <summary>What list_client_torrents suggests, take_over_torrent must take.</summary>
+    [Theory]
+    [InlineData("[site.com] ABCD-123 1080p")]
+    [InlineData("hhd800.com@abcd123.mp4")]
+    [InlineData("ABCD-00123-C")]
+    [InlineData("118ABCD-123 [FHD]")]
+    [InlineData("KIN8-1234 uncensored")]
+    [InlineData("ABC2-123.mp4")]
+    [InlineData("T28-585")]
+    [InlineData("AB12-12345")]
+    [InlineData("FC2-PPV-1234567 HD")]
+    [InlineData("carib-010120-001 1080p")]
+    [InlineData("1pondo_010120_001")]
+    [InlineData("10musume-010120-01")]
+    [InlineData("010120-001 1080p")]
+    [InlineData("010120_001-1pon")]
+    [InlineData("heydouga-4017-PPV123")]
+    [InlineData("tokyo-hot-n1234")]
+    public void LooksLikeCode_TakesWhatExtractMovieCodeFinds(string name)
+    {
+        var code = CodeNormalization.ExtractMovieCode(name);
+
+        Assert.NotNull(code);
+        Assert.True(CodeNormalization.LooksLikeCode(code), code);
     }
 }

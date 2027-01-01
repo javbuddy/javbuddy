@@ -450,6 +450,22 @@ public class MovieDiscoverTests : BunitContext
     }
 
     [Fact]
+    public async Task MovieDiscover_ClickingAdd_LinksToTheCodeTheMovieIsStoredWith()
+    {
+        var discoveryService = Substitute.For<IMovieDiscoveryService>();
+        discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns([S1Section(View(Candidate(1, "SAVR-1195", title: "Sample Title")))]);
+        discoveryService.AddCandidateAsync(1, Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "SAVR-01195" }, true, null), null));
+        Services.AddSingleton(discoveryService);
+        var cut = Render<MovieDiscover>();
+
+        await cut.InvokeAsync(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "Add").Click());
+
+        var link = cut.Find("ul.discover-result-list a");
+        Assert.Equal(("/movies/SAVR-01195", "SAVR-01195"), (link.GetAttribute("href"), link.TextContent));
+    }
+
+    [Fact]
     public async Task MovieDiscover_ClickingAdd_ForACodeTheLibraryAlreadyHas_RemovesTheRowWithoutListingItAsAdded()
     {
         var discoveryService = Substitute.For<IMovieDiscoveryService>();

@@ -119,7 +119,7 @@ else
     [Parameter] public EventCallback OnClose { get; set; }
     /// <summary>Raised after "Add &amp; Download" adds the movie or finds it tracked (before the grab step runs), so a
     /// parent showing this modal over an untracked/preview movie can update without a full reload.</summary>
-    [Parameter] public EventCallback<Movie> OnMovieAdded { get; set; }
+    [Parameter] public EventCallback<MovieAddOutcome> OnMovieAdded { get; set; }
 
     private static readonly string[] SkeletonTitleWidths = ["92%", "74%", "85%", "63%"];
 
@@ -261,16 +261,16 @@ else
     private Task AddAndGrab(string code, ReleaseResourceDto release) => RunGrabAsync(code, release, async () =>
     {
         var outcome = await MovieAddService.AddIfNotTrackedAsync(code);
-        var movie = outcome.Existing ?? outcome.Added!.Movie;
+        var movie = outcome.Movie;
         if (IsShowing(code)) existing = outcome.Existing;
         // Only while the dialog is still on this code; otherwise its Grab buttons would file under this movie. A movie
         // tracked under another form of the code would make the dialog search again, for that code.
         if (string.Equals(Code, code, StringComparison.OrdinalIgnoreCase) && string.Equals(movie.Code, code, StringComparison.OrdinalIgnoreCase)) Movie = movie;
-        await OnMovieAdded.InvokeAsync(movie);
+        await OnMovieAdded.InvokeAsync(outcome);
 
         var result = await TorrentGrabService.GrabAsync(movie, release);
         return (result, outcome.Existing is null
-            ? $"Added {code} to library and grabbed \"{release.Title}\"."
+            ? $"Added {movie.Code} to library and grabbed \"{release.Title}\"."
             : $"Grabbed \"{release.Title}\" for {movie.Code}.");
     });
 

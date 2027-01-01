@@ -409,10 +409,10 @@ else
     // status, mirroring the exact-code-then-canonical matching LoadFilmographyAsync uses, so
     // duplicate releases under the same canonical key all flip over too instead of just the one
     // that was searched.
-    private void OnMovieAdded(Movie movie)
+    private void OnMovieAdded(MovieAddOutcome outcome)
     {
         linkedMovieCount++;
-        rawFilmography = R18DevReleaseMatcher.ApplyAddedMovie(rawFilmography, movie);
+        rawFilmography = R18DevReleaseMatcher.ApplyAddedMovie(rawFilmography, outcome.Movie);
         ApplyFiltersAndSort();
     }
 

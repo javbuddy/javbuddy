@@ -1238,6 +1238,38 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         return document.RootElement.Clone();
     }
 
+    [Fact]
+    public async Task AddMovie_StoresTheStandardForm_AndRefusesTextThatIsNoCode()
+    {
+        await using var client = await ConnectAsync(factory);
+
+        var added = await CallAsync(client, "add_movie", new() { ["code"] = "mcpstd00511" });
+        var again = await CallAsync(client, "add_movie", new() { ["code"] = "MCPSTD-511" });
+        var refused = await CallAsync(client, "add_movie", new() { ["code"] = "hello world" });
+        var takeover = await CallAsync(client, "take_over_torrent", new() { ["hash"] = "abc", ["code"] = "hello world" });
+
+        Assert.StartsWith("Added MCPSTD-511 (id ", Text(added));
+        Assert.StartsWith("Already in the library: MCPSTD-511 (id ", Text(again));
+        Assert.True(refused.IsError);
+        Assert.Contains("\"hello world\" isn't a release code. Send one like VLVO-135.", Text(refused));
+        Assert.True(takeover.IsError);
+        Assert.Contains("isn't a release code", Text(takeover));
+    }
+
+    [Fact]
+    public async Task AnUnusualCodeTheLibraryTracks_IsNotRefused()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCP UNUSUAL NAME" });
+        await using var client = await ConnectAsync(factory);
+
+        var added = await CallAsync(client, "add_movie", new() { ["code"] = "mcp unusual name" });
+        var takeover = await CallAsync(client, "take_over_torrent", new() { ["hash"] = "abc", ["code"] = "mcp unusual name" });
+
+        Assert.Equal($"Already in the library: MCP UNUSUAL NAME (id {movie.Id}), wanted.", Text(added));
+        // Past the code: this app has no qBittorrent.
+        Assert.Equal("Not available: qBittorrent isn't configured.", Text(takeover));
+    }
+
     // ---- downloads (every integration blank) ----
 
     [Fact]

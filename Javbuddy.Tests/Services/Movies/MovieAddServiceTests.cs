@@ -16,13 +16,25 @@ namespace Javbuddy.Tests.Services.Movies;
 
 public class MovieAddServiceTests
 {
+    /// <summary>No r18.dev dump is imported. A bare substitute would answer "" for the code.</summary>
+    internal static IR18DevDumpStore NoDump() => DumpKnowing(null);
+
+    private static IR18DevDumpStore DumpKnowing(string? code)
+    {
+        var dump = Substitute.For<IR18DevDumpStore>();
+        dump.FindCodeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(code);
+        return dump;
+    }
+
     internal static MovieAddService CreateService(
         TestDbContextFactory factory,
         IJellyfinClient? jellyfinClient = null,
         ITestLocalLibrary? localLibraryClient = null,
         IJavinizerClient? javinizerClient = null,
         MovieChangeNotifier? notifier = null,
-        ILibraryCodeMatcher? matcher = null)
+        ILibraryCodeMatcher? matcher = null,
+        IR18DevDumpStore? dump = null,
+        MovieAddLock? addLock = null)
     {
         if (jellyfinClient is null)
         {
@@ -33,7 +45,7 @@ public class MovieAddServiceTests
 
         if (localLibraryClient is null)
         {
-            localLibraryClient = Substitute.For<ITestLocalLibrary>();
+            localLibraryClient = StandIns.NoLocalLibrary();
             localLibraryClient.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(new LocalLookupResult(false, null, null, null));
         }
@@ -47,7 +59,8 @@ public class MovieAddServiceTests
 
         notifier ??= TestServices.MovieChangeNotifier();
         matcher ??= new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
-        return new MovieAddService(factory, jellyfinClient, localLibraryClient, localLibraryClient, javinizerClient, notifier, matcher, NullLogger<MovieAddService>.Instance, TimeProvider.System);
+        return new MovieAddService(factory, jellyfinClient, localLibraryClient, localLibraryClient, localLibraryClient, javinizerClient, notifier, matcher,
+            dump ?? NoDump(), addLock ?? new MovieAddLock(), NullLogger<MovieAddService>.Instance, TimeProvider.System);
     }
 
     [Fact]
@@ -91,7 +104,7 @@ public class MovieAddServiceTests
 
         await using var readDb = await factory.CreateDbContextAsync();
         Assert.Equal("XYZ-999", (await readDb.DeletedMovies.SingleAsync()).Code);
-        Assert.Equal("abc123", (await readDb.Movies.SingleAsync()).Code);
+        Assert.Equal("ABC-123", (await readDb.Movies.SingleAsync()).Code);
     }
 
     [Fact]
@@ -300,5 +313,115 @@ public class MovieAddServiceTests
 
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(result.Movie.Id, (await db.MoviePlaybacks.SingleAsync()).MovieId);
+    }
+
+    /// <summary>The second add starts while the first has looked for the code and is about to save it.</summary>
+    [Theory]
+    [InlineData("HRBP-511", "hrbp511")]
+    [InlineData("hrbp00511", "HRBP-511")]
+    [InlineData("carib-010120-001", "CARIB_010120_001")]
+    public async Task AddIfNotTrackedAsync_TwoSpellingsAtOnce_GiveOneMovie(string first, string second)
+    {
+        var nextSave = new BeforeNextSave();
+        using var factory = TestDbContextFactory.WithConnectionPerContext(nextSave);
+        var notifier = TestServices.MovieChangeNotifier();
+        var matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
+        var addLock = new MovieAddLock();
+        MovieAddService Service() => CreateService(factory, notifier: notifier, matcher: matcher, addLock: addLock);
+        Task<MovieAddOutcome>? other = null;
+        nextSave.Do(
+            () => Task.WhenAny(other = Task.Run(() => Service().AddIfNotTrackedAsync(second)), Task.Delay(700)),
+            db => db.ChangeTracker.Entries<Movie>().Any(entry => entry.State == EntityState.Added));
+
+        var added = (await Service().AddIfNotTrackedAsync(first)).Added!;
+        var outcome = await other!;
+
+        Assert.Null(outcome.Added);
+        Assert.Equal((added.Movie.Id, added.Movie.Code), (outcome.Existing!.Id, outcome.Existing.Code));
+        await using var readDb = await factory.CreateDbContextAsync();
+        Assert.Equal(1, await readDb.Movies.CountAsync());
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_AnotherMovieIsAdded_WhileOneIsLookedUp()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        var addLock = new MovieAddLock();
+        var lookup = new TaskCompletionSource<JavinizerScrapeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slow = Substitute.For<IJavinizerClient>();
+        slow.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            lookupStarted.SetResult();
+            return lookup.Task;
+        });
+
+        var first = CreateService(factory, javinizerClient: slow, addLock: addLock).AddIfNotTrackedAsync("ABC-123");
+        await lookupStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var second = await CreateService(factory, addLock: addLock).AddIfNotTrackedAsync("XYZ-999").WaitAsync(TimeSpan.FromSeconds(30));
+        lookup.SetResult(new JavinizerScrapeResult(false, null, "nothing"));
+
+        Assert.NotNull(second.Added);
+        Assert.NotNull((await first).Added);
+    }
+
+    [Theory]
+    [InlineData("hrbp511", "HRBP-511")]
+    [InlineData("hrbp00511", "HRBP-511")]
+    [InlineData("118abw-001", "118ABW-001")]
+    [InlineData("carib-010120-001", "carib-010120-001")]
+    [InlineData("h4610-ori1234", "h4610-ori1234")]
+    [InlineData("fc2-ppv-1234567", "FC2-PPV-1234567")]
+    public async Task AddIfNotTrackedAsync_StoresTheStandardForm_AndLooksThatUp(string code, string stored)
+    {
+        using var factory = new TestDbContextFactory();
+        var javinizer = Substitute.For<IJavinizerClient>();
+        javinizer.ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(false, null, "nothing"));
+
+        var added = (await CreateService(factory, javinizerClient: javinizer).AddIfNotTrackedAsync(code)).Added!;
+
+        Assert.Equal(stored, added.Movie.Code);
+        await javinizer.Received(1).ScrapeAsync(stored, Arg.Any<CancellationToken>());
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(stored, (await db.Movies.SingleAsync()).Code);
+    }
+
+    [Theory]
+    [InlineData("savr1195", "SAVR-01195", "SAVR-01195")]
+    [InlineData("118abw00001", "ABW-001", "ABW-001")]
+    // Not a DMM code, so the dump isn't asked.
+    [InlineData("carib-010120-001", "OTHER-001", "carib-010120-001")]
+    public async Task AddIfNotTrackedAsync_UsesTheDumpsSpelling(string code, string known, string stored)
+    {
+        using var factory = new TestDbContextFactory();
+
+        var added = (await CreateService(factory, dump: DumpKnowing(known)).AddIfNotTrackedAsync(code)).Added!;
+
+        Assert.Equal(stored, added.Movie.Code);
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_KeepsThePrefix_WhenTheLibraryFolderHasIt()
+    {
+        using var factory = new TestDbContextFactory();
+        var library = StandIns.NoLocalLibrary();
+        library.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new LocalLookupResult(false, null, null, null));
+        library.ResolveMovieFolderPathAsync("118ABW-001", Arg.Any<CancellationToken>()).Returns("/media/118ABW-001");
+
+        var added = (await CreateService(factory, localLibraryClient: library, dump: DumpKnowing("ABW-001")).AddIfNotTrackedAsync("118abw-001")).Added!;
+
+        Assert.Equal("118ABW-001", added.Movie.Code);
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_ADumpThatCantBeRead_DoesNotFailTheAdd()
+    {
+        using var factory = new TestDbContextFactory();
+        var dump = Substitute.For<IR18DevDumpStore>();
+        dump.FindCodeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns<string?>(_ => throw new InvalidOperationException("malformed"));
+
+        var added = (await CreateService(factory, dump: dump).AddIfNotTrackedAsync("hrbp511")).Added!;
+
+        Assert.Equal("HRBP-511", added.Movie.Code);
     }
 }

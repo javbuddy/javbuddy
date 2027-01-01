@@ -330,6 +330,7 @@ public static class ApiDownloadOperations
     public static async Task<ApiOutcome<QueueItem>> TakeOverAsync(
         string? hash,
         string? code,
+        ILibraryCodeMatcher matcher,
         ITorrentTakeoverService takeover,
         IQBittorrentClient qBittorrent,
         ITorrentQueueService queue,
@@ -340,7 +341,7 @@ public static class ApiDownloadOperations
         {
             errors["hash"] = ["hash is required: the torrent's hash, as GET /torrents lists it."];
         }
-        var validCode = ApiMovieWriteOperations.ValidateCode(code);
+        var validCode = await ApiMovieWriteOperations.ValidateCodeAsync(code, matcher, ct);
         if (validCode.Error is { FieldErrors: { } codeErrors })
         {
             foreach (var (field, messages) in codeErrors)

@@ -36,7 +36,7 @@
             }
         </PosterGrid>
 
-        <ProwlarrSearchModal Code="@searchCode" Show="showSearchModal" OnClose="() => showSearchModal = false" OnMovieAdded="ApplyAdded" />
+        <ProwlarrSearchModal Code="@searchCode" Show="showSearchModal" OnClose="() => showSearchModal = false" OnMovieAdded="outcome => ApplyAdded(outcome.Movie)" />
     </section>
 }
 
@@ -78,7 +78,7 @@
         {
             var outcome = await MovieAddService.AddIfNotTrackedAsync(code);
             existing = outcome.Existing;
-            ApplyAdded(outcome.Existing ?? outcome.Added!.Movie);
+            ApplyAdded(outcome.Movie);
         }, Logger, e => addError = e, $"Couldn't add {code}");
         addingCodes.Remove(code);
     }

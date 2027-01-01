@@ -43,8 +43,8 @@
 
     [Parameter, EditorRequired] public string BackLabel { get; set; } = "All movies";
 
-    /// <summary>The release was added to the library: the page reloads to show the movie.</summary>
-    [Parameter] public EventCallback OnAdded { get; set; }
+    /// <summary>The release was added to the library: the page shows the movie, which can be stored under another form of the code.</summary>
+    [Parameter] public EventCallback<MovieAddOutcome> OnAdded { get; set; }
 
     /// <summary>The Search Prowlarr button was clicked: the page opens its dialog.</summary>
     [Parameter] public EventCallback OnSearchRequested { get; set; }
@@ -70,9 +70,9 @@
             return;
         }
 
-        // The movie now exists — the page's reload switches it from this preview to the normal detail view
+        // The movie now exists — the page switches from this preview to the normal detail view
         // (ownership and metadata are already applied by the add).
-        await UiGuard.RunAsync(() => OnAdded.InvokeAsync(), Logger, e => previewAddError = e, $"{Preview.DvdId} was added to the library, but the page could not be reloaded");
+        await UiGuard.RunAsync(() => OnAdded.InvokeAsync(outcome), Logger, e => previewAddError = e, $"{Preview.DvdId} was added to the library, but the page could not be reloaded");
     }
 
     // Opens the Movies page's r18.dev catalog narrowed to one series or label.

@@ -442,7 +442,8 @@ else
             if (step.Move == DeckMove.Add)
             {
                 var outcome = await DecisionSaver.AddAsync(step.Id);
-                if (outcome is { Existing: null }) recentlyAdded.Add((code, title));
+                // Under the code it is stored with, which its page has.
+                if (outcome?.Added is { } added) recentlyAdded.Add((added.Movie.Code, title));
             }
             else
             {
@@ -627,9 +628,9 @@ else
         {
             var outcome = await DiscoveryService.AddCandidateAsync(candidate.Id);
             // A code the library already has (added another way since the scan) adds nothing: the release just leaves the list.
-            if (outcome.Existing is null)
+            if (outcome.Added is { } added)
             {
-                recentlyAdded.Add((candidate.Code, candidate.Title));
+                recentlyAdded.Add((added.Movie.Code, candidate.Title));
             }
             RemoveCandidate(candidate.Id);
             // The user may have switched to the swipe view meanwhile.

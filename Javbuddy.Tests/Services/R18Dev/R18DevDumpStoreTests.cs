@@ -509,4 +509,69 @@ public class R18DevDumpStoreTests : IDisposable
         Assert.Equal(ActivityKind.Internal, span.Kind);
         Assert.Equal("movie_by_code", span.GetTagItem("javbuddy.r18dev.operation"));
     }
+
+    private static void InsertRelease(SqliteConnection connection, string contentId, string dvdId)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "INSERT INTO videos (content_id, dvd_id, dvd_id_norm) VALUES ($id, $dvdId, $norm)";
+        cmd.Parameters.AddWithValue("$id", contentId);
+        cmd.Parameters.AddWithValue("$dvdId", dvdId);
+        cmd.Parameters.AddWithValue("$norm", CodeNormalization.Normalize(dvdId));
+        cmd.ExecuteNonQuery();
+    }
+
+    [Theory]
+    // Whatever the hyphen and the zero-padding.
+    [InlineData("hrbp511", "HRBP-511")]
+    [InlineData("hrbp00511", "HRBP-511")]
+    [InlineData("HRBP 511", "HRBP-511")]
+    [InlineData("savr-1195", "SAVR-01195")]
+    [InlineData("t28585", "T28-585")]
+    // Its own entry comes before the better looking one.
+    [InlineData("ARMD-000710", "ARMD-000710")]
+    [InlineData("armd710", "ARMD-710")]
+    [InlineData("4ofje-600", "4OFJE600")]
+    [InlineData("ofje600", "OFJE-600")]
+    // A content id confirms the prefix.
+    [InlineData("118ABW-001", "ABW-001")]
+    [InlineData("118abw00001", "ABW-001")]
+    [InlineData("h_068abcd-041", "ABCD-041")]
+    // The same series without the prefix confirms nothing: 390JAC is another studio's.
+    [InlineData("390JAC-012", null)]
+    [InlineData("TKMIH-007", null)]
+    [InlineData("S2MBD-012", null)]
+    // Nor does the dump add a prefix or a suffix.
+    [InlineData("WANZ-984", null)]
+    [InlineData("IESP-049", null)]
+    // Normalized alike, but another code.
+    [InlineData("A1-234", null)]
+    [InlineData("XYZ-999", null)]
+    [InlineData("---", null)]
+    public async Task FindCodeAsync_FindsTheSameReleaseOnly(string code, string? expected)
+    {
+        using (var seed = OpenSidecarForSeeding())
+        {
+            InsertRelease(seed, "h_001hrbp00511", "HRBP-511");
+            InsertRelease(seed, "h_001savr01195", "SAVR-01195");
+            InsertRelease(seed, "55t28585", "T28-585");
+            InsertRelease(seed, "armd00710", "ARMD-710");
+            InsertRelease(seed, "armd000710", "ARMD-000710");
+            InsertRelease(seed, "4ofje00600", "4OFJE600");
+            InsertRelease(seed, "ofje00600", "OFJE-600");
+            InsertRelease(seed, "ofje600", "OFJE600");
+            InsertRelease(seed, "118abw00001", "ABW-001");
+            InsertRelease(seed, "h_068abcd00041", "ABCD-041");
+            InsertRelease(seed, "jac00012", "JAC-012");
+            InsertRelease(seed, "mih00007", "MIH-007");
+            InsertRelease(seed, "mbd00012", "MBD-012");
+            InsertRelease(seed, "tkwanz984", "TKWANZ-984");
+            InsertRelease(seed, "iesp00049f", "IESP-049-F");
+            InsertRelease(seed, "a01234", "A-1234");
+        }
+
+        Assert.Equal(expected, await new R18DevDumpStore(configuration).FindCodeAsync(code));
+    }
+
+    [Fact]
+    public async Task FindCodeAsync_NoDump_IsNull() => Assert.Null(await new R18DevDumpStore(configuration).FindCodeAsync("HRBP-511"));
 }

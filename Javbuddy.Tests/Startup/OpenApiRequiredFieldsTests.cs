@@ -33,7 +33,7 @@ public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : 
         ["FlagRequest"] = ["""{"value":true}"""],
         ["JavinizerApplyRequest"] = ["""{"fetchId":"none","fields":["title"]}"""],
         ["MovieActorRequest"] = ["""{"actorId":999999}"""],
-        ["MovieAddRequest"] = ["""{"code":"APIREQ-1"}"""],
+        ["MovieAddRequest"] = ["""{"code":"APIREQ-01"}"""],
         ["MovieBulkEditRequest"] = ["""{"movieIds":[999999],"isFavorite":true}""", """{"movieIds":[999999],"status":"got"}"""],
         ["MovieFilePatch"] = ["""{"isPrimary":true}""", """{"vrType":null}"""],
         ["MovieMetadataPatch"] = ["""{"label":"Label"}""", """{"series":"Series"}"""],
@@ -47,7 +47,7 @@ public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : 
         ["TagCreateRequest"] = ["""{"name":"Apireq tag"}"""],
         ["TagMergeRequest"] = ["""{"targetTagId":999999}"""],
         ["TagPatch"] = ["""{"name":"Apireq renamed"}""", """{"parentTagId":null}"""],
-        ["TorrentTakeoverRequest"] = ["""{"code":"APIREQ-1"}"""],
+        ["TorrentTakeoverRequest"] = ["""{"code":"APIREQ-01"}"""],
     };
 
     private readonly List<string> failures = [];

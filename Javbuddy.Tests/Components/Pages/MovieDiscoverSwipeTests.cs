@@ -139,6 +139,19 @@ public class MovieDiscoverSwipeTests : BunitContext
     }
 
     [Fact]
+    public async Task AnAddedRelease_IsLinkedByTheCodeTheMovieIsStoredWith()
+    {
+        Found(View(1), View(2));
+        discovery.AddCandidateAsync(1, Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "SIVR-001" }, true, null), null));
+        var cut = await RenderSwipingAsync();
+        await PressAsync(cut, "Add");
+
+        await cut.InvokeAsync(() => cut.Find("[aria-label='Show as grid']").Click());
+
+        cut.WaitForAssertion(() => Assert.Equal("/movies/SIVR-001", cut.Find(".discover-result-list a").GetAttribute("href")));
+    }
+
+    [Fact]
     public async Task AFailedSave_SaysSo_AndTheCardComesBack()
     {
         Found(View(1), View(2), View(3));

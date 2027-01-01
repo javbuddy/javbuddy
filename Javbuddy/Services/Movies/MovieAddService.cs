@@ -4,6 +4,7 @@ using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Playback;
+using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Tags;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,15 +17,22 @@ public sealed record MovieAddResult(Movie Movie, bool MetadataFound, string? Met
 /// <summary><see cref="IMovieAddService.AddIfNotTrackedAsync"/>'s outcome: <see cref="Added"/> when the movie was
 /// added, else <see cref="Existing"/>, the tracked movie the code already matches (it carries only <c>Id</c>,
 /// <c>Code</c> and <c>Status</c>).</summary>
-public sealed record MovieAddOutcome(MovieAddResult? Added, Movie? Existing);
+public sealed record MovieAddOutcome(MovieAddResult? Added, Movie? Existing)
+{
+    /// <summary>The movie of the code, added or not. Its code can be another form of the one asked for.</summary>
+    public Movie Movie => Existing ?? Added!.Movie;
+}
 
 public interface IMovieAddService
 {
     /// <summary>Adds a new Missing movie by code and looks it up: media server link (never marks it Got), then metadata
     /// from the local library first, falling back to javinizer-go. When the library already tracks a movie the code
     /// matches the way codes match everywhere else (<see cref="ILibraryCodeMatcher"/>: exact, then ignoring zero-padding
-    /// and distributor prefixes), nothing is added and that movie is returned. A code only in the delete history is
-    /// added.</summary>
+    /// and distributor prefixes), nothing is added and that movie is returned, also when it is being added at the same moment.
+    /// A code only in the delete history is added.
+    /// <para>The movie gets the code in its standard form, so <see cref="Movie.Code"/> can differ from
+    /// <paramref name="code"/>: as the r18.dev dump writes it, when one is imported and has the release, else
+    /// <see cref="CodeNormalization.ToStandardForm"/>.</para></summary>
     Task<MovieAddOutcome> AddIfNotTrackedAsync(string code, CancellationToken ct = default);
 }
 
@@ -34,10 +42,13 @@ public sealed class MovieAddService(
     IDbContextFactory<AppDbContext> dbFactory,
     IMediaServerClient mediaServerClient,
     ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     IMovieLocalRefreshService localRefresh,
     IJavinizerClient javinizerClient,
     MovieChangeNotifier movieChangeNotifier,
     ILibraryCodeMatcher codeMatcher,
+    IR18DevDumpStore dumpStore,
+    MovieAddLock addLock,
     ILogger<MovieAddService> logger,
     TimeProvider timeProvider) : IMovieAddService
 {
@@ -48,23 +59,62 @@ public sealed class MovieAddService(
 
     public async Task<MovieAddOutcome> AddIfNotTrackedAsync(string code, CancellationToken ct = default)
     {
-        if ((await codeMatcher.MatchAsync(code, ct)).Tracked is { } tracked)
-        {
-            return new MovieAddOutcome(null, new Movie { Id = tracked.Id, Code = tracked.Code, Status = tracked.Status });
-        }
+        if (await FindTrackedAsync(code, ct) is { } tracked) return new MovieAddOutcome(null, tracked);
 
+        var standardCode = await GetStandardCodeAsync(code, ct);
         Movie movie;
+        using (await addLock.TakeAsync(ct))
+        {
+            // Again: another add may have saved it meanwhile, in any spelling.
+            if ((await FindTrackedAsync(code, ct) ?? await FindTrackedAsync(standardCode, ct)) is { } added)
+            {
+                return new MovieAddOutcome(null, added);
+            }
+
+            try
+            {
+                movie = await InsertAsync(standardCode, ct);
+            }
+            catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+            {
+                // Added elsewhere (a library rescan) since the matcher's snapshot was taken, so the unique code index refused
+                // this one.
+                if (await FindByCodeAsync(standardCode, ct) is { } existing) return new MovieAddOutcome(null, existing);
+                throw;
+            }
+        }
+        return new MovieAddOutcome(await LookUpAsync(movie, standardCode, ct), null);
+    }
+
+    private async Task<Movie?> FindTrackedAsync(string code, CancellationToken ct) =>
+        (await codeMatcher.MatchAsync(code, ct)).Tracked is { } tracked
+            ? new Movie { Id = tracked.Id, Code = tracked.Code, Status = tracked.Status }
+            : null;
+
+    /// <summary>The form of <paramref name="code"/> a new movie gets.</summary>
+    private async Task<string> GetStandardCodeAsync(string code, CancellationToken ct)
+    {
+        var standard = CodeNormalization.ToStandardForm(code);
+        if (CodeNormalization.KeepsItsShape(code)) return standard;
+
+        string? known = null;
         try
         {
-            movie = await InsertAsync(code, ct);
+            known = await dumpStore.FindCodeAsync(code, ct);
         }
-        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Added since the matcher's snapshot was taken, so the unique code index refused this one.
-            if (await FindByCodeAsync(code, ct) is { } added) return new MovieAddOutcome(null, added);
-            throw;
+            // The dump only improves the spelling, so a damaged one must not fail the add.
+            logger.LogWarning(ex, "Looking up {Code} in the r18.dev dump failed", code);
         }
-        return new MovieAddOutcome(await LookUpAsync(movie, code, ct), null);
+        if (known is null) return standard;
+
+        // A movie's folder is found by its code, tolerating no more than zero-padding. One already named in the form that was
+        // asked for (Torrent sort adds a movie after creating its folder) would be lost to the movie, and the next rescan
+        // would import it as another one.
+        return !LibraryFolderRules.IsFoundBy(standard, known) && await folderResolver.ResolveMovieFolderPathAsync(standard, ct) is not null
+            ? standard
+            : known;
     }
 
     private async Task<Movie?> FindByCodeAsync(string code, CancellationToken ct)
@@ -81,14 +131,19 @@ public sealed class MovieAddService(
     private async Task<Movie> InsertAsync(string code, CancellationToken ct)
     {
         var movie = new Movie { Code = code, ContentType = ContentTypeFor(code) };
-        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        try
         {
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
             db.Movies.Add(movie);
             await DeletedMovieHistory.ClearAsync(db, code, ct);
             await db.SaveChangesAsync(ct);
             await PlaybackHistoryService.ReconnectAsync(db, movie, ct);
         }
-        movieChangeNotifier.NotifyChanged();
+        finally
+        {
+            // Drops the matcher's snapshot, also when the movie was saved and only the rest failed: the next add would miss it.
+            movieChangeNotifier.NotifyChanged();
+        }
         return movie;
     }
 

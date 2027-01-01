@@ -107,7 +107,7 @@ public class ProwlarrSearchModalTests : InteractiveBunitContext
         var cut = Render<ProwlarrSearchModal>(parameters => parameters
             .Add(x => x.Code, "ABC-123")
             .Add(x => x.Show, true)
-            .Add(x => x.OnMovieAdded, (Movie m) => notifiedMovie = m));
+            .Add(x => x.OnMovieAdded, (MovieAddOutcome outcome) => notifiedMovie = outcome.Movie));
 
         cut.WaitForAssertion(() => Assert.Contains("ABC-123 release", cut.Markup));
 
@@ -357,7 +357,7 @@ public class ProwlarrSearchModalTests : InteractiveBunitContext
         var cut = Render<ProwlarrSearchModal>(parameters => parameters
             .Add(x => x.Code, "ABC-123")
             .Add(x => x.Show, true)
-            .Add(x => x.OnMovieAdded, (Movie m) => notified = m));
+            .Add(x => x.OnMovieAdded, (MovieAddOutcome outcome) => notified = outcome.Movie));
         cut.WaitForAssertion(() => Assert.Contains("ABC-123 release", cut.Markup));
         cut.Find("button.btn-primary").Click();
 
@@ -386,7 +386,7 @@ public class ProwlarrSearchModalTests : InteractiveBunitContext
         var cut = Render<ProwlarrSearchModal>(parameters => parameters
             .Add(x => x.Code, "ABC-123")
             .Add(x => x.Show, true)
-            .Add(x => x.OnMovieAdded, (Movie m) => notified = m));
+            .Add(x => x.OnMovieAdded, (MovieAddOutcome outcome) => notified = outcome.Movie));
         cut.WaitForAssertion(() => Assert.Contains("ABC-123 release", cut.Markup));
 
         cut.Find("button.btn-primary").Click();

@@ -93,6 +93,12 @@ public interface IR18DevDumpStore
     /// dump is available).</summary>
     Task<R18DevMovieDetail?> GetMovieByCodeAsync(string code, CancellationToken ct = default);
 
+    /// <summary>The dump's spelling of a release's code, or null when it doesn't have the release (or there is no dump).
+    /// Finds a plain code whatever its hyphen and zero-padding, and one with a distributor's prefix ("118ABW-001") by the
+    /// DMM content id it stands for, which is the only thing that confirms the prefix isn't part of the code. A release the
+    /// dump lists under the very code asked for comes first.</summary>
+    Task<string?> FindCodeAsync(string code, CancellationToken ct = default);
+
     /// <summary>Whether the catalog methods below can run: they need a dump imported with
     /// <see cref="R18DevCatalogFacets"/>' columns.</summary>
     Task<R18DevCatalogAvailability> GetCatalogAvailabilityAsync(CancellationToken ct = default);
@@ -358,6 +364,45 @@ public sealed partial class R18DevDumpStore(IConfiguration configuration) : IR18
             if (!reader.IsDBNull(0)) results.Add(reader.GetValue(0).ToString()!);
         }
         return results;
+    }
+
+    public async Task<string?> FindCodeAsync(string code, CancellationToken ct = default)
+    {
+        if (!IsAvailable()) return null;
+
+        var asked = string.Concat(code.Where(c => !char.IsWhiteSpace(c)));
+        var norm = CodeNormalization.Normalize(asked);
+        if (norm.Length == 0) return null;
+        var norms = CodeNormalization.GetPaddingVariants(asked);
+        var contentIds = CodeNormalization.GetContentIds(asked);
+
+        using var activity = JavbuddyTracing.StartR18DevQuery("find_code");
+        await using var connection = await OpenReadOnlyAsync(ct);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT dvd_id FROM videos WHERE dvd_id_norm IN ({InClause(norms, "n")})
+            UNION
+            SELECT dvd_id FROM videos WHERE content_id IN ({InClause(contentIds, "c")}) AND dvd_id IS NOT NULL
+            """;
+        BindInClause(cmd, norms, "n");
+        BindInClause(cmd, contentIds, "c");
+
+        var found = new List<string>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            found.Add(reader.GetString(0).Trim());
+        }
+
+        // The library must go on matching the code asked for to the movie. Normalizing alone also makes one of "A1-234" and
+        // "A-1234".
+        var key = CodeNormalization.GetCanonicalKey(asked);
+        return found
+            .Where(dvdId => CodeNormalization.GetCanonicalKey(dvdId) == key)
+            .OrderByDescending(dvdId => CodeNormalization.Normalize(dvdId) == norm)
+            .ThenByDescending(dvdId => CodeNormalization.ScoreDvdIdForCanonical(dvdId))
+            .ThenBy(dvdId => dvdId, StringComparer.Ordinal)
+            .FirstOrDefault();
     }
 
     public async Task<R18DevMovieDetail?> GetMovieByCodeAsync(string code, CancellationToken ct = default)

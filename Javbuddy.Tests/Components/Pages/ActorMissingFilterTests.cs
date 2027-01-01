@@ -287,7 +287,7 @@ public class ActorMissingFilterTests : InteractiveBunitContext
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Untracked (2)").Click();
 
         var modal = cut.FindComponent<ProwlarrSearchModal>();
-        await cut.InvokeAsync(() => modal.Instance.OnMovieAdded.InvokeAsync(new Movie { Code = "ABCD-100", Status = MovieStatus.Missing }));
+        await cut.InvokeAsync(() => modal.Instance.OnMovieAdded.InvokeAsync(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "ABCD-100", Status = MovieStatus.Missing }, true, null), null)));
 
         cut.WaitForAssertion(() => Assert.Equal(["ABCD-200"], DisplayedCodes(cut)));
         Assert.Contains("1 untracked · 1 wanted · 0 got", cut.Find(".missing-summary").TextContent);

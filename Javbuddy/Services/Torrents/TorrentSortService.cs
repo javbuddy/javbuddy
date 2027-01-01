@@ -1286,8 +1286,7 @@ public sealed class TorrentSortService(
                     {
                         // One Javbuddy doesn't have reads its metadata from the new folder.
                         folderResolver.ForgetFolderIndexes();
-                        var outcome = await movieAdd.AddIfNotTrackedAsync(movie.MovieCode, ct);
-                        var sorted = outcome.Existing ?? outcome.Added!.Movie;
+                        var sorted = (await movieAdd.AddIfNotTrackedAsync(movie.MovieCode, ct)).Movie;
                         (movie.MovieId, movie.MovieCode) = (sorted.Id, sorted.Code);
                     }
 

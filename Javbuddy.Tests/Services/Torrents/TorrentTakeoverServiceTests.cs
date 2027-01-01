@@ -1,4 +1,5 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.Services.Movies;
@@ -92,6 +93,22 @@ public class TorrentTakeoverServiceTests
         f.Client.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, [new QBittorrentTorrentDto { Hash = "aaa", Name = name }]));
 
         Assert.Equal(expected, (await f.Service.ListAsync()).Torrents.Single().SuggestedCode);
+    }
+
+    [Theory]
+    [InlineData("[site.com] ABCD-123 1080p", "ABCD-123")]
+    [InlineData("kin8-1234 1080p", "KIN8-1234")]
+    [InlineData("ABC2-123.mp4", "ABC2-123")]
+    [InlineData("carib-010120-001 1080p", "CARIB-010120-001")]
+    public async Task ListAsync_SuggestsACodeTheApiTakes(string name, string expected)
+    {
+        using var f = new Fixture();
+        f.Client.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, [new QBittorrentTorrentDto { Hash = "aaa", Name = name }]));
+
+        var suggested = (await f.Service.ListAsync()).Torrents.Single().SuggestedCode;
+
+        Assert.Equal(expected, suggested);
+        Assert.True(CodeNormalization.LooksLikeCode(suggested));
     }
 
     [Fact]
@@ -209,6 +226,20 @@ public class TorrentTakeoverServiceTests
         await using var db = await f.Factory.CreateDbContextAsync();
         Assert.Empty(db.TorrentDownloads);
         Assert.Empty(db.Movies);
+    }
+
+    /// <summary>A torrent is paired with its download by the movie's code, so the download must have the stored form.</summary>
+    [Fact]
+    public async Task TakeOverAsync_UntrackedMovie_RecordsTheCodeAsStored()
+    {
+        using var f = new Fixture();
+        f.Live(Finished("abc", "abp00123.mp4"));
+
+        Assert.True((await f.Service.TakeOverAsync("abc", "abp00123")).Success);
+
+        await using var db = await f.Factory.CreateDbContextAsync();
+        var row = await db.TorrentDownloads.Include(d => d.Movie).SingleAsync();
+        Assert.Equal(("ABP-123", "ABP-123"), (row.MovieCode, row.Movie!.Code));
     }
 
     [Fact]

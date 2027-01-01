@@ -220,12 +220,19 @@ public static partial class CodeNormalization
     [GeneratedRegex(@"^(H4610|H0930|C0930)[-_]?([A-Z]+)[-_]?([0-9]+)(?![A-Z0-9])")]
     private static partial Regex NumberedStudioCodeRegex();
 
-    [GeneratedRegex(@"^(?:(?:[A-Z]_)?[A-Z0-9]{0,12}[A-Z][-_]?[0-9]{2,}(?:[-_]?[A-Z0-9]{1,4}){0,2}|FC2[-_]?PPV[-_]?[0-9]+)$")]
+    [GeneratedRegex(@"^(?:(?:[A-Z]_)?[A-Z0-9]{0,12}[A-Z][-_]?[0-9]{2,}(?:[-_]?[A-Z0-9]{1,4}){0,2}|FC2[-_]?PPV[-_]?[0-9]+|(?=[0-9]*[A-Z])[A-Z0-9]{1,12}[0-9][-_][0-9]{2,}(?:[-_]?[A-Z0-9]{1,4}){0,2})$")]
     private static partial Regex WholeCodeRegex();
+
+    [GeneratedRegex(@"^(?:[A-Z]_)?[A-Z0-9]{0,12}[A-Z][-_]?[0-9]$")]
+    private static partial Regex OneDigitCodeRegex();
+
+    /// <summary>Whether <paramref name="text"/> is a code but for its number having one digit ("SIVR-5"), which
+    /// <see cref="LooksLikeCode"/> takes for the start of a longer one.</summary>
+    public static bool IsOneDigitCode(string? text) => text is not null && OneDigitCodeRegex().IsMatch(text.Trim().ToUpperInvariant());
 
     /// <summary>Whether <paramref name="text"/> has the shape of one complete code, in any form
     /// <see cref="GetCanonicalKey"/> knows: letters and at least two digits, with a retailer's prefix or suffix, or a
-    /// studio's date or number. False for text with a space in it, a word, and the start of a code ("SIVR-5").</summary>
+    /// studio's date or number. A name can end in a digit ("KIN8-1234") when a separator follows. False for text with a space in it, a word, and the start of a code ("SIVR-5").</summary>
     public static bool LooksLikeCode(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
@@ -233,6 +240,62 @@ public static partial class CodeNormalization
         return !clean.Any(char.IsWhiteSpace)
             && (WholeCodeRegex().IsMatch(clean) || NamedDateCodeRegex().IsMatch(clean) || GetWholeCodeKey(clean) is not null);
     }
+
+    /// <summary>Letters and a number, and nothing else. A single letter isn't enough: "n1234" is a whole code.</summary>
+    [GeneratedRegex(@"^([A-Z]{2,})(-?)([0-9]+)$")]
+    private static partial Regex PlainCodeRegex();
+
+    /// <summary>A number in front, or a letter and a number ("118ABW-001", "h_068OFJE-600"), as in DMM's content ids.</summary>
+    [GeneratedRegex(@"^((?:[0-9]+|[A-Z]_[0-9]+)[A-Z]{2,})[-_]?([0-9]+)$")]
+    private static partial Regex ContentIdCodeRegex();
+
+    /// <summary>Whether a new movie's code is stored as it was given, in its own letter case: the codes with a date or a
+    /// studio's name, where the separators and the number's length count (see <see cref="GetWholeCodeKey"/>).</summary>
+    public static bool KeepsItsShape(string code)
+    {
+        var clean = code.Trim().ToUpperInvariant();
+        return IsUncensoredStudioCode(clean) || NamedDateCodeRegex().IsMatch(clean) || GetWholeCodeKey(clean) is not null;
+    }
+
+    /// <summary>The form a new movie's code is stored in when the r18.dev dump doesn't know it
+    /// (<see cref="R18Dev.IR18DevDumpStore.FindCodeAsync"/>). Plain letters and a number: upper case with one hyphen, and a
+    /// number that came without one loses its zero-padding down to three digits ("hrbp00511" is "HRBP-511"). A code that
+    /// <see cref="KeepsItsShape"/> is only trimmed. Any other text is trimmed and upper case, with its separators, suffix and
+    /// distributor's prefix.</summary>
+    public static string ToStandardForm(string code)
+    {
+        var trimmed = code.Trim();
+        if (KeepsItsShape(trimmed)) return trimmed;
+
+        var upper = trimmed.ToUpperInvariant();
+        if (PlainCodeRegex().Match(upper) is not { Success: true } plain) return upper;
+
+        var digits = plain.Groups[3].Value;
+        if (plain.Groups[2].Length == 0) digits = digits.TrimStart('0').PadLeft(Math.Min(digits.Length, 3), '0');
+        return $"{plain.Groups[1].Value}-{digits}";
+    }
+
+    /// <summary>The <see cref="Normalize">normalized</see> forms <paramref name="code"/> can have in the r18.dev dump: its own,
+    /// and for plain letters and a number also those with other zero-padding.</summary>
+    internal static IReadOnlyCollection<string> GetPaddingVariants(string code)
+    {
+        var variants = new HashSet<string>(StringComparer.Ordinal) { Normalize(code) };
+        if (PlainCodeRegex().Match(code.Trim().ToUpperInvariant()) is { Success: true } plain)
+        {
+            variants.UnionWith(PadTo(plain.Groups[3].Value, 1, 2, 3, 4, 5, 6).Select(digits => plain.Groups[1].Value + digits));
+        }
+        return variants;
+    }
+
+    /// <summary>The DMM content ids <paramref name="code"/> can stand for when it has a distributor's prefix: "118ABW-001" is
+    /// "118abw00001" (or "118abw001" on disc). Empty for a code without one.</summary>
+    internal static IReadOnlyCollection<string> GetContentIds(string code) =>
+        ContentIdCodeRegex().Match(code.Trim().ToUpperInvariant()) is { Success: true } prefixed
+            ? [.. PadTo(prefixed.Groups[2].Value, 1, 3, 5).Append(prefixed.Groups[2].Value).Distinct().Select(digits => (prefixed.Groups[1].Value + digits).ToLowerInvariant())]
+            : [];
+
+    private static IEnumerable<string> PadTo(string digits, params int[] lengths) =>
+        lengths.Select(length => digits.TrimStart('0').PadLeft(length, '0'));
 
     private static string NormalizeDmmPrefix(string prefix) => prefix switch
     {

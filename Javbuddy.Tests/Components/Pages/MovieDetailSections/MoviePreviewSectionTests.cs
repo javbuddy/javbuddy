@@ -61,6 +61,19 @@ public class MoviePreviewSectionTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task AddToLibrary_StoredInAnotherForm_TellsThePageTheStoredCode()
+    {
+        addService.AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "MIDE-01" }, true, null), null));
+        string? added = null;
+        var cut = RenderSection(p => p.Add(x => x.OnAdded, (MovieAddOutcome outcome) => added = outcome.Movie.Code));
+
+        await cut.InvokeAsync(() => cut.FindAll(".page-toolbar-btn").First(b => b.TextContent.Contains("Add to Library")).Click());
+
+        Assert.Equal("MIDE-01", added);
+        Assert.Empty(cut.FindAll(".already-in-library"));
+    }
+
+    [Fact]
     public async Task AFailedAdd_ShowsTheReason_AndDoesNotTellThePage()
     {
         addService.AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>()).Returns<Task<MovieAddOutcome>>(_ => throw new InvalidOperationException("no source"));

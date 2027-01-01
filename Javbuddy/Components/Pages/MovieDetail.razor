@@ -52,9 +52,9 @@ else if (movie is null && preview is not null)
                          Related="related"
                          BackHref="@BackHref"
                          BackLabel="@BackLabel"
-                         OnAdded="ReloadAfterAddAsync"
+                         OnAdded="ShowAddedAsync"
                          OnSearchRequested="() => OpenDialog(MovieDetailDialog.PreviewSearch)" />
-    <ProwlarrSearchModal Code="@preview.DvdId" Show="IsOpen(MovieDetailDialog.PreviewSearch)" OnClose="() => CloseDialog(MovieDetailDialog.PreviewSearch)" OnMovieAdded="OnPreviewMovieAdded" />
+    <ProwlarrSearchModal Code="@preview.DvdId" Show="IsOpen(MovieDetailDialog.PreviewSearch)" OnClose="() => CloseDialog(MovieDetailDialog.PreviewSearch)" OnMovieAdded="ShowAddedAsync" />
 }
 else if (movie is null)
 {
@@ -529,6 +529,22 @@ else
         }
     }
 
+    // The preview's release was added, from its toolbar or with the search dialog's "Add & Download".
+    private async Task ShowAddedAsync(MovieAddOutcome outcome)
+    {
+        var code = outcome.Movie.Code;
+        if (string.Equals(code, RouteCode, StringComparison.OrdinalIgnoreCase))
+        {
+            await ReloadAfterAddAsync();
+        }
+        // A movie tracked all along under another form of the code: the preview and the dialog say so and link to it.
+        else if (outcome.Existing is null || string.Equals(code, preview?.DvdId, StringComparison.OrdinalIgnoreCase))
+        {
+            // Under this address the page would show the preview again.
+            Nav.NavigateTo(MovieLinks.Movie(code));
+        }
+    }
+
     private Task ReloadAllAsync() => LoadAsync(MovieParts.All);
 
     private async Task LoadAsync(MovieParts parts)
@@ -660,11 +676,6 @@ else
         CloseDialog(MovieDetailDialog.NfoEditor);
         CloseDialog(MovieDetailDialog.NfoConflictReview);
     }
-
-    // The modal's "Add & Download" already created the Movie row (and queued the grab); reload
-    // switches this same page from the preview branch to the normal tracked detail view, same as
-    // adding the release from the preview's toolbar.
-    private async Task OnPreviewMovieAdded(Movie _) => await LoadAsync(MovieParts.All);
 
     private void OpenVideoPlayerModal() => OpenVideoPlayerAt(null);
 

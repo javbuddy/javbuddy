@@ -68,24 +68,59 @@ public class ApiOperationsTests
 
     [Theory]
     [InlineData(" ABP-001 ", "ABP-001")]
-    [InlineData("abp1", "abp1")]
-    public void ValidateCode_TrimsAGoodCode(string code, string expected) =>
-        Assert.Equal(expected, ApiMovieWriteOperations.ValidateCode(code).Value);
+    [InlineData("hrbp00511", "hrbp00511")]
+    [InlineData("118ABW-001", "118ABW-001")]
+    [InlineData("carib-010120-001", "carib-010120-001")]
+    [InlineData("FC2-PPV-1234567", "FC2-PPV-1234567")]
+    public async Task ValidateCode_TrimsAGoodCode(string code, string expected) =>
+        Assert.Equal(expected, (await ApiMovieWriteOperations.ValidateCodeAsync(code, Library(), default)).Value);
+
+    private static ILibraryCodeMatcher Library(params string[] codes)
+    {
+        var index = new LibraryCodeIndex(codes.Select((code, i) => new TrackedMovieRef(i + 1, code, MovieStatus.Missing)));
+        var matcher = Substitute.For<ILibraryCodeMatcher>();
+        matcher.MatchAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call => index.Match(call.Arg<string?>()));
+        return matcher;
+    }
+
+    /// <summary>Text that is no code is only taken for the code of a movie the library has, and for no other movie that loose
+    /// matching finds.</summary>
+    [Theory]
+    [InlineData("hello world", "HELLO WORLD", true)]
+    [InlineData("Hello-World", "HELLO WORLD", true)]
+    [InlineData("abp1", "ABP-1", true)]
+    [InlineData("ABP-1", "ABP-001", true)]
+    [InlineData("118ABP-1", "ABP-1", true)]
+    [InlineData("hello world", "HELLO-010", false)]
+    [InlineData("summer-best 10", "SUMMER-010", false)]
+    [InlineData("summer-best10", "SUMMER-010", false)]
+    [InlineData("summer 10", "SUMMER-010", false)]
+    [InlineData("summer-hd", "SUMMER", false)]
+    [InlineData("ABP-1", "ABP-010", false)]
+    public async Task ValidateCode_TakesAnUnusualCode_OnlyOfThatTrackedMovie(string text, string tracked, bool taken) =>
+        Assert.Equal(taken, (await ApiMovieWriteOperations.ValidateCodeAsync(text, Library(tracked), default)).IsSuccess);
 
     [Theory]
     [InlineData(null)]
     [InlineData("  ")]
     [InlineData("---")]
+    [InlineData("hello world")]
+    [InlineData("summer2024 best")]
+    [InlineData("HRBP")]
     [InlineData("A12345678901234567890123456789012345678901234567890")]
-    public void ValidateCode_RejectsANonCode(string? code) =>
-        Assert.Equal(ApiErrorKind.Invalid, ApiMovieWriteOperations.ValidateCode(code).Error!.Kind);
+    public async Task ValidateCode_RejectsANonCode(string? code) =>
+        Assert.Equal(ApiErrorKind.Invalid, (await ApiMovieWriteOperations.ValidateCodeAsync(code, Library(), default)).Error!.Kind);
+
+    [Fact]
+    public async Task ValidateCode_OtherText_IsRefusedWithAnExample() =>
+        Assert.Equal(["\"hello world\" isn't a release code. Send one like VLVO-135."], (await ApiMovieWriteOperations.ValidateCodeAsync("hello world", Library(), default)).Error!.FieldErrors!["code"]);
 
     [Fact]
     public async Task AddAsync_AnInvalidCode_NeverReachesTheService()
     {
         var adds = Substitute.For<IMovieAddService>();
 
-        var outcome = await ApiMovieWriteOperations.AddAsync("  ", adds, default);
+        var outcome = await ApiMovieWriteOperations.AddAsync("  ", adds, Library(), default);
 
         Assert.Equal(ApiErrorKind.Invalid, outcome.Error!.Kind);
         await adds.DidNotReceiveWithAnyArgs().AddIfNotTrackedAsync(default!, default);
@@ -361,7 +396,7 @@ public class ApiOperationsTests
             System.Text.Json.JsonSerializer.SerializeToElement(new { title = "New" }), createMissingNfo: true, movies, details, default);
 
     private static McpMovieWriteTools MovieTools(IMovieService movies, IMovieDetailQueryService details, ApiHandoffCache? handoffs = null) => new(
-        Substitute.For<IMovieAddService>(), movies, details, Substitute.For<IMovieCleanupService>(), Substitute.For<IMovieRescanService>(),
+        Substitute.For<IMovieAddService>(), Library(), movies, details, Substitute.For<IMovieCleanupService>(), Substitute.For<IMovieRescanService>(),
         Substitute.For<IMovieBulkEditService>(), Substitute.For<ITagService>(), Substitute.For<IActorService>(), handoffs ?? new ApiHandoffCache(TimeProvider.System));
 
     private static string TextOf(ModelContextProtocol.Protocol.CallToolResult result) =>

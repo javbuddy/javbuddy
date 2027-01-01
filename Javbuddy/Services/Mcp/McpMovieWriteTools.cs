@@ -20,6 +20,7 @@ namespace Javbuddy.Services.Mcp;
 [McpServerToolType]
 public sealed class McpMovieWriteTools(
     IMovieAddService adds,
+    ILibraryCodeMatcher matcher,
     IMovieService movies,
     IMovieDetailQueryService details,
     IMovieCleanupService cleanup,
@@ -53,12 +54,12 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "add_movie", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieAdd))]
-    [Description("Add a movie to the library by release code, as wanted, looking up its metadata (local library, then javinizer-go). A code the library already tracks (matched ignoring case, hyphens, zero-padding and distributor prefixes) isn't added again: the existing movie comes back with added false.")]
+    [Description("Add a movie to the library by release code, as wanted, looking up its metadata (local library, then javinizer-go). A code the library already tracks (matched ignoring case, hyphens, zero-padding and distributor prefixes) isn't added again: the existing movie comes back with added false. A new movie gets the code in its standard form (hrbp511 becomes HRBP-511).")]
     public async Task<CallToolResult> AddMovie(
         [Description("The release code, e.g. VLVO-135.")] string code,
         CancellationToken ct = default)
     {
-        var outcome = await ApiMovieWriteOperations.AddAsync(code, adds, ct);
+        var outcome = await ApiMovieWriteOperations.AddAsync(code, adds, matcher, ct);
         return !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : await AddedAsync(outcome.Value, details, ct);
     }
 
