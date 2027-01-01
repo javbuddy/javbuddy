@@ -95,8 +95,13 @@ public sealed record TaskDetail(string Slug, string Name, TaskRun? Latest, TaskR
 /// its drive's space. Only a name, never the server path.</summary>
 public sealed record DiskSpaceItem(string Label, long FreeBytes, long TotalBytes, long UsedBytes);
 
-/// <summary>GET /search: the header search's ranked movie and actor matches.</summary>
-public sealed record SearchResponse(IReadOnlyList<SearchMovie> Movies, IReadOnlyList<SearchActor> Actors);
+/// <summary>GET /search: the header search's ranked movie and actor matches, at most <c>take</c> of each.
+/// <c>movieTotal</c> and <c>actorTotal</c> count all matches.</summary>
+public sealed record SearchResponse(
+    IReadOnlyList<SearchMovie> Movies,
+    IReadOnlyList<SearchActor> Actors,
+    int MovieTotal,
+    int ActorTotal);
 
 /// <summary><c>webUrl</c> is the movie's Javbuddy page; <c>posterUrl</c> its poster thumbnail, or null when it has no
 /// metadata.</summary>

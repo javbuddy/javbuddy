@@ -346,6 +346,23 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal(JsonValueKind.Null, actor.GetProperty("imageUrl").ValueKind);
     }
 
+    [Fact]
+    public async Task Search_CountsAllMatches_NotOnlyThoseReturned()
+    {
+        await SeedAsync(db =>
+        {
+            db.Movies.AddRange(Enumerable.Range(1, 3).Select(i => new Movie { Code = $"APITOT-00{i}" }));
+            db.Actors.AddRange(Enumerable.Range(1, 3).Select(i => new Actor { FirstName = $"Apitot{i}", LastName = "Actor" }));
+        });
+
+        var results = await (await factory.CreateApiClient().GetAsync("/api/v1/search?q=apitot&take=2")).JsonAsync();
+
+        Assert.Equal(2, results.GetProperty("movies").GetArrayLength());
+        Assert.Equal(3, results.GetProperty("movieTotal").GetInt32());
+        Assert.Equal(2, results.GetProperty("actors").GetArrayLength());
+        Assert.Equal(3, results.GetProperty("actorTotal").GetInt32());
+    }
+
     [Theory]
     [InlineData("/api/v1/search")]
     [InlineData("/api/v1/search?q=%20")]

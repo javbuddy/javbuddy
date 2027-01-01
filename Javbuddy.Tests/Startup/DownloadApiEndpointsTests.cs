@@ -479,6 +479,8 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         Assert.Equal("APID-2", item.GetProperty("code").GetString());
         Assert.Equal("got", item.GetProperty("previousStatus").GetString());
         Assert.Equal("/movies/APID-2", item.GetProperty("webUrl").GetString());
+        Assert.True(item.GetProperty("deletionId").GetInt32() > 0);
+        Assert.False(item.TryGetProperty("id", out _));
     }
 
     // ---- client torrents and takeover ----

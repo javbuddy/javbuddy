@@ -83,7 +83,7 @@ public sealed class McpDownloadTools(
 
     [McpServerTool(Name = "get_deleted_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<DeletedMovieItem>))]
-    [Description("Movies removed from the library, newest first, with the status each had. Read-only.")]
+    [Description("Movies removed from the library, newest first, with the status each had. deletionId numbers the deletion record: it isn't a movie id, and no tool takes it. Read-only.")]
     public async Task<CallToolResult> GetDeletedMovies(
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,

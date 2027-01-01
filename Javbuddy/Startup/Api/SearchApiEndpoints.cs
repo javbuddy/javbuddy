@@ -11,6 +11,7 @@ public static class SearchApiEndpoints
         api.MapGet("/search", SearchAsync)
             .WithTags("Search")
             .WithSummary("Movies (by code, hyphens and spaces ignored, or title) and actors (by name, Japanese name or alias) matching the text: the movie whose code was given first, then codes and names starting with the text")
+            .WithDescription("movieTotal and actorTotal count all matches, also those take leaves out.")
             .Produces<SearchResponse>()
             .ProducesValidationProblem();
 
