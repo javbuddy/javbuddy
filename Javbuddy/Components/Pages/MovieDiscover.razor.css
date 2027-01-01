@@ -6,6 +6,43 @@
     margin-bottom: 1rem;
 }
 
+/* Beside Scan Now. */
+.discover-view-toggle {
+    margin-left: auto;
+}
+
+/* The swipe view needs a phone's whole height: the heading goes (a screen reader still gets it), and its filter button
+   brings the rest back. */
+@media (max-width: 640.98px) {
+    .discover-page.is-swiping:not(.has-filters-open) .discover-top-bar {
+        margin: 0;
+    }
+
+    .discover-page.is-swiping:not(.has-filters-open) h1 {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .discover-page.is-swiping:not(.has-filters-open) .discover-view-toggle,
+    .discover-page.is-swiping:not(.has-filters-open) .discover-top-bar-actions,
+    .discover-page.is-swiping:not(.has-filters-open) .discover-toolbar {
+        display: none;
+    }
+}
+
+/* A phone's first visit starts with the swipe view, which the server can't know until the page is interactive
+   (MovieDiscover.razor.js asks the same). Until then it doesn't show the grid, only to take it away again. */
+@media (max-width: 640.98px) and (hover: none) {
+    .discover-page.is-undecided .discover-studio-section,
+    .discover-page.is-undecided .discover-logos {
+        visibility: hidden;
+    }
+}
+
 .discover-toolbar {
     display: flex;
     flex-wrap: wrap;

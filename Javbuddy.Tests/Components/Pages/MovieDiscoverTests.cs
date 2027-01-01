@@ -29,6 +29,7 @@ public class MovieDiscoverTests : BunitContext
         Services.AddSingleton<DatabaseMaintenanceGate>();
         Services.AddSingleton<BackgroundJobRunner>();
         Services.AddSingleton<MovieDiscoveryLauncher>();
+        Services.AddSingleton<DiscoverDecisionSaver>();
     }
 
     [Fact]

@@ -7,6 +7,9 @@ public enum DiscoverReleaseFilter { All, Released, Upcoming }
 
 public enum DiscoverSort { ReleaseDate, Found, Code, MyActors }
 
+/// <summary>All releases at once, or one at a time.</summary>
+public enum DiscoverView { Grid, Swipe }
+
 /// <summary>Movies &gt; Discover's filters, sort order and grouping, and what they leave of the scanned releases. The page
 /// holds every release in memory, so this filters there rather than in a query.</summary>
 public sealed class DiscoverFilter
@@ -32,6 +35,9 @@ public sealed class DiscoverFilter
     /// <summary>Shows every studio's jump logo rather than the first few.</summary>
     public bool LogosExpanded { get; set; }
 
+    /// <summary>Null until the user picks one: a phone then starts with the swipe view, anything else with the grid.</summary>
+    public DiscoverView? View { get; set; }
+
     public bool HasActiveFilters =>
         !string.IsNullOrWhiteSpace(Text) || Release != DiscoverReleaseFilter.All || MyActorsOnly || Studios.Count > 0;
 
@@ -50,7 +56,7 @@ public sealed class DiscoverFilter
         Sort = sort;
     }
 
-    /// <summary>Clears every filter; the sort order and grouping stay.</summary>
+    /// <summary>Clears every filter; the sort order, grouping and view stay.</summary>
     public void Clear()
     {
         Text = "";
@@ -63,15 +69,21 @@ public sealed class DiscoverFilter
     /// their releases as one section when not grouped.</summary>
     public List<DiscoveredStudioSection> Apply(IReadOnlyList<DiscoveredStudioSection> sections)
     {
-        var kept = sections
-            .Where(s => Studios.Count == 0 || Studios.Contains(s.SourceName))
-            .Select(s => s with { Candidates = s.Candidates.Where(v => MatchesExceptActors(v) && (!MyActorsOnly || MyActorCount(v) > 0)).ToList() });
+        var kept = Kept(sections);
         if (!GroupByStudio)
         {
             kept = [new DiscoveredStudioSection(CombinedSourceName, "All studios", null, kept.SelectMany(s => s.Candidates).ToList())];
         }
         return kept.Where(s => s.Candidates.Count > 0).Select(s => s with { Candidates = Sorted(s.Candidates) }).ToList();
     }
+
+    /// <summary>The same releases as one list sorted across the studios, whether grouped or not: the swipe view's.</summary>
+    public List<DiscoveredMovieCandidateView> ApplyUngrouped(IReadOnlyList<DiscoveredStudioSection> sections) =>
+        Sorted(Kept(sections).SelectMany(s => s.Candidates));
+
+    private IEnumerable<DiscoveredStudioSection> Kept(IReadOnlyList<DiscoveredStudioSection> sections) => sections
+        .Where(s => Studios.Count == 0 || Studios.Contains(s.SourceName))
+        .Select(s => s with { Candidates = s.Candidates.Where(v => MatchesExceptActors(v) && (!MyActorsOnly || MyActorCount(v) > 0)).ToList() });
 
     /// <summary>How many releases <see cref="MyActorsOnly"/> hides only because the studio credits nobody, so one of them
     /// may still have a tracked actress. 0 while that filter is off.</summary>
@@ -132,7 +144,7 @@ public sealed class DiscoverFilter
         IEnumerable<DiscoveredMovieCandidateView> views, Func<DiscoveredMovieCandidateView, TKey> key, IComparer<TKey>? comparer = null) =>
         SortDescending ? views.OrderByDescending(key, comparer) : views.OrderBy(key, comparer);
 
-    public DiscoverViewState ToViewState() => new(Text, Release, MyActorsOnly, [.. Studios], Sort, SortDescending, GroupByStudio, LogosExpanded);
+    public DiscoverViewState ToViewState() => new(Text, Release, MyActorsOnly, [.. Studios], Sort, SortDescending, GroupByStudio, LogosExpanded, View);
 
     public void Restore(DiscoverViewState state)
     {
@@ -145,6 +157,7 @@ public sealed class DiscoverFilter
         SortDescending = state.SortDescending;
         GroupByStudio = state.GroupByStudio;
         LogosExpanded = state.LogosExpanded;
+        View = state.View;
     }
 }
 
@@ -158,7 +171,8 @@ public sealed record DiscoverViewState(
     DiscoverSort Sort = DiscoverSort.ReleaseDate,
     bool SortDescending = true,
     bool GroupByStudio = true,
-    bool LogosExpanded = false)
+    bool LogosExpanded = false,
+    DiscoverView? View = null)
 {
     public const string CookieName = "javbuddy-discover-view";
 }

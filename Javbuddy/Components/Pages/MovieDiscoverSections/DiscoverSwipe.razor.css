@@ -1,0 +1,605 @@
+.deck {
+    --deck-pull: 0;
+    --deck-actions-height: 7.25rem;
+}
+
+.deck-main {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+}
+
+/* The cover is as large as on the movie's page (MovieDetail.razor.css). */
+.deck-layout {
+    position: relative;
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 1.75rem;
+    align-items: start;
+}
+
+.deck-stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+}
+
+.deck-card {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 8px;
+    background: var(--jb-dark-raised);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.deck-card.is-top {
+    touch-action: pan-y;
+    cursor: grab;
+    transition: transform 0.2s ease-out;
+}
+
+.deck-card.is-top:active {
+    cursor: grabbing;
+}
+
+.deck[data-side="Add"] .deck-card.is-top {
+    box-shadow: 0 0 0 4px rgba(77, 163, 255, var(--deck-pull)), 0 6px 22px rgba(0, 0, 0, 0.35);
+}
+
+.deck[data-side="Dismiss"] .deck-card.is-top {
+    box-shadow: 0 0 0 4px rgba(154, 161, 175, var(--deck-pull)), 0 6px 22px rgba(0, 0, 0, 0.35);
+}
+
+.deck-card.is-next {
+    transform: scale(calc(0.94 + 0.06 * var(--deck-pull)));
+}
+
+.deck-card.is-waiting {
+    opacity: 0;
+}
+
+.deck-card img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: right center;
+    pointer-events: none;
+}
+
+.deck-card img {
+    transition: opacity 0.2s ease;
+}
+
+/* The box stays while its image loads, and the image fades in over it. */
+.deck-stills ::deep .fanart-thumb-btn {
+    background: #e3e6eb;
+}
+
+:root[data-theme="dark"] .deck-stills ::deep .fanart-thumb-btn {
+    background: var(--jb-dark-raised);
+}
+
+.deck-stills ::deep .fanart-thumb {
+    display: block;
+    background: none;
+    transition: transform 0.12s ease, opacity 0.2s ease;
+}
+
+.deck ::deep img.deck-pending {
+    opacity: 0;
+}
+
+.deck-no-cover {
+    color: #adb5bd;
+}
+
+.deck-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    width: 100%;
+}
+
+.deck-action {
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.9rem;
+    padding: 0 0.5rem;
+    border: 1px solid #6c757d;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    white-space: nowrap;
+}
+
+.deck-action:hover {
+    background-color: rgba(127, 127, 127, 0.18);
+}
+
+.deck-action:focus-visible,
+.deck-caption:focus-visible,
+.deck-bar-btn:focus-visible {
+    outline: 2px solid var(--jb-accent);
+    outline-offset: 2px;
+}
+
+.deck-action-icon svg {
+    display: block;
+    width: 1.2rem;
+    height: 1.2rem;
+}
+
+.deck-add {
+    border-color: #1b6ec2;
+    background-color: #1b6ec2;
+    color: #fff;
+}
+
+.deck-add:hover {
+    background-color: #1861ac;
+}
+
+.deck kbd {
+    padding: 0 0.35rem;
+    border: 1px solid currentColor;
+    background: none;
+    color: inherit;
+    font-size: 0.75rem;
+    opacity: 0.8;
+}
+
+.deck[data-pull="Add"] .deck-add {
+    background-color: #4da3ff;
+    color: #10131a;
+}
+
+.deck[data-pull="Dismiss"] .deck-dismiss {
+    background-color: #dfe2e8;
+    color: #10131a;
+}
+
+.deck-details {
+    min-width: 0;
+}
+
+.deck-details-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.deck-details-code {
+    margin: 0;
+    font-size: 1.8rem;
+    font-weight: 700;
+}
+
+.deck-upcoming-badge {
+    background-color: #6f42c1;
+    color: #fff;
+    font-weight: 400;
+}
+
+.deck-details-title {
+    margin: 0.5rem 0;
+    font-size: 1.2rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.deck-details-meta {
+    margin-bottom: 0.5rem;
+    color: var(--jb-muted);
+}
+
+.deck-details-cast {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+}
+
+.deck-details-cast a {
+    font-weight: 600;
+}
+
+.deck-stills {
+    margin-top: 1.1rem;
+}
+
+/* Most releases have 10 or 20 stills: two or four full rows. No wider than lets four rows end with the window. */
+.deck-stills ::deep .fanart-thumb-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    max-width: max(36rem, calc((100vh - 27rem) * 20 / 9));
+}
+
+.deck-undo-row {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.deck-undo-row .btn {
+    flex: none;
+}
+
+/* Two lines at most, no higher than the button. */
+.deck-undo-row span {
+    display: -webkit-box;
+    overflow: hidden;
+    line-height: 1.2;
+    text-align: right;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.deck-end-title {
+    font-size: 1.5rem;
+}
+
+.deck-end-added {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-width: 34rem;
+    padding: 0;
+    list-style: none;
+}
+
+.deck-end-added li {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.deck-end-added img,
+.deck-end-no-cover {
+    flex: none;
+    width: 2.4rem;
+    height: 3.6rem;
+    border-radius: 3px;
+    background: var(--jb-dark-raised);
+    object-fit: cover;
+    object-position: right center;
+}
+
+.deck-end-name {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--jb-muted);
+    font-size: 0.9rem;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.deck-end-actions {
+    display: flex;
+    gap: 0.6rem;
+    margin-top: 1rem;
+}
+
+:root[data-theme="dark"] .deck-details-meta,
+:root[data-theme="dark"] .deck-end-name {
+    color: var(--jb-dark-muted);
+}
+
+/* A card on its way out goes over the details, not under them. Only here: on a phone the details lie over the cover. */
+@media (min-width: 641px) {
+    /* From the sidebar to the window's edge: a card dragged past that would make the page wider. */
+    .deck {
+        container-type: inline-size;
+        margin: 0 -2rem;
+        padding: 0 2rem;
+        overflow-x: clip;
+    }
+
+    .deck-main {
+        position: relative;
+        z-index: 1;
+    }
+}
+
+/* Where the movie's page makes its cover smaller too. */
+@container (max-width: 900px) {
+    .deck-layout {
+        grid-template-columns: minmax(140px, 35%) minmax(0, 1fr);
+        gap: 1.25rem;
+    }
+
+    /* No room for the text beside Undo either; a screen reader still gets it. */
+    .deck kbd,
+    .deck-undo-row span {
+        display: none;
+    }
+
+    .deck-stills ::deep .fanart-thumb-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        max-width: none;
+    }
+}
+
+/* A phone's parts. */
+.deck-bar,
+.deck-title,
+.deck-caption,
+.deck-details-close {
+    display: none;
+}
+
+@media (max-width: 640.98px) {
+    /* To the window's edges, and no further: a card dragged past them would make the page wider. */
+    .deck {
+        margin: 0 -0.75rem;
+        padding: 0 0.75rem;
+        overflow-x: clip;
+    }
+
+    .deck-bar {
+        display: flex;
+        align-items: center;
+        height: 2.75rem;
+        margin-bottom: 0.4rem;
+    }
+
+    .deck-bar-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.35rem;
+        min-height: 2.75rem;
+        padding: 0 0.4rem;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: inherit;
+        font-size: 0.875rem;
+        white-space: nowrap;
+    }
+
+    .deck-bar-btn:disabled {
+        opacity: 0.4;
+    }
+
+    .deck-bar-icon {
+        width: 2.6rem;
+        padding: 0;
+    }
+
+    .deck-bar-icon.is-active {
+        color: var(--jb-accent);
+    }
+
+    .deck-left {
+        flex: 1;
+        color: var(--jb-muted);
+        font-size: 0.875rem;
+        text-align: center;
+        white-space: nowrap;
+    }
+
+    :root[data-theme="dark"] .deck-left {
+        color: var(--jb-dark-muted);
+    }
+
+    .deck-layout {
+        display: block;
+    }
+
+    .deck-main {
+        gap: 0;
+    }
+
+    /* Header, page padding, the bar, the title and the buttons come off the window's height. */
+    .deck-stage {
+        width: min(100%, max(11rem, calc((100svh - 3.25rem - 1.1rem - 3.15rem - 3.5rem - var(--deck-actions-height)) * 2 / 3)));
+    }
+
+    /* Two lines, used or not: the cover and the buttons stay where they are from card to card. */
+    .deck-title {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 2.5rem;
+        margin-top: 0.75rem;
+        font-size: 0.94rem;
+        line-height: 1.25rem;
+        text-align: center;
+    }
+
+    .deck-title span {
+        display: -webkit-box;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+
+    .deck-actions {
+        flex-wrap: nowrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0;
+        height: var(--deck-actions-height);
+    }
+
+    .deck-action,
+    .deck-action:hover,
+    .deck[data-pull] .deck-action {
+        flex: none;
+        flex-direction: column;
+        gap: 0.3rem;
+        width: 5.25rem;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font-size: 0.875rem;
+    }
+
+    .deck-action.deck-skip,
+    .deck-actions kbd {
+        display: none;
+    }
+
+    .deck-action-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 3.9rem;
+        height: 3.9rem;
+        border: 2px solid var(--jb-dark-muted);
+        border-radius: 50%;
+    }
+
+    .deck-action-icon svg {
+        width: 1.7rem;
+        height: 1.7rem;
+    }
+
+    .deck-add .deck-action-icon {
+        border-color: #1b6ec2;
+        background-color: #1b6ec2;
+        color: #fff;
+    }
+
+    .deck[data-pull="Add"] .deck-add .deck-action-icon {
+        background-color: #4da3ff;
+        color: #10131a;
+    }
+
+    .deck[data-pull="Dismiss"] .deck-dismiss .deck-action-icon {
+        background-color: #dfe2e8;
+        color: #10131a;
+    }
+
+    .deck-caption {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.1rem;
+        min-width: 0;
+        min-height: 6rem;
+        padding: 0 0.25rem;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: inherit;
+    }
+
+    .deck-caption-code {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-size: 1.1rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .deck-caption-line {
+        max-width: 100%;
+        overflow: hidden;
+        color: var(--jb-muted);
+        font-size: 0.8rem;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    :root[data-theme="dark"] .deck-caption-line {
+        color: var(--jb-dark-muted);
+    }
+
+    .deck-caption-cast {
+        display: flex;
+        gap: 0.35rem;
+        max-width: 100%;
+        font-size: 0.875rem;
+    }
+
+    .deck-caption-lead {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .deck-caption-lead.is-tracked {
+        color: var(--bs-link-color);
+        font-weight: 600;
+    }
+
+    .deck-caption-more {
+        flex: none;
+        padding: 0 0.5rem;
+        border-radius: 1rem;
+        background: rgba(127, 127, 127, 0.25);
+    }
+
+    /* Over the cover and the title, clear of the buttons. No z-index: the image viewer opens from inside it, and would
+       then stay below the app's header. */
+    .deck-details {
+        display: none;
+    }
+
+    .deck-details.is-open {
+        position: absolute;
+        right: -0.75rem;
+        bottom: var(--deck-actions-height);
+        left: -0.75rem;
+        display: block;
+        max-width: none;
+        max-height: calc(100% - var(--deck-actions-height));
+        padding: 0.5rem 1rem 1rem;
+        overflow-y: auto;
+        border-top: 1px solid var(--jb-border);
+        border-radius: 12px 12px 0 0;
+        background: #fff;
+        box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.25);
+    }
+
+    :root[data-theme="dark"] .deck-details.is-open {
+        border-top-color: var(--jb-dark-border-strong);
+        background: var(--jb-dark-surface);
+    }
+
+    .deck-details-close {
+        display: inline-flex;
+        margin-left: auto;
+    }
+
+    .deck-details-code {
+        font-size: 1.25rem;
+    }
+
+    .deck-details-title {
+        font-size: 1.06rem;
+    }
+
+    .deck-stills ::deep .fanart-thumb-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        max-width: none;
+    }
+
+    .deck-undo-row {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .deck-card.is-top {
+        transition: none;
+    }
+}

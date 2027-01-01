@@ -1,5 +1,6 @@
 using Javbuddy.Components.Pages.MovieDiscoverSections;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.MovieDiscovery;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDiscoverSections;
@@ -135,5 +136,27 @@ public class DiscoverFilterTests
         restored.Clear();
         Assert.False(restored.HasActiveFilters);
         Assert.Equal((DiscoverSort.Code, false, false), (restored.Sort, restored.SortDescending, restored.GroupByStudio));
+    }
+
+    [Fact]
+    public void ApplyUngrouped_SortsAcrossStudios_WithoutLosingTheGrouping()
+    {
+        var filter = new DiscoverFilter { MyActorsOnly = true };
+
+        Assert.Equal(["ABCD-002", "SIVR-501"], filter.ApplyUngrouped(Sections).Select(v => v.Candidate.Code));
+        Assert.Equal(2, filter.Apply(Sections).Count);
+    }
+
+    [Fact]
+    public void TheView_IsKept_AndACookieFromBeforeItHasNone()
+    {
+        var filter = new DiscoverFilter { View = DiscoverView.Swipe };
+        var restored = new DiscoverFilter();
+        restored.Restore(filter.ToViewState());
+        restored.Clear();
+        Assert.Equal(DiscoverView.Swipe, restored.View);
+
+        var old = JsonCookieState.TryParse<DiscoverViewState>("""{"Text":"x","Sort":2,"GroupByStudio":false}""");
+        Assert.Equal((null, DiscoverSort.Code), (old!.View, old.Sort));
     }
 }

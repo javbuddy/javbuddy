@@ -15,7 +15,7 @@ internal sealed class ScreenshotBrowser(IBrowser browser, string address, string
     private static readonly Dictionary<string, DemoMovie> ByCode =
         DemoData.Owned.Concat(DemoData.Wanted).Concat(DemoData.Untracked).Concat(DemoData.Discovered).ToDictionary(m => m.Code);
 
-    private static readonly Regex CodeInAddress = new(@"(?<code>[A-Z]{4}-\d{3})(-still-(?<still>\d))?", RegexOptions.Compiled);
+    private static readonly Regex CodeInAddress = new(@"(?<code>[A-Z]{4}-\d{3})(-still-(?<still>\d+))?", RegexOptions.Compiled);
 
     private static readonly string[] LocalPaths = [Path.GetTempPath().TrimEnd('/'), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)];
 

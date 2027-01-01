@@ -6,16 +6,21 @@
 @inject IMovieDiscoveryService DiscoveryService
 @inject IDiscoverySettingsService DiscoverySettings
 @inject MovieDiscoveryLauncher Launcher
+@inject DiscoverDecisionSaver DecisionSaver
 @inject IJSRuntime JS
 @inject IServiceProvider ServiceProvider
 @inject ILogger<MovieDiscover> Logger
 @rendermode InteractiveServer
-@implements IDisposable
+@implements IAsyncDisposable
 
 <PageTitle>Discover · Javbuddy</PageTitle>
 
+<div class="discover-page @(Swiping ? "is-swiping" : "") @(filtersOpen ? "has-filters-open" : "") @(filter.View is null && !viewChecked ? "is-undecided" : "")">
 <div class="discover-top-bar">
     <h1 class="mb-0">Discover</h1>
+    <div class="discover-view-toggle">
+        <StatusFilterButtonGroup Options="ViewOptions" />
+    </div>
     <div class="discover-top-bar-actions">
         @if (Launcher.IsRunning)
         {
@@ -51,7 +56,10 @@
 
 @if (errorMessage is not null)
 {
-    <div class="alert alert-danger mt-3" style="max-width: 900px;">@errorMessage</div>
+    <div class="alert alert-danger alert-dismissible mt-3" style="max-width: 900px;">
+        @errorMessage
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => errorMessage = null"></button>
+    </div>
 }
 
 @* No message for a cancelled scan: Scan Now being back says it, and the sidebar mentions it for a moment. *@
@@ -65,7 +73,7 @@
 }
 
 @* While the releases load, the toolbar already renders (docs/ui-guidelines.md, "Loading states"). *@
-@if (sections is not { Count: 0 })
+@if (sections is not { Count: 0 } || Swiping)
 {
     <div class="discover-toolbar">
         <input type="search"
@@ -115,12 +123,15 @@
                         }
                     </button>
                 }
-                <div class="sort-dropdown-divider"></div>
-                <DropdownToggleItem Label="Group by studio" Active="filter.GroupByStudio" Pressed="filter.GroupByStudio"
-                                    OnClick="() => ApplyAsync(() => filter.GroupByStudio = !filter.GroupByStudio)" />
+                @if (!Swiping)
+                {
+                    <div class="sort-dropdown-divider"></div>
+                    <DropdownToggleItem Label="Group by studio" Active="filter.GroupByStudio" Pressed="filter.GroupByStudio"
+                                        OnClick="() => ApplyAsync(() => filter.GroupByStudio = !filter.GroupByStudio)" />
+                }
             </DropdownMenuButton>
         </div>
-        @if (sections is not null && filter.HasActiveFilters)
+        @if (sections is not null && filter.HasActiveFilters && !Swiping)
         {
             <span class="discover-filter-summary text-muted small">
                 @shown.Sum(s => s.Candidates.Count) of @(sections.Sum(s => s.Candidates.Count))@(filter.CountHiddenWithoutCast(sections) is > 0 and var withoutCast ? $" · {withoutCast} hidden with no actress listed" : "")
@@ -130,7 +141,7 @@
     </div>
 }
 
-@if (filter.GroupByStudio && shown.Where(s => s.Logo is not null).ToList() is { Count: > 0 } logoSections)
+@if (!Swiping && filter.GroupByStudio && shown.Where(s => s.Logo is not null).ToList() is { Count: > 0 } logoSections)
 {
     <nav class="discover-logos" aria-label="Jump to a studio">
         <div class="discover-logo-row @(filter.LogosExpanded ? "is-expanded" : "")">
@@ -155,7 +166,22 @@
     </nav>
 }
 
-@if (sections is null)
+@if (Swiping && sections is not null)
+{
+    <KeepFocus>
+        <DiscoverSwipe Deck="deck"
+                       OnMove="MoveDeck"
+                       OnUndo="deck.Undo"
+                       FiltersActive="filter.HasActiveFilters"
+                       FiltersOpen="filtersOpen"
+                       OnToggleFilters="() => filtersOpen = !filtersOpen"
+                       OnResetFilters="ClearFiltersAsync"
+                       OnShowGrid="() => SetViewAsync(DiscoverView.Grid)"
+                       CanScan="discoveryEnabled && !Launcher.IsRunning"
+                       OnScan="Scan" />
+    </KeepFocus>
+}
+else if (sections is null)
 {
     @* Still loading: a studio section's frame with empty cards (docs/ui-guidelines.md, "Loading states"). *@
     <div class="discover-studio-section" aria-busy="true">
@@ -290,7 +316,8 @@ else
                   OnClose="CloseGallery" />
 }
 
-@if (recentlyAdded.Count > 0)
+@* The swipe view lists them itself, at its end. *@
+@if (recentlyAdded.Count > 0 && !Swiping)
 {
     <h2 class="discover-section-title">Added this session</h2>
     <ul class="discover-result-list">
@@ -300,6 +327,7 @@ else
         }
     </ul>
 }
+</div>
 
 @code {
     // Every release awaiting a decision, by studio; null while they load. The page shows what the filters leave of it.
@@ -311,6 +339,14 @@ else
     // What the search box holds; it becomes filter.Text once typing pauses.
     private string typedText = "";
     private PrerenderedViewState<DiscoverViewState>? viewState;
+    private readonly DiscoverDeck deck = new();
+    private readonly JsModule jsModule = new("./Components/Pages/MovieDiscover.razor.js");
+    // The heading and the toolbar, which the swipe view puts away on a phone.
+    private bool filtersOpen;
+    // Whether the browser has said if this is a phone.
+    private bool viewChecked;
+    // The decisions saved from this page: a load that read one just before it was saved would bring it back.
+    private readonly HashSet<int> saved = [];
     private int? addingCandidateId;
     private int? dismissingCandidateId;
     private string? errorMessage;
@@ -350,6 +386,80 @@ else
         typedText = filter.Text;
         discoveryEnabled = await DiscoverySettings.IsAnyEnabledAsync();
         await LoadCandidatesAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || filter.View is not null) return;
+        try
+        {
+            var module = await jsModule.ImportAsync(JS);
+            if (await module.InvokeAsync<bool>("isPhone") && filter.View is null) await SetViewAsync(DiscoverView.Swipe);
+        }
+        catch (JSDisconnectedException)
+        {
+            return;
+        }
+        finally
+        {
+            viewChecked = true;
+        }
+        StateHasChanged();
+    }
+
+    private bool Swiping => filter.View == DiscoverView.Swipe;
+
+    private IReadOnlyList<FilterButtonOption> ViewOptions => [ViewOption("Grid", DiscoverView.Grid), ViewOption("Swipe", DiscoverView.Swipe)];
+
+    private FilterButtonOption ViewOption(string label, DiscoverView value) =>
+        new(label, (filter.View ?? DiscoverView.Grid) == value, EventCallback.Factory.Create(this, () => SetViewAsync(value)));
+
+    private Task SetViewAsync(DiscoverView view)
+    {
+        menus.Close();
+        filtersOpen = false;
+        SaveDecision(deck.Release());
+        return ApplyAsync(() => filter.View = view);
+    }
+
+    private void MoveDeck(DeckMove move) => SaveDecision(deck.Move(move));
+
+    /// <summary>Saves a decision the deck no longer holds back, without waiting for it.</summary>
+    private void SaveDecision(DeckStep? step)
+    {
+        if (step is null) return;
+
+        RemoveCandidate(step.Id);
+        _ = SaveDecisionAsync(step);
+    }
+
+    private async Task SaveDecisionAsync(DeckStep step)
+    {
+        var (code, title) = (step.View.Candidate.Code, step.View.Candidate.Title);
+        string? error = null;
+        var succeeded = await UiGuard.RunAsync(async () =>
+        {
+            if (step.Move == DeckMove.Add)
+            {
+                var outcome = await DecisionSaver.AddAsync(step.Id);
+                if (outcome is { Existing: null }) recentlyAdded.Add((code, title));
+            }
+            else
+            {
+                await DecisionSaver.DismissAsync(step.Id);
+            }
+            saved.Add(step.Id);
+        }, Logger, e => error = e, $"Failed to {(step.Move == DeckMove.Add ? "add" : "dismiss")} {code}");
+        if (disposed) return;
+
+        if (!succeeded)
+        {
+            // Its card comes back with the reload.
+            deck.Forget(step);
+            await UiGuard.RunAsync(LoadCandidatesAsync, Logger, e => errorMessage = e, "Could not load the releases");
+            errorMessage = error ?? errorMessage;
+        }
+        StateHasChanged();
     }
 
     private IReadOnlyList<FilterButtonOption> ReleaseOptions =>
@@ -393,6 +503,12 @@ else
     {
         shown = filter.Apply(sections ?? []);
         sectionWindows = new();
+        LoadDeck(keepCurrent: false);
+    }
+
+    private void LoadDeck(bool keepCurrent)
+    {
+        if (Swiping) deck.Load(filter.ApplyUngrouped(sections ?? []), keepCurrent);
     }
 
     private async Task OnTextInput(string? value)
@@ -432,10 +548,14 @@ else
     {
         loadedScan = Launcher.CompletedScans;
         var version = ++loadVersion;
+        // Before and after: one saved meanwhile may have been read as it was.
+        var saving = DecisionSaver.Saving;
         var found = await DiscoveryService.GetCandidateSectionsAsync();
         if (version != loadVersion) return;
-        sections = found.ToList();
-        ShowFiltered();
+        sections = WithoutCandidates(found, saving.Union(DecisionSaver.Saving).Union(saved).ToHashSet());
+        shown = filter.Apply(sections);
+        sectionWindows = new();
+        LoadDeck(keepCurrent: true);
     }
 
     private GridWindow WindowFor(DiscoveredStudioSection section) =>
@@ -466,10 +586,7 @@ else
     {
         if (sections is null) return;
 
-        sections = sections
-            .Select(s => s with { Candidates = s.Candidates.Where(v => v.Candidate.Id != candidateId).ToList() })
-            .Where(s => s.Candidates.Count > 0)
-            .ToList();
+        sections = WithoutCandidates(sections, new HashSet<int> { candidateId });
         shown = filter.Apply(sections);
 
         // The section that lost a card may now be shorter than its window reaches.
@@ -480,6 +597,11 @@ else
                 window.Start, window.Count, sectionColumns.GetValueOrDefault(section.SourceName, 1), section.Candidates.Count);
         }
     }
+
+    private static List<DiscoveredStudioSection> WithoutCandidates(IReadOnlyList<DiscoveredStudioSection> sections, IReadOnlySet<int> candidateIds) => sections
+        .Select(s => s with { Candidates = s.Candidates.Where(v => !candidateIds.Contains(v.Candidate.Id)).ToList() })
+        .Where(s => s.Candidates.Count > 0)
+        .ToList();
 
     private void Scan() => Launcher.TryScan();
 
@@ -510,6 +632,8 @@ else
                 recentlyAdded.Add((candidate.Code, candidate.Title));
             }
             RemoveCandidate(candidate.Id);
+            // The user may have switched to the swipe view meanwhile.
+            LoadDeck(keepCurrent: true);
         }, Logger, e => errorMessage = e, $"Failed to add {candidate.Code}");
         addingCandidateId = null;
     }
@@ -521,15 +645,19 @@ else
         {
             await DiscoveryService.DismissCandidateAsync(candidate.Id);
             RemoveCandidate(candidate.Id);
+            LoadDeck(keepCurrent: true);
         }, Logger, e => errorMessage = e, $"Failed to dismiss {candidate.Code}");
         dismissingCandidateId = null;
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
+        // The user left, or the connection was lost for good.
+        SaveDecision(deck.Release());
         disposed = true;
         Launcher.Changed -= OnLauncherChanged;
         textDebouncer.Dispose();
         viewState?.Dispose();
+        await jsModule.DisposeAsync();
     }
 }

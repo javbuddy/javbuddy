@@ -1,0 +1,263 @@
+@using Javbuddy.Models
+@using Javbuddy.Services.MovieDiscovery
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* Discover's releases one at a time: swipe right to add, left to dismiss. The page owns the deck and saves its decisions;
+   this shows it and reports the moves. The dragging itself is DiscoverSwipe.razor.js's. Nothing is printed on the cover. *@
+<div class="deck" @ref="root">
+    @* A phone's only toolbar: the page's heading and filters are hidden there (MovieDiscover.razor.css). *@
+    <div class="deck-bar">
+        <button type="button" class="deck-bar-btn deck-undo" disabled="@(Deck.Last is null)" @onclick="OnUndo">@UndoIcon Undo last</button>
+        <span class="deck-left">@Deck.Left left</span>
+        @if (card is not null)
+        {
+            <button type="button" class="deck-bar-btn" data-deck-move="Skip" @onclick="() => MoveAsync(DeckMove.Skip, card.Id)">@SkipIcon Skip</button>
+        }
+        <button type="button" class="deck-bar-btn deck-bar-icon @(FiltersActive ? "is-active" : "")" aria-label="Filter and sort" title="Filter and sort"
+                aria-expanded="@(FiltersOpen ? "true" : "false")" @onclick="OnToggleFilters">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
+        </button>
+        <button type="button" class="deck-bar-btn deck-bar-icon" aria-label="Show as grid" title="Show as grid" @onclick="OnShowGrid">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" /></svg>
+        </button>
+    </div>
+    <p class="visually-hidden" role="status">@Announcement</p>
+
+    @if (card is not null)
+    {
+        <div class="deck-layout">
+            <div class="deck-main">
+                <div class="deck-stage">
+                    @* The one below shows while this one is dragged away; the others only load their covers ahead. *@
+                    @for (var i = top.Count - 1; i >= 0; i--)
+                    {
+                        var candidate = top[i].Candidate;
+                        <div class="deck-card @(i == 0 ? "is-top" : i == 1 ? "is-next" : "is-waiting")" data-deck-card="@candidate.Id" aria-hidden="@(i == 0 ? null : "true")" @key="candidate.Id">
+                            @if (candidate.CoverImageUrl is { Length: > 0 } cover)
+                            {
+                                <img src="@cover" alt="@candidate.Title" draggable="false" fetchpriority="@(i == 0 ? "high" : "low")" />
+                            }
+                            else
+                            {
+                                <span class="deck-no-cover">No cover</span>
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="deck-title"><span>@card.Title</span></div>
+                <div class="deck-actions">
+                    <button type="button" class="deck-action deck-dismiss" data-deck-move="Dismiss" @onclick="() => MoveAsync(DeckMove.Dismiss, card.Id)">
+                        <span class="deck-action-icon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></span>
+                        Dismiss <kbd>←</kbd>
+                    </button>
+                    <button type="button" class="deck-action deck-skip" data-deck-move="Skip" @onclick="() => MoveAsync(DeckMove.Skip, card.Id)">Skip <kbd>↑</kbd></button>
+                    <button type="button" class="deck-caption" aria-expanded="@(detailsOpen ? "true" : "false")" @onclick="() => detailsOpen = !detailsOpen">
+                        <span class="deck-caption-code">@card.Code
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+                        </span>
+                        <span class="deck-caption-line">@card.Studio</span>
+                        <span class="deck-caption-line">@ReleaseText</span>
+                        @if (cast.Count > 0)
+                        {
+                            <span class="deck-caption-cast">
+                                <span class="deck-caption-lead @(cast[0].ActorId is null ? "" : "is-tracked")">@NameOf(cast[0])</span>
+                                @if (cast.Count > 1)
+                                {
+                                    <span class="deck-caption-more">+@(cast.Count - 1)</span>
+                                }
+                            </span>
+                        }
+                    </button>
+                    <button type="button" class="deck-action deck-add" data-deck-move="Add" @onclick="() => MoveAsync(DeckMove.Add, card.Id)">
+                        <span class="deck-action-icon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></span>
+                        Add <kbd>→</kbd>
+                    </button>
+                </div>
+            </div>
+
+            @* Beside the cover; on a phone a panel over it, opened from the caption. *@
+            <section class="deck-details @(detailsOpen ? "is-open" : "")" aria-label="Details">
+                <div class="deck-details-head">
+                    <h2 class="deck-details-code">@card.Code</h2>
+                    @if (card.IsUpcoming)
+                    {
+                        <span class="badge deck-upcoming-badge">Upcoming</span>
+                    }
+                    @* Up here it is in view in a low window too, and no release's details move it. *@
+                    <div class="deck-undo-row">
+                        <span class="text-muted small">@Message</span>
+                        <button type="button" class="btn btn-outline-secondary deck-undo" disabled="@(Deck.Last is null)" @onclick="OnUndo">@UndoIcon Undo last <kbd>Z</kbd></button>
+                    </div>
+                    <button type="button" class="deck-bar-btn deck-bar-icon deck-details-close" aria-label="Close details" @onclick="() => detailsOpen = false">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                    </button>
+                </div>
+                <p class="deck-details-title">@card.Title</p>
+                <p class="deck-details-meta">@card.Studio · @ReleaseText</p>
+                @if (cast.Count > 0)
+                {
+                    <div class="deck-details-cast">
+                        @foreach (var actress in cast)
+                        {
+                            if (actress.ActorId is not null)
+                            {
+                                <a href="@($"/actors/{Uri.EscapeDataString(actress.ActorDisplayName!)}")">@actress.ActorDisplayName</a>
+                            }
+                            else
+                            {
+                                <span>@actress.Name</span>
+                            }
+                        }
+                    </div>
+                }
+                @* The next release's stills are loaded while this one is looked at (DiscoverSwipe.razor.js). *@
+                <div class="deck-stills" data-ahead="@StillsAhead">
+                    <MovieGallery @key="card.Id" ThumbUrls="card.GalleryImageUrls" CardWrapper="false" />
+                </div>
+            </section>
+        </div>
+    }
+    else
+    {
+        <div class="deck-end">
+            @if (!Deck.HasDecisions)
+            {
+                @if (FiltersActive)
+                {
+                    <p class="text-muted">No releases match the selected filters. <ResetFiltersLink OnReset="OnResetFilters" /></p>
+                }
+                else
+                {
+                    <p class="text-muted">Nothing new right now — run a scan, or check back after next week's automatic scan.</p>
+                }
+            }
+            else
+            {
+                <h2 class="deck-end-title">All caught up</h2>
+                <p class="text-muted">@added.Count added, @Deck.DismissedCount dismissed.@(FiltersActive ? " The filters may hide more releases." : "")
+                    @if (FiltersActive)
+                    {
+                        <ResetFiltersLink OnReset="OnResetFilters" />
+                    }
+                </p>
+                @if (added.Count > 0)
+                {
+                    <ul class="deck-end-added" aria-label="Added">
+                        @foreach (var view in added)
+                        {
+                            <li @key="view.Candidate.Id">
+                                @if (view.Candidate.CoverImageUrl is { Length: > 0 } cover)
+                                {
+                                    <img src="@cover" alt="" loading="lazy" />
+                                }
+                                else
+                                {
+                                    <span class="deck-end-no-cover"></span>
+                                }
+                                <span><strong>@view.Candidate.Code</strong><span class="deck-end-name">@view.Candidate.Title</span></span>
+                            </li>
+                        }
+                    </ul>
+                }
+            }
+            <div class="deck-end-actions">
+                <button type="button" class="btn btn-primary" disabled="@(!CanScan)" @onclick="OnScan">Scan Now</button>
+                @if (Deck.Last is not null)
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="OnUndo">Undo last</button>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>Only read here; the page makes the moves.</summary>
+    [Parameter, EditorRequired] public DiscoverDeck Deck { get; set; } = default!;
+
+    [Parameter, EditorRequired] public EventCallback<DeckMove> OnMove { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnUndo { get; set; }
+
+    /// <summary>Whether a filter hides some of the releases.</summary>
+    [Parameter] public bool FiltersActive { get; set; }
+
+    /// <summary>Whether the page shows its filters, on a phone.</summary>
+    [Parameter] public bool FiltersOpen { get; set; }
+
+    [Parameter] public EventCallback OnToggleFilters { get; set; }
+    [Parameter] public EventCallback OnResetFilters { get; set; }
+    [Parameter] public EventCallback OnShowGrid { get; set; }
+    [Parameter] public bool CanScan { get; set; }
+    [Parameter] public EventCallback OnScan { get; set; }
+
+    // Studio sites are slow, and a cover is often all it takes to decide.
+    private const int CoversAhead = 5;
+
+    private readonly JsModule jsModule = new("./Components/Pages/MovieDiscoverSections/DiscoverSwipe.razor.js");
+    private ElementReference root;
+    private DotNetObjectReference<DiscoverSwipe>? selfRef;
+    private IReadOnlyList<DiscoveredMovieCandidateView> top = [];
+    private IReadOnlyList<DiscoveredMovieCandidateView> added = [];
+    // The actresses in the library first: a phone's caption only names one.
+    private IReadOnlyList<DiscoveredMovieActress> cast = [];
+    private DiscoveredMovieCandidate? card;
+    private bool detailsOpen;
+
+    protected override void OnParametersSet()
+    {
+        top = Deck.Top(1 + CoversAhead);
+        added = Deck.Current is null ? Deck.Added.ToList() : [];
+        if (Deck.Current?.Candidate.Id != card?.Id) detailsOpen = false;
+        card = Deck.Current?.Candidate;
+        cast = Deck.Current?.Actresses.OrderBy(a => a.ActorId is null).ToList() ?? [];
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        selfRef = DotNetObjectReference.Create(this);
+        await jsModule.BindAsync(JS, "bind", () => [root, selfRef]);
+    }
+
+    private string? StillsAhead => top.Count > 1 ? string.Join('\n', top[1].Candidate.GalleryImageUrls) : null;
+
+    private string ReleaseText => card?.ReleaseDate is { } date ? DateTimeText.Date(date) : "Date to be announced";
+
+    private string Message => Deck.Last switch
+    {
+        { Move: DeckMove.Add } last => $"{last.View.Candidate.Code} added",
+        { Move: DeckMove.Dismiss } last => $"{last.View.Candidate.Code} dismissed",
+        { Move: DeckMove.Skip } last => $"{last.View.Candidate.Code} skipped, it comes back at the end",
+        _ => "",
+    };
+
+    /// <summary>For a screen reader, whose focus stays on the button: also what is in front now.</summary>
+    private string Announcement => string.Join(". ", new[] { Message, card is null ? "" : $"{card.Code}, {card.Title}" }.Where(text => text.Length > 0));
+
+    private static string NameOf(DiscoveredMovieActress actress) => actress.ActorDisplayName ?? actress.Name;
+
+    private RenderFragment UndoIcon => @<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7l-5 5 5 5M4 12h10a5 5 0 0 1 0 10h-2" /></svg>;
+
+    private RenderFragment SkipIcon => @<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5l8 7-8 7zM18 5v14" /></svg>;
+
+    /// <param name="move">What to do with the card.</param>
+    /// <param name="candidateId">The card it was meant for: a second press that overtakes the next render would otherwise
+    /// decide on one the user hasn't seen.</param>
+    private Task MoveAsync(DeckMove move, int candidateId) =>
+        Deck.Current?.Candidate.Id == candidateId ? OnMove.InvokeAsync(move) : Task.CompletedTask;
+
+    /// <summary>A swipe or an arrow key.</summary>
+    [JSInvokable]
+    public Task HandleMove(string move, int candidateId) =>
+        Enum.TryParse<DeckMove>(move, out var parsed) ? MoveAsync(parsed, candidateId) : Task.CompletedTask;
+
+    [JSInvokable]
+    public Task HandleUndo() => OnUndo.InvokeAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        await jsModule.DisposeAsync();
+        selfRef?.Dispose();
+    }
+}

@@ -41,6 +41,9 @@ public interface IMovieDiscoveryService
     Task<MovieAddOutcome> AddCandidateAsync(int candidateId, CancellationToken ct = default);
 
     Task DismissCandidateAsync(int candidateId, CancellationToken ct = default);
+
+    /// <summary>Whether the candidate still waits for a decision.</summary>
+    Task<bool> IsUndecidedAsync(int candidateId, CancellationToken ct = default);
 }
 
 public sealed class MovieDiscoveryService(
@@ -287,6 +290,12 @@ public sealed class MovieDiscoveryService(
         await db.SaveChangesAsync(ct);
 
         return outcome;
+    }
+
+    public async Task<bool> IsUndecidedAsync(int candidateId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.DiscoveredMovieCandidates.AnyAsync(c => c.Id == candidateId && c.Status == DiscoveredMovieStatus.New, ct);
     }
 
     public async Task DismissCandidateAsync(int candidateId, CancellationToken ct = default)
