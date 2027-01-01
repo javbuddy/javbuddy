@@ -54,6 +54,12 @@
     gap: 0.5rem;
 }
 
+/* Beside the counter, so the actions stay at the other end. */
+.gallery-tools {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
 .gallery-close-btn {
     display: flex;
     align-items: center;
@@ -188,7 +194,16 @@
         height: 36px;
     }
 
-    /* The caller's album picker narrows, so Close stays on screen. */
+    /* The tools get a line of their own, below the counter and the actions. */
+    .gallery-topbar-row:has(.gallery-tools) {
+        flex-wrap: wrap;
+    }
+
+    .gallery-tools {
+        order: 1;
+        flex-basis: 100%;
+    }
+
     /* The title takes what the actions leave, but never less than the counter needs; a long actor or album
        name is cut short instead of pushing the counter and Close off screen. */
     .gallery-title-area.has-title {
@@ -205,10 +220,5 @@
 
     .gallery-topbar-actions {
         min-width: 0;
-    }
-
-    .gallery-topbar-actions ::deep select {
-        min-width: 0;
-        flex-shrink: 1;
     }
 }

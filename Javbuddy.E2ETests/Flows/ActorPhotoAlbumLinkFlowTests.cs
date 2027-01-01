@@ -44,7 +44,7 @@ public class ActorPhotoAlbumLinkFlowTests(E2EFixture fixture)
             await FollowAlbumLinkAsync(page);
 
             var gallery = page.Locator(".actor-photo-gallery");
-            await Expect(gallery.Locator(".actor-photo-album-pill.active")).ToHaveTextAsync("Summer Gravure (40)");
+            await Expect(gallery.Locator(".actor-photo-album-title")).ToHaveTextAsync("Summer Gravure 40 photos");
             // Only the rows around the viewport are in the page, so maybe not all 40; the next button says they're not cut.
             await Expect(gallery.Locator(".actor-photo-tile").Nth(10)).ToBeAttachedAsync();
             await Expect(gallery.GetByRole(AriaRole.Button, new() { Name = "Show fewer photos" })).ToBeAttachedAsync();
@@ -63,7 +63,7 @@ public class ActorPhotoAlbumLinkFlowTests(E2EFixture fixture)
             await page.GetByPlaceholder("Filter by actor or album…").WaitForInteractiveAsync();
             await page.FilterActorPhotosAsync(actor.FirstName);
             await FollowAlbumLinkAsync(page);
-            await Expect(gallery.Locator(".actor-photo-album-pill.active")).ToHaveTextAsync("Summer Gravure (40)");
+            await Expect(gallery.Locator(".actor-photo-album-title")).ToHaveTextAsync("Summer Gravure 40 photos");
             await ExpectAtThePhotosAsync(page);
 
             // Going back to the actor's page does restore it, without showing the photos first.

@@ -60,6 +60,10 @@
     [Parameter] public int ActorId { get; set; }
     [Parameter] public string ActorName { get; set; } = string.Empty;
     [Parameter] public IReadOnlyList<ActorPhotoAlbumSummary> Albums { get; set; } = [];
+
+    /// <summary>The album chosen when the dialog opens, the one the user is looking at; null for none.</summary>
+    [Parameter] public int? InitialAlbumId { get; set; }
+
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnUploaded { get; set; }
     private const string AcceptedTypes =
@@ -72,8 +76,15 @@
     private ActorPhotoAlbumSummary? createdAlbum;
     private string? errorMessage;
     private bool uploading;
+    private bool wasShown;
     private int uploadIndex;
     private int uploadedCount;
+
+    protected override void OnParametersSet()
+    {
+        if (Show && !wasShown) selectedAlbumId = InitialAlbumId;
+        wasShown = Show;
+    }
 
     private int UploadPercent => files.Count == 0 ? 0 : 100 * uploadIndex / files.Count;
 

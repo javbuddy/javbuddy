@@ -1,0 +1,134 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* The backdrop comes before the wrapper, not inside it (docs/ui-guidelines.md, "Dropdown convention"). *@
+@if (menuOpen)
+{
+    <div class="dropdown-backdrop actor-album-backdrop" @onclick="() => SetOpenAsync(false)"></div>
+}
+@* The image viewer zooms with the wheel and blocks touch scrolling; the list keeps both for itself. *@
+<div class="sort-dropdown-wrapper actor-album-menu @Class @(menuOpen ? "is-open" : null)" data-zoom-ignore
+     @onwheel:stopPropagation="true" @ontouchmove:stopPropagation="true">
+    @if (Disabled)
+    {
+        <button type="button" class="btn btn-sm btn-outline-secondary" disabled>@Label <span class="sort-dropdown-arrow">▼</span></button>
+    }
+    else
+    {
+        <DropdownMenuButton @ref="menuButton" Label="@Label" ShowMenu="menuOpen" MenuMinWidth="min(20rem, 80vw)"
+                            OnToggle="() => SetOpenAsync(!menuOpen)" OnClose="() => SetOpenAsync(false)">
+            <form class="actor-album-search-row" @onsubmit="SubmitAsync">
+                <input type="text" class="actor-album-search" placeholder="@SearchLabel" aria-label="@SearchLabel" maxlength="100" autocomplete="off"
+                       @ref="searchRef" @bind="searchTerm" @bind:event="oninput" />
+            </form>
+            <div class="actor-album-list">
+                @foreach (var entry in Matches)
+                {
+                    <DropdownToggleItem @key="entry.Selection" Label="@($"{entry.Name} ({entry.PhotoCount})")" Active="entry.Selection == Current" OnClick="() => PickAsync(entry)" />
+                }
+                @if (CanCreate)
+                {
+                    <DropdownToggleItem Class="actor-album-create" Label="@($"Create “{NewName}” and move")" OnClick="CreateAsync" />
+                }
+                else if (Matches.Count == 0)
+                {
+                    <div class="actor-album-empty">No matches.</div>
+                }
+            </div>
+        </DropdownMenuButton>
+    }
+</div>
+
+@code {
+    /// <summary>A button that opens a searchable list of an actor's albums: to show one, or with <see cref="OnCreate"/>
+    /// to move photos to one, which can then be a new one named in the search box. Enter takes the album with that
+    /// name, else the first match, else the new album.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public IEnumerable<ActorAlbumEntry> Entries { get; set; } = [];
+
+    /// <summary>The ticked row: what is shown, or where the photo is.</summary>
+    [Parameter] public ActorAlbumSelection? Current { get; set; }
+
+    /// <summary>Raised with another entry than the current one: picking that only closes the list.</summary>
+    [Parameter, EditorRequired] public EventCallback<ActorAlbumEntry> OnPick { get; set; }
+
+    /// <summary>Raised with the name of an album to make and move to. Without it, the list only offers what exists.</summary>
+    [Parameter] public EventCallback<string> OnCreate { get; set; }
+
+    /// <summary>Raised when the list opens or closes, for a host that handles keys itself.</summary>
+    [Parameter] public EventCallback<bool> OpenChanged { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private readonly JsModule jsModule = new("./Components/Pages/ActorDetailSections/ActorAlbumMenu.razor.js");
+    private DropdownMenuButton? menuButton;
+    private ElementReference searchRef;
+    private bool menuOpen;
+    private bool focusSearch;
+    private string searchTerm = "";
+
+    private string NewName => searchTerm.Trim();
+
+    private string SearchLabel => OnCreate.HasDelegate ? "Search, or name a new album…" : "Search albums…";
+
+    private List<ActorAlbumEntry> Matches => [.. Entries.Where(entry => entry.Name.Contains(NewName, StringComparison.OrdinalIgnoreCase))];
+
+    private ActorAlbumEntry? ExactMatch => Entries.FirstOrDefault(entry => string.Equals(entry.Name, NewName, StringComparison.OrdinalIgnoreCase));
+
+    private bool CanCreate => OnCreate.HasDelegate && NewName.Length > 0 && ExactMatch is null;
+
+    /// <summary>Opens the list, for a keyboard shortcut of the host.</summary>
+    public async Task OpenAsync()
+    {
+        if (menuOpen || Disabled) return;
+        await SetOpenAsync(true);
+        StateHasChanged();
+    }
+
+    private Task SetOpenAsync(bool open)
+    {
+        if (menuOpen == open) return Task.CompletedTask;
+        menuOpen = focusSearch = open;
+        searchTerm = "";
+        return OpenChanged.InvokeAsync(open);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusSearch) return;
+        focusSearch = false;
+        await jsModule.InvokeVoidAsync(JS, "focusSearch", () => [searchRef]);
+    }
+
+    private Task SubmitAsync() =>
+        NewName.Length == 0 ? Task.CompletedTask
+        : (ExactMatch ?? Matches.FirstOrDefault()) is { } entry ? PickAsync(entry)
+        : CanCreate ? CreateAsync()
+        : Task.CompletedTask;
+
+    private async Task PickAsync(ActorAlbumEntry entry)
+    {
+        // A double click's second event.
+        if (!menuOpen) return;
+        await CloseAfterPickAsync();
+        if (entry.Selection != Current) await OnPick.InvokeAsync(entry);
+    }
+
+    private async Task CreateAsync()
+    {
+        if (!menuOpen) return;
+        var name = NewName;
+        await CloseAfterPickAsync();
+        await OnCreate.InvokeAsync(name);
+    }
+
+    // The row that had the focus goes away with the list. Before the host acts on the pick, which may remove this menu.
+    private async Task CloseAfterPickAsync()
+    {
+        await SetOpenAsync(false);
+        if (menuButton is not null) await menuButton.FocusToggleAsync();
+    }
+
+    public ValueTask DisposeAsync() => jsModule.DisposeAsync();
+}

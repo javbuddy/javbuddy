@@ -1519,7 +1519,7 @@ public class ActorDetailTests : InteractiveBunitContext
         Services.AddSingleton(photoService);
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
-        cut.WaitForAssertion(() => Assert.Contains("No photos in this selection yet.", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("No photos yet.", cut.Markup));
 
         // Simulate an enrichment importing a photo (ActorImportService.ImportOrEnrichFromMinnanoAvAsync
         // would have written this row) and then raising the same OnEnriched callback EnrichActor fires.

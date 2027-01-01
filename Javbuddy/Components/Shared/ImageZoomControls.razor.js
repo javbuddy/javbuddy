@@ -249,6 +249,8 @@ function createZoomer(container, dotNetRef) {
     }
 
     function onWheel(e) {
+        // A menu over the image scrolls.
+        if (e.target.closest('[data-zoom-ignore]')) return;
         e.preventDefault();
         // Trackpad pinches arrive as ctrl+wheel with much smaller deltas than a mouse wheel notch.
         const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;

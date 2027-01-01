@@ -111,12 +111,12 @@ public class ActorPhotoGalleryExpandFlowTests(E2EFixture fixture)
     {
         await ExpandAsync(page);
         var gallery = page.Locator(".actor-photo-gallery");
-        await gallery.GetByRole(AriaRole.Button, new() { Name = "Albums", Exact = true }).ClickAsync();
-        await gallery.GetByPlaceholder("New album name").FillAsync("Empty");
+        await gallery.GetByRole(AriaRole.Button, new() { Name = "New album", Exact = true }).ClickAsync();
+        await gallery.GetByLabel("New album name").FillAsync("Empty");
         await gallery.GetByRole(AriaRole.Button, new() { Name = "Create", Exact = true }).ClickAsync();
-        await Expect(gallery.GetByText("No photos in this selection yet.")).ToBeVisibleAsync();
+        await Expect(gallery.GetByText("This album is empty.")).ToBeVisibleAsync();
 
-        await gallery.GetByRole(AriaRole.Button, new() { Name = $"All ({PhotoCount})" }).ClickAsync();
+        await gallery.GetByRole(AriaRole.Button, new() { Name = "All photos" }).ClickAsync();
         await WaitUntilMeasuredAsync(page);
         await ScrollInGalleryAsync(page, 1);
         await WaitForTilesOnScreenAsync(page);

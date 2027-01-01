@@ -1,26 +1,48 @@
 /* The margin keeps the heading below the fixed top bar when a link opens the page at #photos. */
 .actor-photo-gallery { border-color: #dfe3e8; scroll-margin-top: 4.5rem; }
 .actor-photo-gallery-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.actor-photo-gallery-header:last-child { margin-bottom: 0; }
 .actor-photo-gallery-header .card-title { margin: 0; }
+.actor-photo-gallery-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; }
+.actor-photo-none { color: var(--jb-muted); }
 .actor-photo-count { color: var(--jb-muted); font-weight: 400; }
 .actor-photo-gallery-header-actions { display: flex; gap: 0.5rem; }
-.actor-photo-album-pills { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
-.actor-photo-album-pill { padding: 0.25rem 0.6rem; color: #58606b; background: #fff; border: 1px solid #ced4da; border-radius: 3px; font-size: 0.8rem; }
-.actor-photo-album-pill:hover { color: var(--jb-accent); border-color: var(--jb-accent); }
-.actor-photo-album-pill.active { color: #fff; background: var(--jb-accent); border-color: var(--jb-accent); }
-.actor-photo-album-editor { display: grid; gap: 0.65rem; padding: 0.75rem; margin-bottom: 1rem; background: #f5f6f8; border: 1px solid #dfe3e8; border-radius: 4px; }
-.actor-photo-selected-album-actions { display: flex; gap: 0.5rem; }
-.actor-photo-lightbox-move { width: auto; max-width: 10rem; color: #fff; background-color: rgba(0, 0, 0, 0.35); border-color: rgba(255, 255, 255, 0.5); }
+/* As tall as the album covers (ActorAlbumCovers), so the photos don't move when they arrive. */
+.actor-photo-albums-loading { height: 9rem; margin-bottom: 0.5rem; }
+.actor-photo-album-form { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+.actor-photo-album-form:last-child { margin-bottom: 0; }
+.actor-photo-album-form .form-control { max-width: 20rem; }
+.actor-photo-album-bar, .actor-photo-selection-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-height: 2.9rem; margin-bottom: 0.6rem; }
+.actor-photo-album-title { flex: 1 1 auto; margin: 0; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
+.actor-photo-album-title span { margin-left: 0.25rem; color: var(--jb-muted); font-size: 0.9rem; font-weight: 400; }
+/* Above the Movies section's buttons while open, as in ActorAlbumMenu. */
+.actor-photo-album-edit { z-index: auto; }
+.actor-photo-album-edit-backdrop { z-index: 41; }
+.actor-photo-album-edit.is-open { z-index: 42; }
+.actor-photo-album-delete { color: #f28b82; }
+@media (min-width: 641px) {
+    .actor-photo-album-edit ::deep .sort-dropdown-menu { right: 0; left: auto; }
+}
+/* Stays below the fixed top bar while scrolling through the photos. With its menu open, also above the Movies section's
+   buttons, see ActorAlbumMenu. */
+.actor-photo-selection-bar { position: sticky; top: 4rem; z-index: 5; padding: 0.4rem 0.75rem; background: #dcecf9; border: 1px solid var(--jb-accent); border-radius: 4px; }
+.actor-photo-selection-bar:has(.is-open) { z-index: 42; }
+.actor-photo-selection-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-left: auto; }
+.actor-photo-album-empty { padding: 2.25rem 1rem; text-align: center; border: 1px dashed #ced4da; border-radius: 5px; }
+.actor-photo-album-empty p { margin-bottom: 0.75rem; color: var(--jb-muted); }
+/* Over the page and the viewer. The line spans the screen, so only the notice itself takes clicks. */
+.actor-photo-notice-line { position: fixed; right: 0.75rem; bottom: calc(1.25rem + var(--jb-bottom-notice-height, 0px)); left: 0.75rem; z-index: 45; display: flex; justify-content: center; pointer-events: none; }
+.actor-photo-notice { display: flex; align-items: center; gap: 0.75rem; min-width: 0; padding: 0.5rem 0.9rem; color: #1b1e27; overflow-wrap: anywhere; background: #e9edf3; border-radius: 5px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); pointer-events: auto; }
+.actor-photo-notice .btn-link { flex: none; padding: 0 0.25rem; color: #0b5cad; font-weight: 600; }
+.actor-photo-notice .btn-close { flex: none; font-size: 0.7rem; filter: none; }
 /* Not for scroll anchoring to hold on to: it would keep the button in place, and "Show all" jump to the gallery's end. */
 .actor-photo-gallery-expand { display: block; margin: 1rem auto 0; overflow-anchor: none; }
 
 :root[data-theme="dark"] .actor-photo-gallery { color: #e3e5e8; background: var(--jb-dark-surface); border-color: var(--jb-dark-border-strong); }
-:root[data-theme="dark"] .actor-photo-album-pill { color: #cfd3de; background: var(--jb-dark-raised-cool); border-color: var(--jb-dark-control); }
-:root[data-theme="dark"] .actor-photo-album-pill:hover { color: #fff; border-color: var(--jb-accent); }
-:root[data-theme="dark"] .actor-photo-album-pill.active { color: #fff; background: var(--jb-accent); border-color: var(--jb-accent); }
-:root[data-theme="dark"] .actor-photo-album-editor { background: var(--jb-dark-bg); border-color: var(--jb-dark-border-strong); }
-:root[data-theme="dark"] .actor-photo-album-editor .form-control { color: #fff; background: var(--jb-dark-deep); border-color: var(--jb-dark-border-strong); }
+:root[data-theme="dark"] .actor-photo-selection-bar { background: #1d3a55; }
+:root[data-theme="dark"] .actor-photo-album-empty { border-color: var(--jb-dark-control); }
 
 @media (max-width: 576px) {
-    .actor-photo-gallery-header, .actor-photo-selected-album-actions { align-items: stretch; flex-direction: column; }
+    .actor-photo-gallery-header { align-items: stretch; flex-direction: column; }
+    .actor-photo-albums-loading { height: 8.25rem; }
 }

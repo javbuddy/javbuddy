@@ -103,7 +103,15 @@ public interface IActorPhotoService
     Task<OperationResult> RenameAlbumAsync(int actorId, int albumId, string name, CancellationToken ct = default);
     Task<OperationResult> DeleteAlbumAsync(int actorId, int albumId, CancellationToken ct = default);
     Task<OperationResult> MovePhotoAsync(int actorId, int photoId, int? albumId, CancellationToken ct = default);
+
+    /// <summary>Moves the photos into one of the actor's albums, or out of any with null, all in one save. Ones that are
+    /// gone by now or belong to another actor are left out; it fails when none is left.</summary>
+    Task<OperationResult> MovePhotosAsync(int actorId, IReadOnlyCollection<int> photoIds, int? albumId, CancellationToken ct = default);
     Task<OperationResult> DeletePhotoAsync(int actorId, int photoId, CancellationToken ct = default);
+
+    /// <summary>Deletes the photos and their stored files. As with <see cref="MovePhotosAsync"/>, ones that aren't the
+    /// actor's (any more) are left out.</summary>
+    Task<OperationResult> DeletePhotosAsync(int actorId, IReadOnlyCollection<int> photoIds, CancellationToken ct = default);
     Task<byte[]?> GetPhotoBytesAsync(int actorId, int photoId, CancellationToken ct = default);
     Task<ImageServingResult> GetImageAsync(int photoId, string variant, CancellationToken ct = default);
     Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(int photoId, CancellationToken ct = default);
@@ -541,30 +549,36 @@ public sealed class ActorPhotoService(
         return OperationResult.Ok();
     }
 
-    public async Task<OperationResult> MovePhotoAsync(int actorId, int photoId, int? albumId, CancellationToken ct = default)
+    public Task<OperationResult> MovePhotoAsync(int actorId, int photoId, int? albumId, CancellationToken ct = default) =>
+        MovePhotosAsync(actorId, [photoId], albumId, ct);
+
+    public async Task<OperationResult> MovePhotosAsync(int actorId, IReadOnlyCollection<int> photoIds, int? albumId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var photo = await db.ActorPhotos.FirstOrDefaultAsync(candidate => candidate.Id == photoId && candidate.ActorId == actorId, ct);
-        if (photo is null) return OperationResult.Fail("Photo not found.");
+        var photos = await db.ActorPhotos.Where(photo => photo.ActorId == actorId && photoIds.Contains(photo.Id)).ToListAsync(ct);
+        if (photos.Count == 0) return OperationResult.Fail(photoIds.Count == 1 ? "Photo not found." : "Photos not found.");
         if (albumId.HasValue && !await db.ActorAlbums.AnyAsync(album => album.Id == albumId && album.ActorId == actorId, ct))
         {
             return OperationResult.Fail("Album not found.");
         }
 
-        photo.AlbumId = albumId;
+        photos.ForEach(photo => photo.AlbumId = albumId);
         await db.SaveChangesAsync(ct);
         return OperationResult.Ok();
     }
 
-    public async Task<OperationResult> DeletePhotoAsync(int actorId, int photoId, CancellationToken ct = default)
+    public Task<OperationResult> DeletePhotoAsync(int actorId, int photoId, CancellationToken ct = default) =>
+        DeletePhotosAsync(actorId, [photoId], ct);
+
+    public async Task<OperationResult> DeletePhotosAsync(int actorId, IReadOnlyCollection<int> photoIds, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var photo = await db.ActorPhotos.FirstOrDefaultAsync(candidate => candidate.Id == photoId && candidate.ActorId == actorId, ct);
-        if (photo is null) return OperationResult.Fail("Photo not found.");
+        var photos = await db.ActorPhotos.Where(photo => photo.ActorId == actorId && photoIds.Contains(photo.Id)).ToListAsync(ct);
+        if (photos.Count == 0) return OperationResult.Fail(photoIds.Count == 1 ? "Photo not found." : "Photos not found.");
 
-        db.ActorPhotos.Remove(photo);
+        db.ActorPhotos.RemoveRange(photos);
         await db.SaveChangesAsync(ct);
-        await DeleteFilesAsync([photo]);
+        await DeleteFilesAsync(photos);
         return OperationResult.Ok();
     }
 

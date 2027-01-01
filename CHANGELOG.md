@@ -11,10 +11,16 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **Move or delete several photos of an actor at once.** Tick photos on the actor's page, or press **Select**, and choose **Move to album** or **Delete**. Shift-click ticks everything in between, and **Select all** takes the whole album.
+
 ### Changed
 
-- **Many photo albums no longer fill the Photos section of an actor's page.** With more than 8 albums, one button names the album you're looking at and opens a list you can search, and the arrows beside it go to the previous and next album. With up to 8 albums, they are all shown as buttons, as before.
 - **Seek-bar thumbnails show up faster the first time you scrub.** The thumbnails under the pointer are now loaded first; before, those at the start of the movie were, so pointing further into a movie took longer. The player and **Review** also load the thumbnails in the background, starting 2 seconds after a video begins to play, unless the browser is set to save data.
+- **Moving a photo to another album is easier to find, and can be undone.** The viewer on an actor's page now shows which album the photo is in, at the top left. Click it, or press `M`, for a list of the albums you can search; type a new name to make that album and move the photo in one go. Within an album, the viewer then goes on to the next photo. A message says where the photo went, with **Undo**.
+- **An actor's photo albums are shown as covers.** They are in one row that scrolls sideways, so many albums no longer fill the Photos section, and with more than 8 there is a **Find album** button, too. **New album** is at the end of the row, and **Edit**, next to the name of the album you're looking at, has **Rename** and **Delete album and photos**; it replaces the **Albums** button. **Add photos** starts with that album chosen.
+- **The Photos section of an actor without photos takes one line.** It has **New album** and **Add photos** beside the heading, and nothing below it.
 
 ### Fixed
 

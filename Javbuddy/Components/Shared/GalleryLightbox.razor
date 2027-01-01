@@ -17,6 +17,10 @@
                 }
                 <span class="gallery-index">@(Index + 1) / @Count</span>
             </div>
+            @if (Tools is not null)
+            {
+                <div class="gallery-tools">@Tools(Index)</div>
+            }
             <div class="gallery-topbar-actions">
                 @if (CurrentVideoUrl is null)
                 {
@@ -68,6 +72,10 @@
             <span class="gallery-nav-icon"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M4.646 1.646a.5.5 0 0 1 .708 0l6 6a.5.5 0 0 1 0 .708l-6 6a.5.5 0 0 1-.708-.708L10.293 8 4.646 2.354a.5.5 0 0 1 0-.708z" /></svg></span>
         </button>
     }
+    @if (Overlay is not null)
+    {
+        <div class="gallery-overlay" @onclick:stopPropagation="true">@Overlay</div>
+    }
 </div>
 
 @code {
@@ -105,7 +113,20 @@
     /// <summary>Optional buttons shown in the top bar between the Original toggle and ✕.</summary>
     [Parameter] public RenderFragment<int>? Actions { get; set; }
 
-    /// <summary>True while the caller shows a dialog over the viewer (e.g. a delete confirmation),
+    /// <summary>Optional controls shown right after the "n / total" index. Unlike <see cref="Title"/> they don't name
+    /// the viewer.</summary>
+    [Parameter] public RenderFragment<int>? Tools { get; set; }
+
+    /// <summary>Optional content laid over the viewer, such as a notice: what is outside the viewer can't be used
+    /// while it is open. Clicks in it don't close the viewer.</summary>
+    [Parameter] public RenderFragment? Overlay { get; set; }
+
+    /// <summary>Other keys to hear, by their <c>KeyboardEvent.key</c>, raised with <see cref="OnShortcut"/>. Read once.</summary>
+    [Parameter] public IReadOnlyList<string> Shortcuts { get; set; } = [];
+
+    [Parameter] public EventCallback<string> OnShortcut { get; set; }
+
+    /// <summary>True while the caller shows a dialog or menu over the viewer (e.g. a delete confirmation),
     /// which takes keyboard focus: the viewer's own keys do nothing meanwhile.</summary>
     [Parameter] public bool Covered { get; set; }
 
@@ -149,7 +170,7 @@
         selfRef = DotNetObjectReference.Create(this);
         try
         {
-            await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", lightboxRef, selfRef, new { keys = ArrowKeys });
+            await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", lightboxRef, selfRef, new { keys = (string[])[.. ArrowKeys, .. Shortcuts] });
         }
         catch (JSDisconnectedException)
         {
@@ -193,7 +214,7 @@
 
     private Task CloseAsync() => OnClose.InvokeAsync();
 
-    /// <summary>Called from app-shell.js (javbuddyKeys) for the arrow keys and Escape.</summary>
+    /// <summary>Called from app-shell.js (javbuddyKeys) for the arrow keys, Escape and the <see cref="Shortcuts"/>.</summary>
     [JSInvokable]
     public async Task HandleBoundKey(string key)
     {
@@ -204,6 +225,7 @@
             case "ArrowRight": await NextAsync(); break;
             case "ArrowLeft": await PrevAsync(); break;
             case "Escape": await CloseAsync(); break;
+            default: await OnShortcut.InvokeAsync(key); break;
         }
     }
 
