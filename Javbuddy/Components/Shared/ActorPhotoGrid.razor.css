@@ -99,10 +99,13 @@
     outline: none;
 }
 
+.actor-photo-tile.is-selected:focus-visible::after { border-color: #fff; }
+
 .actor-photo-tile:focus-visible::after {
     content: "";
     position: absolute;
     inset: 0;
+    z-index: 2;
     border: 3px solid var(--jb-accent);
     pointer-events: none;
 }
@@ -131,6 +134,48 @@
 
 .actor-photo-tile:hover img.actor-photo-tile-img {
     transform: scale(1.02);
+}
+
+/* Only in a grid whose photos can be selected. */
+.actor-photo-tile-check {
+    position: absolute;
+    top: 0.4rem;
+    left: 0.4rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    color: transparent;
+    background: rgba(0, 0, 0, 0.45);
+    border: 2px solid #fff;
+    border-radius: 50%;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+}
+
+.is-selecting .actor-photo-tile-check { opacity: 1; }
+
+/* Without a mouse a tap on the corner would select by accident, so there it starts with the Select button. */
+@media (hover: hover) {
+    .actor-photo-tile:hover .actor-photo-tile-check { opacity: 1; }
+    .actor-photo-tile-check:hover { background: rgba(0, 0, 0, 0.75); }
+}
+
+@media (hover: none) {
+    .actor-photos-timeline:not(.is-selecting) .actor-photo-tile-check { display: none; }
+}
+
+.actor-photo-tile.is-selected .actor-photo-tile-check { color: #fff; background: var(--jb-accent); }
+.actor-photo-tile.is-selected img.actor-photo-tile-img { filter: brightness(0.65); }
+
+.actor-photo-tile.is-selected::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border: 4px solid var(--jb-accent);
+    pointer-events: none;
 }
 
 @media (max-width: 576px) {

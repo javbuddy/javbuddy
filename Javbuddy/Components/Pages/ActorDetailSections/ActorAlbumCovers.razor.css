@@ -1,0 +1,28 @@
+/* The padding keeps the active cover's ring and the focus outline from being cut off. */
+.actor-album-covers { display: flex; align-items: flex-start; gap: 0.75rem; margin: 0 -0.3rem 0.5rem; padding: 0.3rem 0.3rem 0.6rem; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.actor-album-cover { flex: 0 0 8rem; min-width: 0; padding: 0; color: inherit; text-align: left; background: none; border: 0; border-radius: 5px; }
+.actor-album-cover:focus-visible { outline: 2px solid var(--jb-accent); outline-offset: 2px; }
+.actor-album-cover-art { display: grid; grid-template: 1fr 1fr / 2fr 1fr; gap: 2px; height: 5rem; overflow: hidden; color: var(--jb-muted); font-size: 0.8rem; background: #e9ecef; border: 1px solid #ced4da; border-radius: 5px; }
+.actor-album-cover:hover .actor-album-cover-art { border-color: var(--jb-accent); }
+.actor-album-cover.active .actor-album-cover-art { border-color: transparent; box-shadow: 0 0 0 3px var(--jb-accent); }
+.actor-album-cover-art img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.actor-album-cover-art img:first-child { grid-row: span 2; }
+.actor-album-cover-art[data-photos="1"] { grid-template: 1fr / 1fr; }
+.actor-album-cover-art[data-photos="2"] { grid-template: 1fr / 1fr 1fr; }
+.actor-album-cover-art:is([data-photos="1"], [data-photos="2"]) img { grid-row: auto; }
+.actor-album-cover-art[data-photos="0"] { grid-template: 1fr / 1fr; place-items: center; border-style: dashed; }
+.actor-album-cover-new .actor-album-cover-art { font-size: 1.6rem; }
+.actor-album-cover-name, .actor-album-cover-count { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actor-album-cover-name { margin-top: 0.45rem; font-size: 0.85rem; }
+.actor-album-cover.active .actor-album-cover-name { font-weight: 600; }
+.actor-album-cover-count { color: var(--jb-muted); font-size: 0.78rem; }
+
+:root[data-theme="dark"] .actor-album-cover-art { color: var(--jb-dark-muted); background: var(--jb-dark-raised-cool); border-color: var(--jb-dark-control); }
+:root[data-theme="dark"] .actor-album-cover:hover .actor-album-cover-art { border-color: var(--jb-accent); }
+:root[data-theme="dark"] .actor-album-cover.active .actor-album-cover-art { border-color: transparent; }
+:root[data-theme="dark"] .actor-album-cover-count { color: var(--jb-dark-muted); }
+
+@media (max-width: 576px) {
+    .actor-album-cover { flex-basis: 6.5rem; }
+    .actor-album-cover-art { height: 4.25rem; }
+}

@@ -167,6 +167,52 @@ public class ActorPhotoServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task MovePhotosAsync_MovesTheActorsPhotos_AndLeavesOutTheOthers()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        var other = await factory.AddAsync(new Actor { FirstName = "Ai", LastName = "Uehara" });
+        var album = await factory.AddAsync(new ActorAlbum { ActorId = actor.Id, Name = "Beach" });
+        var first = await factory.AddAsync(new ActorPhoto { ActorId = actor.Id });
+        var second = await factory.AddAsync(new ActorPhoto { ActorId = actor.Id });
+        var untouched = await factory.AddAsync(new ActorPhoto { ActorId = actor.Id });
+        var foreign = await factory.AddAsync(new ActorPhoto { ActorId = other.Id });
+        var service = CreateService(factory);
+
+        Assert.True((await service.MovePhotosAsync(actor.Id, [first.Id, second.Id, foreign.Id, 9999], album.Id)).Success);
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var inAlbum = await db.ActorPhotos.Where(photo => photo.AlbumId == album.Id).OrderBy(photo => photo.Id).Select(photo => photo.Id).ToListAsync();
+            Assert.Equal([first.Id, second.Id], inAlbum);
+        }
+
+        Assert.True((await service.MovePhotosAsync(actor.Id, [first.Id, untouched.Id], null)).Success);
+        Assert.False((await service.MovePhotosAsync(actor.Id, [foreign.Id, 9999], album.Id)).Success);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Equal(second.Id, (await verify.ActorPhotos.SingleAsync(photo => photo.AlbumId != null)).Id);
+    }
+
+    [Fact]
+    public async Task DeletePhotosAsync_DeletesOnlyTheActorsPhotos()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        var other = await factory.AddAsync(new Actor { FirstName = "Ai", LastName = "Uehara" });
+        var first = await factory.AddAsync(new ActorPhoto { ActorId = actor.Id });
+        var second = await factory.AddAsync(new ActorPhoto { ActorId = actor.Id });
+        var kept = await factory.AddAsync(new ActorPhoto { ActorId = actor.Id });
+        var foreign = await factory.AddAsync(new ActorPhoto { ActorId = other.Id });
+        var service = CreateService(factory);
+
+        Assert.True((await service.DeletePhotosAsync(actor.Id, [first.Id, second.Id, foreign.Id])).Success);
+        Assert.False((await service.DeletePhotosAsync(actor.Id, [first.Id, foreign.Id])).Success);
+
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Equal([kept.Id, foreign.Id], await verify.ActorPhotos.OrderBy(photo => photo.Id).Select(photo => photo.Id).ToListAsync());
+    }
+
+    [Fact]
     public async Task UploadAsync_RejectsAnImageWithTooManyPixels_BeforeStoringIt()
     {
         using var factory = new TestDbContextFactory();

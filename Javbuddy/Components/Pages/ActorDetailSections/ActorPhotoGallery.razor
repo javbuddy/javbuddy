@@ -1,17 +1,36 @@
+@implements IDisposable
 @using System.Globalization
 @using Javbuddy.Models
 @using Javbuddy.Services.Infrastructure
 @inject IActorPhotoService PhotoService
 @inject ILogger<ActorPhotoGallery> Logger
 @inject IServiceProvider ServiceProvider
+@inject TimeProvider TimeProvider
 
 <section id="photos" class="actor-photo-gallery card mb-4 @(isGalleryExpanded ? "actor-photo-gallery-expanded" : null)">
     <div class="card-body">
         <div class="actor-photo-gallery-header">
-            <h2 class="card-title">Photos <span class="actor-photo-count">@if (GalleryLoading) { <Skeleton Width="2.5em" /> } else { @($"({gallery.Photos.Count})") }</span></h2>
+            <div class="actor-photo-gallery-title">
+                <h2 class="card-title">Photos <span class="actor-photo-count">@if (GalleryLoading) { <Skeleton Width="2.5em" /> } else { @($"({gallery.Photos.Count})") }</span></h2>
+                @if (HasNothing)
+                {
+                    <span class="actor-photo-none">No photos yet.</span>
+                }
+            </div>
             <div class="actor-photo-gallery-header-actions">
-                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ToggleAlbumEditor">Albums</button>
-                <button type="button" class="btn btn-primary btn-sm" @onclick="() => showUploadModal = true">Add photos</button>
+                @if (!GalleryLoading && gallery.Albums.Count > MaxAlbumsWithoutSearch)
+                {
+                    <ActorAlbumMenu @key="ActorId" Class="align-right" Label="Find album" Entries="ShownEntries" Current="Selection" OnPick="entry => ShowSelection(entry.Selection)" />
+                }
+                @if (HasNothing)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => OpenAlbumForm(AlbumForm.New)">New album</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @ref="selectButton" disabled="@(selectedPhotoIds is not null || filteredPhotos.Count == 0)" @onclick="StartSelecting">Select</button>
+                }
+                <button type="button" class="btn btn-primary btn-sm" @ref="addPhotosButton" @onclick="() => showUploadModal = true">Add photos</button>
             </div>
         </div>
 
@@ -20,56 +39,77 @@
             <div class="alert alert-danger py-2">@errorMessage</div>
         }
 
-        @if (showAlbumEditor)
+        @if (GalleryLoading)
         {
-            <div class="actor-photo-album-editor">
-                <div class="input-group input-group-sm">
-                    <input class="form-control" @bind="newAlbumName" placeholder="New album name" aria-label="New album name" maxlength="100" />
-                    <button class="btn btn-outline-primary" @onclick="CreateAlbumAsync">Create</button>
+            @* Still loading: the section's frame, not "0" and "no photos" (docs/ui-guidelines.md, "Loading states"). *@
+            <div aria-busy="true">
+                <div class="actor-photo-albums-loading"><Skeleton Block="true" Height="100%" /></div>
+                @* As tall as the grid will be, or the page would get too short for the scroll position. *@
+                <Skeleton Block="true" Height="@(string.Create(CultureInfo.InvariantCulture, $"{savedView?.GridHeight ?? 220:0.###}px"))" />
+            </div>
+        }
+        else if (HasNothing)
+        {
+            @* Only the header: no covers, title and message about nothing. *@
+            @if (albumForm != AlbumForm.None)
+            {
+                @AlbumNameForm
+            }
+        }
+        else
+        {
+        <ActorAlbumCovers @key="ActorId" Entries="ShownEntries" Selection="Selection" OnSelect="ToggleSelection" OnNew="() => OpenAlbumForm(AlbumForm.New)" />
+
+        @if (albumForm != AlbumForm.None)
+        {
+            @AlbumNameForm
+        }
+
+        @if (selectedPhotoIds is { } selected)
+        {
+            <div class="actor-photo-selection-bar" role="group" aria-label="Selected photos">
+                <strong role="status">@selected.Count selected</strong>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ToggleSelectAll">@(AllSelected ? "Clear" : "Select all")</button>
+                <div class="actor-photo-selection-actions">
+                    <ActorAlbumMenu Class="align-right" Label="Move to album" Entries="Destinations" Current="@(Selection == default ? null : Selection)" Disabled="@(selected.Count == 0)"
+                                    OnPick="entry => MoveToAsync([.. selected], entry)" OnCreate="name => CreateAndMoveAsync([.. selected], name)" />
+                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@(selected.Count == 0)" @onclick="AskDeleteSelected">Delete</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="StopSelecting">Done</button>
                 </div>
-                @if (activeAlbumId is { } selectedAlbumId)
+            </div>
+        }
+        else
+        {
+            <div class="actor-photo-album-bar">
+                <h3 class="actor-photo-album-title">@ShownEntry.Name <span>@Photos(ShownEntry.PhotoCount)</span></h3>
+                @if (activeAlbumId is not null && albumForm != AlbumForm.Rename)
                 {
-                    <div class="actor-photo-selected-album-actions">
-                        <input class="form-control form-control-sm" @bind="renameAlbumName" maxlength="100" aria-label="Album name" />
-                        <button class="btn btn-outline-secondary btn-sm" @onclick="RenameAlbumAsync">Rename</button>
-                        <button class="btn btn-outline-danger btn-sm" @onclick="AskDeleteAlbumAsync">Delete album and photos</button>
+                    @if (editMenuOpen)
+                    {
+                        <div class="dropdown-backdrop actor-photo-album-edit-backdrop" @onclick="CloseEditMenu"></div>
+                    }
+                    <div class="sort-dropdown-wrapper actor-photo-album-edit @(editMenuOpen ? "is-open" : null)">
+                        <DropdownMenuButton @ref="editMenu" Label="Edit" ShowMenu="editMenuOpen" OnToggle="() => editMenuOpen = !editMenuOpen" OnClose="CloseEditMenu">
+                            <button type="button" class="sort-dropdown-item" @onclick="() => OpenAlbumForm(AlbumForm.Rename)">Rename</button>
+                            <button type="button" class="sort-dropdown-item actor-photo-album-delete" @onclick="DeleteFromEditMenuAsync">Delete album and photos</button>
+                        </DropdownMenuButton>
                     </div>
                 }
             </div>
         }
 
-        @if (GalleryLoading)
+        @if (filteredPhotos.Count == 0 && activeAlbumId is not null)
         {
-            @* Still loading: the section's frame, not "0" and "no photos" (docs/ui-guidelines.md, "Loading states"). *@
-            <div aria-busy="true">
-                <div class="actor-photo-album-pills"><Skeleton Width="5rem" Height="1.8rem" /></div>
-                @* As tall as the grid will be, or the page would get too short for the scroll position. *@
-                <Skeleton Block="true" Height="@(string.Create(CultureInfo.InvariantCulture, $"{savedView?.GridHeight ?? 220:0.###}px"))" />
-            </div>
-        }
-        else
-        {
-        @if (gallery.Albums.Count > MaxAlbumPills)
-        {
-            <ActorAlbumPicker @key="ActorId" Albums="gallery.Albums" TotalCount="gallery.Photos.Count" UncategorizedCount="UncategorizedCount"
-                              Selection="new(activeAlbumId, showUncategorized)" SelectionChanged="ShowSelection" />
-        }
-        else
-        {
-            <div class="actor-photo-album-pills" role="group" aria-label="Photo album filter">
-                <button class="actor-photo-album-pill @(activeAlbumId is null && !showUncategorized ? "active" : "")" aria-pressed="@(activeAlbumId is null && !showUncategorized ? "true" : "false")" @onclick="ShowAll">All (@gallery.Photos.Count)</button>
-                @if (UncategorizedCount > 0)
+            <div class="actor-photo-album-empty">
+                <p>This album is empty.</p>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="() => showUploadModal = true">Upload photos</button>
+                @if (gallery.Photos.Count > 0)
                 {
-                    <button class="actor-photo-album-pill @(showUncategorized ? "active" : "")" aria-pressed="@(showUncategorized ? "true" : "false")" @onclick="ShowUncategorized">Uncategorized (@UncategorizedCount)</button>
-                }
-                @foreach (var album in gallery.Albums)
-                {
-                    <button class="actor-photo-album-pill @(activeAlbumId == album.Id ? "active" : "")" aria-pressed="@(activeAlbumId == album.Id ? "true" : "false")" @onclick="() => SelectAlbum(album)">@album.Name (@album.PhotoCount)</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ChooseExistingPhotos">Choose from existing photos</button>
                 }
             </div>
         }
-
-        @if (filteredPhotos.Count == 0)
+        else if (filteredPhotos.Count == 0)
         {
             <p class="text-muted mb-0">No photos in this selection yet.</p>
         }
@@ -84,6 +124,8 @@
                             MaxRows="@(isGalleryExpanded ? null : CollapsedRows)"
                             InitialPhotoCount="@(isGalleryExpanded && activeAlbumId is not null ? filteredPhotos.Count : InitialPhotoCount)"
                             Alt="@((_, index) => $"{(!string.IsNullOrEmpty(ActorName) ? ActorName : "Photo")} {index + 1}")"
+                            SelectedPhotoIds="selectedPhotoIds"
+                            OnPhotoToggle="TogglePhoto"
                             OnPhotoClick="OpenLightbox" />
             @if (filteredPhotos.Count > 5)
             {
@@ -105,20 +147,25 @@
                      OriginalUrl="@(i => filteredPhotos[i].HasOriginal && filteredPhotos[i].MediaKind == ActorPhotoMediaKind.Still ? PhotoUrl(filteredPhotos[i].Id, "original") : null)"
                      ImageAlt="@(i => $"Photo {i + 1}")"
                      ItemName="photo"
-                     Covered="@(pendingDelete is not null)"
+                     Covered="@(pendingDelete is not null || moveMenuOpen)"
+                     Shortcuts="MoveShortcut"
+                     OnShortcut="() => moveMenu?.OpenAsync() ?? Task.CompletedTask"
                      OnClose="CloseLightbox">
+        <Tools Context="i">
+            <ActorAlbumMenu @ref="moveMenu" Class="actor-photo-viewer-album" Label="@($"Album: {EntryOf(filteredPhotos[i]).Name}")" Entries="Destinations" Current="EntryOf(filteredPhotos[i]).Selection"
+                            OpenChanged="open => moveMenuOpen = open"
+                            OnPick="entry => MoveToAsync([filteredPhotos[i].Id], entry)" OnCreate="name => CreateAndMoveAsync([filteredPhotos[i].Id], name)" />
+        </Tools>
         <Actions Context="i">
             <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenPortraitEditorAsync(filteredPhotos[i].Id)">Set portrait</button>
-            <select class="form-select form-select-sm actor-photo-lightbox-move" value="@filteredPhotos[i].AlbumId" @onchange="eventArgs => MovePhotoAsync(filteredPhotos[i].Id, eventArgs.Value?.ToString())" aria-label="Move photo">
-                <option value="">Uncategorized</option>
-                @foreach (var album in gallery.Albums)
-                {
-                    <option value="@album.Id">@album.Name</option>
-                }
-            </select>
             <button type="button" class="btn btn-outline-light btn-sm" @onclick="() => AskDeletePhoto(i)">Delete</button>
         </Actions>
+        <Overlay>@NoticeLine</Overlay>
     </GalleryLightbox>
+}
+else
+{
+    @NoticeLine
 }
 
 @if (pendingDelete is not null)
@@ -135,10 +182,35 @@
                        ActorId="@ActorId"
                        ActorName="@ActorName"
                        Albums="@gallery.Albums"
+                       InitialAlbumId="activeAlbumId"
                        OnClose="() => showUploadModal = false"
                        OnUploaded="ReloadAsync" />
 
 @code {
+    // In the viewer while it is open, since nothing outside it can be used then.
+    private RenderFragment NoticeLine =>
+        @<div class="actor-photo-notice-line" role="status">
+            @if (notice is { } shown)
+            {
+                <div class="actor-photo-notice">
+                    <span>@shown.Text</span>
+                    @if (shown.Undo is { } undo)
+                    {
+                        <button type="button" class="btn btn-link btn-sm" @onclick="undo">Undo</button>
+                    }
+                    <button type="button" class="btn-close" aria-label="Dismiss" @onclick="HideNotice"></button>
+                </div>
+            }
+        </div>;
+
+    private RenderFragment AlbumNameForm =>
+        @<form class="actor-photo-album-form" @onsubmit="SubmitAlbumFormAsync">
+            <input class="form-control form-control-sm" @ref="albumNameInput" @bind="albumName" maxlength="100"
+                   placeholder="Album name" aria-label="@(albumForm == AlbumForm.New ? "New album name" : "Album name")" />
+            <button type="submit" class="btn btn-primary btn-sm">@(albumForm == AlbumForm.New ? "Create" : "Save")</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CloseAlbumForm">Cancel</button>
+        </form>;
+
     [Parameter] public int ActorId { get; set; }
     [Parameter] public string ActorName { get; set; } = string.Empty;
 
@@ -149,6 +221,8 @@
     [Parameter] public EventCallback<byte[]> OnPortraitEditorRequested { get; set; }
 
     private ActorPhotoGalleryData gallery = new([], []);
+    // All photos, Uncategorized and the albums of gallery, which SetGallery keeps in step.
+    private IReadOnlyList<ActorAlbumEntry> entries = ActorAlbumEntry.ListOf(new([], []));
     private List<ActorPhotoSummary> filteredPhotos = [];
     // filteredPhotos as the grid takes them: one group without a heading.
     private IReadOnlyList<ActorPhotoGroup> photoGroups = [];
@@ -157,10 +231,26 @@
     private int? pendingAlbumId;
     private bool showUncategorized;
     private bool isGalleryExpanded;
-    private bool showAlbumEditor;
+    private AlbumForm albumForm;
+    private string albumName = string.Empty;
+    private ElementReference albumNameInput;
+    private bool focusAlbumName;
+    private bool savingAlbum;
+    private DropdownMenuButton? editMenu;
+    private bool editMenuOpen;
     private bool showUploadModal;
-    private string newAlbumName = string.Empty;
-    private string renameAlbumName = string.Empty;
+    // Null while the user isn't selecting.
+    private HashSet<int>? selectedPhotoIds;
+    // Where a Shift-click's range starts.
+    private int? lastToggledPhotoId;
+    private ElementReference selectButton;
+    private ElementReference addPhotosButton;
+    private bool focusAfterSelecting;
+    private ActorAlbumMenu? moveMenu;
+    private bool moveMenuOpen;
+    private bool moving;
+    private Notice? notice;
+    private CancellationTokenSource? noticeTimer;
     private string? errorMessage;
     private int loadedActorId;
     private int activeLightboxIndex = -1;
@@ -168,15 +258,40 @@
     private PendingDelete? pendingDelete;
     private bool deleting;
 
-    private sealed record PendingDelete(int ActorId, int Id, bool IsAlbum, string Title, string Message);
+    private enum AlbumForm { None, New, Rename }
+
+    private sealed record PendingDelete(int ActorId, int? AlbumId, IReadOnlyList<int> PhotoIds, string Title, string Message);
+
+    /// <summary>What just happened, shown for a while, with the way back when there is one.</summary>
+    private sealed record Notice(string Text, Func<Task>? Undo);
+
+    private static readonly TimeSpan NoticeDuration = TimeSpan.FromSeconds(10);
+    private static readonly string[] MoveShortcut = ["m", "M"];
 
     private const int CollapsedRows = 5;
     // Enough for five rows on a wide screen, until the browser has reported how many fit. An album opened by a link starts
     // expanded and has all its photos until then: the page needs its full height for the scroll position to be restored.
     private const int InitialPhotoCount = 300;
 
-    // More albums than this fill several rows as pills, so they go in a searchable list instead.
-    private const int MaxAlbumPills = 8;
+    // More albums than this don't fit beside each other, so there is a searchable list, too.
+    private const int MaxAlbumsWithoutSearch = 8;
+
+    // No photos and no album either: an empty album still has to be shown.
+    private bool HasNothing => !GalleryLoading && gallery is { Photos.Count: 0, Albums.Count: 0 };
+
+    private ActorAlbumSelection Selection => new(activeAlbumId, showUncategorized);
+
+    private ActorAlbumEntry ShownEntry => entries.FirstOrDefault(entry => entry.Selection == Selection) ?? entries[0];
+
+    // Uncategorized only while there are any.
+    private IEnumerable<ActorAlbumEntry> ShownEntries => entries.Where(entry => !entry.Selection.Uncategorized || entry.PhotoCount > 0);
+
+    private IEnumerable<ActorAlbumEntry> Destinations => entries.Skip(1);
+
+    private ActorAlbumEntry EntryOf(ActorPhotoSummary photo) =>
+        entries.FirstOrDefault(entry => entry.Selection == new ActorAlbumSelection(photo.AlbumId, photo.AlbumId is null)) ?? entries[1];
+
+    private static string Photos(int count) => count == 1 ? "1 photo" : $"{count} photos";
 
     private int UncategorizedCount => gallery.Photos.Count(photo => photo.AlbumId is null);
 
@@ -196,6 +311,9 @@
             gridVersion++;
             TakeSavedView();
             pendingDelete = null;
+            CloseAlbumForm();
+            EndSelecting();
+            HideNotice();
             CloseLightbox();
             if (TakeHandedOverGallery()) return;
             await ReloadAsync();
@@ -225,7 +343,7 @@
             || handed.ActorId != ActorId) return false;
         handoverTaken = true;
         reloadVersion++;
-        gallery = handed.ToGallery();
+        SetGallery(handed.ToGallery());
         galleryLoadedFor = ActorId;
         OpenFirstSelection();
         ApplyFilter();
@@ -293,10 +411,35 @@
         };
     }
 
-    protected override void OnAfterRender(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         // The grid has it by now; one made later (after an empty selection) starts at the top.
         if (!GalleryLoading) savedView = null;
+
+        // Select can't take the focus once the last photo shown is gone.
+        var target = focusAlbumName ? albumNameInput
+            : focusAfterSelecting ? filteredPhotos.Count > 0 ? selectButton : addPhotosButton
+            : (ElementReference?)null;
+        focusAlbumName = focusAfterSelecting = false;
+        if (target is not { } element) return;
+        try
+        {
+            await element.FocusAsync(preventScroll: true);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException ex)
+        {
+            // It left the page meanwhile.
+            Logger.LogDebug(ex, "Could not move the focus");
+        }
+    }
+
+    private void SetGallery(ActorPhotoGalleryData loaded)
+    {
+        gallery = loaded;
+        entries = ActorAlbumEntry.ListOf(loaded);
     }
 
     // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
@@ -319,7 +462,7 @@
         var loaded = await PhotoService.GetGalleryAsync(actorId);
         if (version != reloadVersion) return;
         var shownPhotoId = ActiveLightboxPhoto?.Id;
-        gallery = loaded;
+        SetGallery(loaded);
         galleryLoadedFor = actorId;
         OpenFirstSelection();
         if (SelectionIsGone)
@@ -329,11 +472,14 @@
             return;
         }
         ApplyFilter();
+        selectedPhotoIds?.IntersectWith(filteredPhotos.Select(photo => photo.Id));
         if (shownPhotoId is not { } photoId) return;
         // The viewer stays on its photo, wherever that is in the new list (a delete dialog over it says "this photo").
-        // If it's gone, the one that took its place is shown, or the last one; -1 (none left) closes the viewer.
+        // If it's gone, the one that took its place is shown, or the last one; with none left the viewer closes.
         var index = filteredPhotos.FindIndex(photo => photo.Id == photoId);
-        activeLightboxIndex = index >= 0 ? index : Math.Min(activeLightboxIndex, filteredPhotos.Count - 1);
+        if (index < 0) index = Math.Min(activeLightboxIndex, filteredPhotos.Count - 1);
+        if (index >= 0) activeLightboxIndex = index;
+        else CloseLightbox();
     }
 
     // The album was deleted (another tab, the API), or the last uncategorized photo moved to an album or was deleted.
@@ -359,7 +505,6 @@
                 return;
             }
             activeAlbumId = savedAlbum?.Id;
-            renameAlbumName = savedAlbum?.Name ?? string.Empty;
             showUncategorized = saved.Uncategorized;
             return;
         }
@@ -368,7 +513,6 @@
         pendingAlbumId = null;
         if (album is null) return;
         activeAlbumId = album.Id;
-        renameAlbumName = album.Name;
         isGalleryExpanded = true;
     }
 
@@ -386,48 +530,24 @@
         StateHasChanged();
     }
 
-    private void ShowAll()
+    private void ShowAll() => Show(default);
+
+    private void Show(ActorAlbumSelection selection)
     {
         savedViewSettled = true;
-        activeAlbumId = null;
-        showUncategorized = false;
-        renameAlbumName = string.Empty;
+        (activeAlbumId, showUncategorized) = selection;
+        CloseAlbumForm();
+        EndSelecting();
         CloseLightbox();
         ApplyFilter();
     }
 
-    private void ShowUncategorized()
-    {
-        savedViewSettled = true;
-        activeAlbumId = null;
-        showUncategorized = true;
-        renameAlbumName = string.Empty;
-        CloseLightbox();
-        ApplyFilter();
-    }
+    // Clicking the shown album again goes back to all photos.
+    private void ToggleSelection(ActorAlbumSelection selection) => ShowSelection(selection == Selection ? default : selection);
 
-    private void SelectAlbum(ActorPhotoAlbumSummary album)
-    {
-        savedViewSettled = true;
-        if (activeAlbumId == album.Id)
-        {
-            ShowAll();
-            return;
-        }
-
-        activeAlbumId = album.Id;
-        showUncategorized = false;
-        renameAlbumName = album.Name;
-        CloseLightbox();
-        ApplyFilter();
-    }
-
-    private void ShowSelection(ActorAlbumPicker.AlbumSelection selection)
-    {
-        if (selection.Uncategorized) ShowUncategorized();
-        else if (gallery.Albums.FirstOrDefault(album => album.Id == selection.AlbumId) is { } album) SelectAlbum(album);
-        else ShowAll();
-    }
+    // All photos instead of an album that is gone since the list was rendered.
+    private void ShowSelection(ActorAlbumSelection selection) =>
+        Show(entries.Any(entry => entry.Selection == selection) ? selection : default);
 
     private void ApplyFilter()
     {
@@ -447,7 +567,105 @@
         isGalleryExpanded = !isGalleryExpanded;
     }
 
-    private void ToggleAlbumEditor() => showAlbumEditor = !showAlbumEditor;
+    private void CloseEditMenu() => editMenuOpen = false;
+
+    private async Task DeleteFromEditMenuAsync()
+    {
+        CloseEditMenu();
+        // The confirmation gives the focus back to what had it, and the menu is gone by then.
+        if (editMenu is not null) await editMenu.FocusToggleAsync();
+        await AskDeleteAlbumAsync();
+    }
+
+    private void OpenAlbumForm(AlbumForm form)
+    {
+        CloseEditMenu();
+        albumForm = form;
+        albumName = form == AlbumForm.Rename ? ShownEntry.Name : string.Empty;
+        focusAlbumName = true;
+    }
+
+    private void CloseAlbumForm()
+    {
+        albumForm = AlbumForm.None;
+        CloseEditMenu();
+    }
+
+    private async Task SubmitAlbumFormAsync()
+    {
+        // A second Enter or click while the first still runs would say that the name is taken.
+        if (savingAlbum) return;
+        savingAlbum = true;
+        await (albumForm == AlbumForm.New ? CreateAlbumAsync() : RenameAlbumAsync());
+        savingAlbum = false;
+    }
+
+    private bool AllSelected => selectedPhotoIds is { Count: > 0 } selected && selected.Count == filteredPhotos.Count;
+
+    private void StartSelecting()
+    {
+        CloseAlbumForm();
+        selectedPhotoIds = [];
+        lastToggledPhotoId = null;
+    }
+
+    private void EndSelecting() => selectedPhotoIds = null;
+
+    private void StopSelecting()
+    {
+        if (selectedPhotoIds is null) return;
+        EndSelecting();
+        // The button that was used goes away with the bar.
+        focusAfterSelecting = true;
+    }
+
+    private void TogglePhoto(ActorPhotoGrid.PhotoToggle toggle)
+    {
+        if (selectedPhotoIds is null) StartSelecting();
+        var id = toggle.Photo.Id;
+        var to = filteredPhotos.FindIndex(photo => photo.Id == id);
+        var from = toggle.Range ? filteredPhotos.FindIndex(photo => photo.Id == lastToggledPhotoId) : -1;
+        if (from >= 0 && to >= 0) selectedPhotoIds!.UnionWith(filteredPhotos[Math.Min(from, to)..(Math.Max(from, to) + 1)].Select(photo => photo.Id));
+        else if (!selectedPhotoIds!.Remove(id)) selectedPhotoIds.Add(id);
+        lastToggledPhotoId = id;
+    }
+
+    private void ToggleSelectAll()
+    {
+        if (AllSelected) selectedPhotoIds!.Clear();
+        else selectedPhotoIds?.UnionWith(filteredPhotos.Select(photo => photo.Id));
+    }
+
+    private void ChooseExistingPhotos()
+    {
+        Show(UncategorizedCount > 0 ? new(null, true) : default);
+        StartSelecting();
+        ShowNotice("Select the photos, then “Move to album”.");
+    }
+
+    private void ShowNotice(string text, Func<Task>? undo = null)
+    {
+        HideNotice();
+        notice = new(text, undo);
+        noticeTimer = new();
+        var token = noticeTimer.Token;
+        UiGuard.Dispatch(InvokeAsync, async () =>
+        {
+            await Task.Delay(NoticeDuration, TimeProvider, token);
+            HideNotice();
+            StateHasChanged();
+        }, Logger, "Hiding the photo notice");
+    }
+
+    private void HideNotice()
+    {
+        notice = null;
+        noticeTimer?.Cancel();
+        noticeTimer?.Dispose();
+        noticeTimer = null;
+    }
+
+    public void Dispose() => HideNotice();
 
     private void OpenLightbox(IActorPhotoTile photo) =>
         activeLightboxIndex = filteredPhotos.FindIndex(candidate => candidate.Id == photo.Id);
@@ -455,26 +673,29 @@
     private void CloseLightbox()
     {
         activeLightboxIndex = -1;
+        // The menu goes away with the viewer and doesn't say so.
+        moveMenuOpen = false;
     }
 
     private Task CreateAlbumAsync() => UiGuard.RunAsync(async () =>
     {
         var actorId = ActorId;
-        var created = await PhotoService.CreateAlbumAsync(actorId, newAlbumName);
+        var created = await PhotoService.CreateAlbumAsync(actorId, albumName);
         errorMessage = created.Result.Success ? null : created.Result.ErrorMessage;
         if (!created.Result.Success) return;
-        newAlbumName = string.Empty;
         await ReloadAsync();
         // Not when another actor was opened meanwhile: the album isn't theirs.
-        if (created.Album is not null && actorId == ActorId) SelectAlbum(created.Album);
+        if (created.Album is not null && actorId == ActorId) ShowSelection(new(created.Album.Id, false));
     }, Logger, e => errorMessage = e, "Could not create the album");
 
     private Task RenameAlbumAsync() => UiGuard.RunAsync(async () =>
     {
         if (activeAlbumId is not { } albumId) return;
-        var result = await PhotoService.RenameAlbumAsync(ActorId, albumId, renameAlbumName);
+        var result = await PhotoService.RenameAlbumAsync(ActorId, albumId, albumName);
         errorMessage = result.Success ? null : result.ErrorMessage;
-        if (result.Success) await ReloadAsync();
+        if (!result.Success) return;
+        CloseAlbumForm();
+        await ReloadAsync();
     }, Logger, e => errorMessage = e, "Could not rename the album");
 
     private Task AskDeleteAlbumAsync() => UiGuard.RunAsync(async () =>
@@ -495,7 +716,7 @@
             1 => "The album and its 1 photo are permanently deleted, the file included.",
             var count => $"The album and its {count} photos are permanently deleted, files included.",
         };
-        pendingDelete = new(actorId, album.Id, IsAlbum: true, $"Delete \"{album.Name}\"?", message);
+        pendingDelete = new(actorId, album.Id, [], $"Delete \"{album.Name}\"?", message);
     }, Logger, e => errorMessage = e, "Could not load the album");
 
     private void AskDeletePhoto(int index)
@@ -503,8 +724,16 @@
         var photo = filteredPhotos[index];
         var owner = string.IsNullOrEmpty(ActorName) ? "" : $" of {ActorName}";
         var album = gallery.Albums.FirstOrDefault(candidate => candidate.Id == photo.AlbumId) is { } found ? $" in \"{found.Name}\"" : "";
-        pendingDelete = new(ActorId, photo.Id, IsAlbum: false, "Delete this photo?",
+        pendingDelete = new(ActorId, null, [photo.Id], "Delete this photo?",
             $"Photo {index + 1} of {filteredPhotos.Count}{owner}{album} is permanently deleted, the file included.");
+    }
+
+    private void AskDeleteSelected()
+    {
+        if (selectedPhotoIds is not { Count: > 0 } selected) return;
+        var one = selected.Count == 1;
+        pendingDelete = new(ActorId, null, [.. selected], one ? "Delete this photo?" : $"Delete {selected.Count} photos?",
+            one ? "The selected photo is permanently deleted, the file included." : $"The {selected.Count} selected photos are permanently deleted, files included.");
     }
 
     private async Task ConfirmDeleteAsync()
@@ -512,7 +741,7 @@
         // A double click's second event arrives while the first delete still runs.
         if (deleting || pendingDelete is not { } pending) return;
         deleting = true;
-        await (pending.IsAlbum ? DeleteAlbumAsync(pending.ActorId, pending.Id) : DeletePhotoAsync(pending.ActorId, pending.Id));
+        await (pending.AlbumId is { } albumId ? DeleteAlbumAsync(pending.ActorId, albumId) : DeletePhotosAsync(pending.ActorId, pending.PhotoIds));
         deleting = false;
         pendingDelete = null;
     }
@@ -526,39 +755,88 @@
         await ReloadAsync();
     }, Logger, e => errorMessage = e, "Could not delete the album");
 
-    private Task MovePhotoAsync(int photoId, string? rawAlbumId) => UiGuard.RunAsync(async () =>
+    private Task MoveToAsync(IReadOnlyList<int> photoIds, ActorAlbumEntry album) =>
+        RunMoveAsync(() => MoveAsync(ActorId, photoIds, album.Selection.AlbumId, album.Name));
+
+    private Task CreateAndMoveAsync(IReadOnlyList<int> photoIds, string name) => RunMoveAsync(async () =>
     {
-        int? albumId = int.TryParse(rawAlbumId, out var parsedAlbumId) ? parsedAlbumId : null;
-        var result = await PhotoService.MovePhotoAsync(ActorId, photoId, albumId);
-        errorMessage = result.Success ? null : result.ErrorMessage;
-        if (result.Success)
+        // Another actor may be opened meanwhile; the photos still go into the album made for them.
+        var actorId = ActorId;
+        var created = await PhotoService.CreateAlbumAsync(actorId, name);
+        if (created.Album is { } album) await MoveAsync(actorId, photoIds, album.Id, album.Name);
+        else if (actorId == ActorId) ReportPhotoError(created.Result.ErrorMessage);
+    });
+
+    private async Task RunMoveAsync(Func<Task> move)
+    {
+        if (moving) return;
+        moving = true;
+        await UiGuard.RunAsync(move, Logger, ReportPhotoError, "Could not move the photos");
+        moving = false;
+    }
+
+    // The section's own message is behind the viewer while that is open.
+    private void ReportPhotoError(string? error)
+    {
+        errorMessage = error;
+        if (error is not null && ActiveLightboxPhoto is not null) ShowNotice(error);
+    }
+
+    private async Task MoveAsync(int actorId, IReadOnlyList<int> photoIds, int? albumId, string name)
+    {
+        // Where the photos are now, for Undo: they may have been moved since the page loaded (another tab, the API).
+        var photos = (await PhotoService.GetGalleryAsync(actorId)).Photos.Where(photo => photoIds.Contains(photo.Id)).ToLookup(photo => photo.AlbumId == albumId);
+        List<ActorPhotoSummary> moved = [.. photos[false]];
+        // With the ones that are gone, so that the service says so when no others are left.
+        List<int> toMove = [.. photoIds.Except(photos[true].Select(photo => photo.Id))];
+        if (toMove.Count > 0)
         {
-            await ReloadAsync();
-            if (activeLightboxIndex >= 0)
+            var result = await PhotoService.MovePhotosAsync(actorId, toMove, albumId);
+            if (actorId != ActorId) return;
+            if (!result.Success)
             {
-                var idx = filteredPhotos.FindIndex(p => p.Id == photoId);
-                if (idx >= 0)
-                {
-                    activeLightboxIndex = idx;
-                }
-                else if (filteredPhotos.Count > 0)
-                {
-                    activeLightboxIndex = Math.Clamp(activeLightboxIndex, 0, filteredPhotos.Count - 1);
-                }
-                else
-                {
-                    CloseLightbox();
-                }
+                ReportPhotoError(result.ErrorMessage);
+                // What the list showed isn't there any more.
+                await ReloadAsync();
+                return;
             }
         }
-    }, Logger, e => errorMessage = e, "Could not move the photo");
+        if (actorId != ActorId) return;
+        StopSelecting();
+        // The viewer stays in the album it was opened in, on the photo that took the moved one's place.
+        await ReloadAsync();
+        if (actorId != ActorId) return;
+        if (moved.Count == 0) ShowNotice($"Already in {name}.");
+        else ShowNotice($"{(moved.Count == 1 ? "Photo" : Photos(moved.Count))} moved to {name}.", () => UndoMoveAsync(actorId, moved));
+    }
 
-    private Task DeletePhotoAsync(int actorId, int photoId) => UiGuard.RunAsync(async () =>
+    private Task UndoMoveAsync(int actorId, List<ActorPhotoSummary> moved) => RunMoveAsync(async () =>
     {
-        var result = await PhotoService.DeletePhotoAsync(actorId, photoId);
-        errorMessage = result.Success ? null : result.ErrorMessage;
-        if (result.Success) await ReloadAsync();
-    }, Logger, e => errorMessage = e, "Could not delete the photo");
+        HideNotice();
+        if (actorId != ActorId) return;
+        string? error = null;
+        foreach (var album in moved.GroupBy(photo => photo.AlbumId, photo => photo.Id))
+        {
+            var result = await PhotoService.MovePhotosAsync(actorId, [.. album], album.Key);
+            if (!result.Success) error = result.ErrorMessage;
+        }
+        if (actorId != ActorId) return;
+        await ReloadAsync();
+        if (error is not null) ReportPhotoError(error);
+        // Back to the photo the viewer showed before the move.
+        var index = filteredPhotos.FindIndex(photo => photo.Id == moved[0].Id);
+        if (ActiveLightboxPhoto is not null && index >= 0) activeLightboxIndex = index;
+    });
+
+    private Task DeletePhotosAsync(int actorId, IReadOnlyList<int> photoIds) => UiGuard.RunAsync(async () =>
+    {
+        var result = await PhotoService.DeletePhotosAsync(actorId, photoIds);
+        if (actorId != ActorId) return;
+        ReportPhotoError(result.Success ? null : result.ErrorMessage);
+        if (result.Success) StopSelecting();
+        // After a failure too: the photos are gone already.
+        await ReloadAsync();
+    }, Logger, ReportPhotoError, photoIds.Count == 1 ? "Could not delete the photo" : "Could not delete the photos");
 
     private Task OpenPortraitEditorAsync(int photoId) => UiGuard.RunAsync(async () =>
     {

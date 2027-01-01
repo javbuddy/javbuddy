@@ -18,7 +18,7 @@
 }
 else
 {
-    <div class="actor-photos-timeline @SizeClass @(HasHeadings ? null : "no-headings") @(MaxRows is null ? null : "is-limited")"
+    <div class="actor-photos-timeline @SizeClass @(HasHeadings ? null : "no-headings") @(MaxRows is null ? null : "is-limited") @(SelectedPhotoIds is null ? null : "is-selecting")"
          style="@(MaxRows is { } rows ? string.Create(CultureInfo.InvariantCulture, $"--max-rows: {rows};") : null)"
          @ref="containerRef"
          data-generation="@generation"
@@ -70,15 +70,22 @@ else
             {
                 var index = section.Start + i;
                 var photo = section.Group.Photos[index];
-                <button type="button" class="actor-photo-tile"
+                <button type="button" class="actor-photo-tile @(IsSelected(photo) ? "is-selected" : null)" aria-pressed="@(SelectedPhotoIds is null ? null : IsSelected(photo) ? "true" : "false")"
                      @key="photo.Id"
                      style="--ar: @(photo.AspectRatio.ToString("0.####", CultureInfo.InvariantCulture)); @(section.Tiles is null ? null : FlexBasis(section.Tiles[i]))"
-                     @onclick="() => OnPhotoClick.InvokeAsync(photo)">
+                     @onclick="e => SelectedPhotoIds is null ? OnPhotoClick.InvokeAsync(photo) : ToggleAsync(photo, e)">
                     <img class="actor-photo-tile-img"
                          data-src="@($"/actor-photo/{photo.Id}/thumb")"
                          alt="@Alt(photo, index)"
                          decoding="async" />
                     <AnimatedPhotoOverlay Src="@($"/actor-photo/{photo.Id}/original")" Kind="photo.MediaKind" />
+                    @if (OnPhotoToggle.HasDelegate)
+                    {
+                        @* A shortcut for the mouse: with the keyboard, the host's Select button turns the tiles into toggles. *@
+                        <span class="actor-photo-tile-check" aria-hidden="true" @onclick="e => ToggleAsync(photo, e)" @onclick:stopPropagation="true">
+                            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 8.5l3.5 3.5L13 4.5" /></svg>
+                        </span>
+                    }
                 </button>
             }
         </text>;
@@ -115,6 +122,22 @@ else
     [Parameter, EditorRequired] public Func<IActorPhotoTile, int, string> Alt { get; set; } = default!;
 
     [Parameter] public EventCallback<IActorPhotoTile> OnPhotoClick { get; set; }
+
+    /// <summary>The selected photos while the user is selecting: a click on a tile then raises
+    /// <see cref="OnPhotoToggle"/>. Null otherwise.</summary>
+    [Parameter] public IReadOnlySet<int>? SelectedPhotoIds { get; set; }
+
+    /// <summary>A photo was ticked or unticked, also with the tick a hovered tile shows while nothing is being selected.
+    /// Without it, photos can't be selected.</summary>
+    [Parameter] public EventCallback<PhotoToggle> OnPhotoToggle { get; set; }
+
+    /// <param name="Photo">The photo clicked.</param>
+    /// <param name="Range">Whether Shift was held, for everything from the last one to this.</param>
+    public readonly record struct PhotoToggle(IActorPhotoTile Photo, bool Range);
+
+    private bool IsSelected(IActorPhotoTile photo) => SelectedPhotoIds?.Contains(photo.Id) == true;
+
+    private Task ToggleAsync(IActorPhotoTile photo, MouseEventArgs e) => OnPhotoToggle.InvokeAsync(new(photo, e.ShiftKey));
 
     // More than the module asks for (its MIN_MARGIN_PX), so a new window isn't due on every row scrolled.
     private const double MinOverscanPx = 1600;

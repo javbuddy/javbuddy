@@ -19,6 +19,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
     public ActorPhotoGalleryTests()
     {
         Services.AddSingleton(ImageUploadSettings.Default);
+        Services.AddSingleton(TimeProvider.System);
         // The gallery's lazy-loading and hover modules only log a JSException; an unplanned call in Strict mode would throw.
         JSInterop.Mode = JSRuntimeMode.Loose;
         JSInterop.SetupModule("./Components/Shared/ImageZoomControls.razor.js").Mode = JSRuntimeMode.Loose;
@@ -41,9 +42,11 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
             .Add(component => component.ActorId, 7)
             .Add(component => component.ActorName, "Mikami Yua"));
 
-        Assert.Equal(shouldShowFilter, cut.FindAll(".actor-photo-album-pill")
-            .Any(button => button.TextContent.Contains("Uncategorized")));
+        Assert.Equal(shouldShowFilter, cut.FindAll(".actor-album-cover-name").Any(name => name.TextContent == "Uncategorized"));
     }
+
+    private static AngleSharp.Dom.IElement Cover(IRenderedComponent<ActorPhotoGallery> cut, string name) =>
+        cut.FindAll(".actor-album-cover").Single(cover => cover.QuerySelector(".actor-album-cover-name")!.TextContent == name);
 
     [Fact]
     public void ThePrerender_HandsOverTheGallery_WithEverythingItNeeds()
@@ -118,7 +121,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
             .Add(component => component.ActorName, "Mikami Yua"));
 
         Assert.NotNull(cut.Find(".actor-photo-count .skeleton"));
-        Assert.DoesNotContain("No photos in this selection yet.", cut.Markup);
+        Assert.DoesNotContain("No photos yet.", cut.Markup);
 
         pending.SetResult(new ActorPhotoGalleryData([], [new ActorPhotoSummary(1, null, DateTime.UtcNow)]));
 
@@ -139,10 +142,10 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
             .Add(component => component.ActorName, "Mikami Yua"));
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".actor-photo-tile").Count));
 
-        cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Events")).Click();
+        Cover(cut, "Events").Click();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-photo-tile")));
-        Assert.Contains("Events", Assert.Single(cut.FindAll(".actor-photo-album-pill[aria-pressed=true]")).TextContent);
+        Assert.Contains("Events", Assert.Single(cut.FindAll(".actor-album-cover[aria-pressed=true]")).TextContent);
         Assert.Contains("/actor-photo/11/thumb", cut.Find(".actor-photo-tile-img").GetAttribute("data-src"));
     }
 
@@ -164,7 +167,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.Equal(shownPhotos, cut.FindAll(".actor-photo-tile").Count));
         Assert.Equal(expanded, cut.FindAll(".actor-photo-gallery-expanded").Count == 1);
 
-        cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.StartsWith("All", StringComparison.Ordinal)).Click();
+        Cover(cut, "All photos").Click();
         cut.Render(parameters => parameters.Add(component => component.InitialAlbumId, albumId));
 
         Assert.Equal(2, cut.FindAll(".actor-photo-tile").Count);
@@ -194,7 +197,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
             ["/actor-photo/14/thumb", "/actor-photo/13/thumb", "/actor-photo/12/thumb", "/actor-photo/11/thumb"],
             cut.FindAll(".actor-photo-tile-img").Select(img => img.GetAttribute("data-src")));
 
-        cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Photobook")).Click();
+        Cover(cut, "Photobook").Click();
 
         cut.WaitForAssertion(() => Assert.Equal(
             ["/actor-photo/11/thumb", "/actor-photo/12/thumb", "/actor-photo/13/thumb", "/actor-photo/14/thumb"],
@@ -215,14 +218,14 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
             .Add(component => component.ActorName, "Mikami Yua"));
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".actor-photo-tile").Count));
 
-        var eventsPill = cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Events"));
+        var eventsPill = Cover(cut, "Events");
         eventsPill.Click();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-photo-tile")));
 
-        cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Events")).Click();
+        Cover(cut, "Events").Click();
 
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".actor-photo-tile").Count));
-        Assert.Contains("active", cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.StartsWith("All")).ClassList);
+        Assert.Contains("active", Cover(cut, "All photos").ClassList);
     }
 
     [Fact]
@@ -267,7 +270,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.Equal("Show all 12 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim()));
 
         cut.Find(".actor-photo-gallery-expand").Click();
-        cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Events")).Click();
+        Cover(cut, "Events").Click();
 
         cut.WaitForAssertion(() => Assert.Equal("Show fewer photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim()));
         Assert.Contains("actor-photo-gallery-expanded", cut.Find(".actor-photo-gallery").ClassList);
@@ -426,7 +429,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         };
         service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(
             _ => new ActorPhotoGalleryData([], photos.ToList()));
-        service.DeletePhotoAsync(7, 101, Arg.Any<CancellationToken>())
+        service.DeletePhotosAsync(7, IdsAre(101), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(OperationResult.Ok()))
             .AndDoes(_ => photos.Clear());
 
@@ -444,20 +447,22 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         var deleteBtn = cut.FindAll(".gallery-topbar-actions button")
             .Single(b => b.TextContent.Trim() == "Delete");
         await cut.InvokeAsync(() => deleteBtn.Click());
-        await service.DidNotReceive().DeletePhotoAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await service.DidNotReceive().DeletePhotosAsync(Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
         await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
 
-        await service.Received(1).DeletePhotoAsync(7, 101, Arg.Any<CancellationToken>());
+        await service.Received(1).DeletePhotosAsync(7, IdsAre(101), Arg.Any<CancellationToken>());
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".gallery-lightbox")));
         Assert.Empty(cut.FindAll(".actor-photo-tile"));
     }
+
+    private static IReadOnlyCollection<int> IdsAre(params int[] ids) => Arg.Is<IReadOnlyCollection<int>>(given => given.SequenceEqual(ids));
 
     private IRenderedComponent<ActorPhotoGallery> RenderWithAlbum(IActorPhotoService service)
     {
         service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData(
             [new ActorPhotoAlbumSummary(3, "Photobook", 2)],
             [new ActorPhotoSummary(101, 3, DateTime.UtcNow), new ActorPhotoSummary(102, 3, DateTime.UtcNow.AddMinutes(1))]));
-        service.DeletePhotoAsync(7, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        service.DeletePhotosAsync(7, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
         service.DeleteAlbumAsync(7, 3, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
         Services.AddSingleton(service);
         var cut = Render<ActorPhotoGallery>(parameters => parameters
@@ -469,9 +474,10 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
 
     private static void ClickDeleteAlbum(IRenderedComponent<ActorPhotoGallery> cut)
     {
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Albums").Click();
-        cut.FindAll(".actor-photo-album-pill").Single(b => b.TextContent.Contains("Photobook")).Click();
+        Cover(cut, "Photobook").Click();
+        cut.Find(".actor-photo-album-edit > button").Click();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Delete album and photos").Click();
+        Assert.Empty(cut.FindAll(".sort-dropdown-menu, .dropdown-backdrop"));
     }
 
     private static void ClickDeletePhoto(IRenderedComponent<ActorPhotoGallery> cut) =>
@@ -534,8 +540,8 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         cut.Find(".gallery-nav-next").Click();
         await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
 
-        await service.Received(1).DeletePhotoAsync(7, 101, Arg.Any<CancellationToken>());
-        await service.Received(1).DeletePhotoAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await service.Received(1).DeletePhotosAsync(7, IdsAre(101), Arg.Any<CancellationToken>());
+        await service.Received(1).DeletePhotosAsync(Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
     }
 
     private static ActorPhotoGalleryData AlbumOf(params int[] photoIds) => new(
@@ -569,7 +575,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(AlbumOf(103, 102));
         await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
 
-        await service.Received(1).DeletePhotoAsync(7, 101, Arg.Any<CancellationToken>());
+        await service.Received(1).DeletePhotosAsync(7, IdsAre(101), Arg.Any<CancellationToken>());
         cut.WaitForAssertion(() => Assert.StartsWith("/actor-photo/102/", cut.Find(".gallery-image").GetAttribute("src")));
     }
 
@@ -584,7 +590,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
 
         await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
 
-        await service.Received(1).DeletePhotoAsync(7, 102, Arg.Any<CancellationToken>());
+        await service.Received(1).DeletePhotosAsync(7, IdsAre(102), Arg.Any<CancellationToken>());
         cut.WaitForAssertion(() => Assert.Equal("1 / 1", cut.Find(".gallery-index").TextContent));
         Assert.StartsWith("/actor-photo/101/", cut.Find(".gallery-image").GetAttribute("src"));
     }
@@ -601,7 +607,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".delete-confirm-backdrop")));
         Assert.Single(cut.FindAll(".gallery-lightbox"));
-        await service.DidNotReceive().DeletePhotoAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await service.DidNotReceive().DeletePhotosAsync(Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -615,7 +621,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
             .Add(component => component.ActorId, 7)
             .Add(component => component.ActorName, "Mikami Yua"));
 
-        cut.WaitForAssertion(() => Assert.Contains("No photos in this selection yet.", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("No photos yet.", cut.Markup));
 
         var addPhotosBtn = cut.FindAll(".actor-photo-gallery-header-actions button")
             .Single(b => b.TextContent.Trim() == "Add photos");
@@ -637,7 +643,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
             .Add(component => component.ActorId, 7)
             .Add(component => component.ActorName, "Mikami Yua"));
 
-        cut.WaitForAssertion(() => Assert.Contains("No photos in this selection yet.", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("No photos yet.", cut.Markup));
         Assert.DoesNotContain(JSInterop.Invocations, inv => inv.Identifier == "import" && inv.Arguments.Any(a => a?.ToString() == "./Components/Shared/ActorPhotoGrid.razor.js"));
 
         // Simulate uploading 10 photos
@@ -783,7 +789,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
     {
         var cut = RenderLargeGallery(800, albumPhotoCount: 500);
 
-        cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Events")).Click();
+        Cover(cut, "Events").Click();
 
         Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
         Assert.All(cut.FindAll(".actor-photo-tile-img"), img => Assert.Null(img.GetAttribute("src")));
@@ -835,7 +841,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         Assert.Equal(restored || album is not null, cut.FindAll(".is-limited").Count == 0);
         if (saved is null) return;
         Assert.Equal(44800, saved.View.Top);
-        Assert.Equal(new(null, savedActor == "7.uncategorized"), cut.FindComponent<ActorAlbumPicker>().Instance.Selection);
+        Assert.Equal(new(null, savedActor == "7.uncategorized"), cut.FindComponent<ActorAlbumCovers>().Instance.Selection);
         Assert.Equal(cut.Find(".actor-photos-timeline").GetAttribute("data-total-height"),
             saved.GridHeight.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
     }
@@ -854,12 +860,11 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         });
 
         var cut = Render<ActorPhotoGallery>(p => p.Add(x => x.ActorId, 7));
-        Assert.Contains("112000px", cut.Find(".skeleton-block").GetAttribute("style"));
+        Assert.Contains("112000px", cut.FindAll(".skeleton-block")[^1].GetAttribute("style"));
 
         pending.SetResult(LargeGallery());
         cut.WaitForAssertion(() => Assert.Equal("112000", cut.Find(".actor-photos-timeline").GetAttribute("data-total-height")));
 
-        // More than eight albums show the album picker, a sibling of the grid with a key of its own.
         cut.Find(".actor-photo-gallery-expand").Click();
         Assert.Single(cut.FindAll(".is-limited"));
         Assert.Contains("Show all 2000 photos", cut.Find(".actor-photo-gallery-expand").TextContent);

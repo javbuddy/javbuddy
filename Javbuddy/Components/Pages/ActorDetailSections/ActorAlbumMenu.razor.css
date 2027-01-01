@@ -1,21 +1,27 @@
-.actor-album-picker { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 1rem; }
-.actor-album-step { flex: none; }
-/* A long album name wraps in the button rather than running out of the card. Closed, the button is below an open menu's
+/* A long album name wraps in the button rather than running out of its row. Closed, the button is below an open menu's
    backdrop of the Movies section, and open, its own backdrop and list are above that section's Filter and Sort buttons
    (z-index 40, and later on the page). */
 .actor-album-menu { z-index: auto; min-width: 0; overflow-wrap: anywhere; }
 .actor-album-backdrop { z-index: 41; }
 .actor-album-menu.is-open { z-index: 42; }
-.actor-album-position { flex: none; margin-left: 0.25rem; color: var(--jb-muted); font-size: 0.85rem; }
-.actor-album-search-row { padding: 0.4rem 1rem; }
+/* On the photo viewer's black, in both themes. */
+.actor-photo-viewer-album ::deep > .btn { max-width: 100%; color: #fff; text-align: left; background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.5); }
+.actor-photo-viewer-album ::deep > .btn:hover { background: rgba(255, 255, 255, 0.25); }
+.actor-album-search-row { margin: 0; padding: 0.4rem 1rem; }
 .actor-album-search { width: 100%; padding: 0.35rem 0.6rem; color: #e7e9ee; background-color: var(--jb-dark-raised); border: 1px solid #4a5064; border-radius: 4px; font-size: 0.85rem; }
 .actor-album-search::placeholder { color: #8a90a2; }
 .actor-album-search:focus { outline: none; border-color: var(--jb-info-bright); }
-.actor-album-list { max-height: 320px; overflow-y: auto; overscroll-behavior-y: contain; }
+/* touch-action: the image viewer turns it off around the list. */
+.actor-album-list { max-height: 320px; overflow-y: auto; overscroll-behavior-y: contain; touch-action: pan-y; }
+.actor-album-list ::deep .actor-album-create { color: var(--jb-link-bright); }
 .actor-album-empty { padding: 0.5rem 1rem; color: #8a90a2; font-size: 0.85rem; }
+
+@media (min-width: 641px) {
+    /* A button at the right end of its row. */
+    .actor-album-menu.align-right ::deep .sort-dropdown-menu { right: 0; left: auto; }
+}
 
 @media (max-width: 640.98px) {
     /* The menu docks at the bottom of the screen. A fixed height keeps the search box in place while typing shortens the list. */
     .actor-album-list { height: 50vh; height: 50dvh; max-height: none; }
-    .actor-album-position { display: none; }
 }

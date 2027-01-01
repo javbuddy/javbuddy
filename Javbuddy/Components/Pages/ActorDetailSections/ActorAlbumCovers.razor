@@ -1,0 +1,52 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="actor-album-covers" role="group" aria-label="Photo albums" @ref="stripRef">
+    @foreach (var entry in Entries)
+    {
+        var active = entry.Selection == Selection;
+        <button type="button" class="actor-album-cover @(active ? "active" : null)" @key="entry.Selection" title="@entry.Name"
+                aria-pressed="@(active ? "true" : "false")" @onclick="() => OnSelect.InvokeAsync(entry.Selection)">
+            <span class="actor-album-cover-art" data-photos="@entry.CoverPhotoIds.Count">
+                @foreach (var photoId in entry.CoverPhotoIds)
+                {
+                    <img @key="photoId" src="/actor-photo/@photoId/thumb" alt="" loading="lazy" decoding="async" />
+                }
+                @if (entry.CoverPhotoIds.Count == 0)
+                {
+                    <span>Empty</span>
+                }
+            </span>
+            <span class="actor-album-cover-name">@entry.Name</span>
+            <span class="actor-album-cover-count">@entry.PhotoCount photo@(entry.PhotoCount == 1 ? "" : "s")</span>
+        </button>
+    }
+    <button type="button" class="actor-album-cover actor-album-cover-new" @onclick="OnNew">
+        <span class="actor-album-cover-art" data-photos="0"><span aria-hidden="true">+</span></span>
+        <span class="actor-album-cover-name">New album</span>
+    </button>
+</div>
+
+@code {
+    /// <summary>An actor's albums as a row of covers that scrolls sideways, after all photos and the ones in no album, and
+    /// before a tile for a new album. <see cref="ActorPhotoGallery"/> owns the selection.</summary>
+    [Parameter, EditorRequired] public IEnumerable<ActorAlbumEntry> Entries { get; set; } = [];
+    [Parameter, EditorRequired] public ActorAlbumSelection Selection { get; set; }
+    [Parameter, EditorRequired] public EventCallback<ActorAlbumSelection> OnSelect { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnNew { get; set; }
+
+    private readonly JsModule jsModule = new("./Components/Pages/ActorDetailSections/ActorAlbumCovers.razor.js");
+    private ElementReference stripRef;
+    // What the strip was last scrolled to; it starts at all photos.
+    private ActorAlbumSelection revealed;
+
+    // An album opened by a link, by its name or right after it was made can be outside the visible part.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (revealed == Selection) return;
+        revealed = Selection;
+        await jsModule.InvokeVoidAsync(JS, "revealActive", () => [stripRef]);
+    }
+
+    public ValueTask DisposeAsync() => jsModule.DisposeAsync();
+}
