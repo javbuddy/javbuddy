@@ -200,6 +200,20 @@ public class ImageServingServiceTests
     }
 
     [Fact]
+    public async Task GetPosterBlurHashAsync_IsThatOfThePosterThumbnail()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync(
+            new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RolePoster, Variant = "full", BlurHash = "full" },
+            new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RolePoster, Variant = "thumb", BlurHash = "thumb" },
+            new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RoleFanart, Variant = "thumb", BlurHash = "fanart" });
+        var service = CreateService(factory);
+
+        Assert.Equal("thumb", await service.GetPosterBlurHashAsync("abc-123"));
+        Assert.Null(await service.GetPosterBlurHashAsync("ABC-124"));
+    }
+
+    [Fact]
     public async Task GetPosterVersionAsync_StaysTheSameUntilThePosterChanges()
     {
         using var factory = new TestDbContextFactory();

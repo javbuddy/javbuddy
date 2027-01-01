@@ -34,6 +34,11 @@ a.movie-detail-cast-avatar {
     transition: opacity 0.15s ease, transform 0.15s ease;
 }
 
+/* Just inserted, and the pointer hasn't moved since (app-shell.js). */
+a.movie-detail-cast-avatar.pointer-at-rest {
+    transition: none;
+}
+
 .movie-detail-cast-item-tracked:hover .movie-detail-cast-avatar {
     opacity: 0.82;
     transform: scale(1.05);
@@ -98,6 +103,11 @@ a.movie-detail-cast-avatar {
         width: 100%;
         height: 100%;
         object-fit: cover;
+    }
+
+    /* Until it has loaded (app-shell.js); the blur behind it shows meanwhile. */
+    .movie-detail-cast-avatar-photo img.poster-pending {
+        visibility: hidden;
     }
 
 .movie-detail-cast-name {

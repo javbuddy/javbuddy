@@ -158,8 +158,8 @@
         {
             blurHashDerived = true;
             derivedFromBlurHash = PlaceholderBlurHash;
-            validBlurHash = BlurHashes.IsValid(PlaceholderBlurHash) ? PlaceholderBlurHash : null;
-            placeholderStyle = BlurHashes.AverageColor(validBlurHash) is { } color ? $"background-color:{color}" : null;
+            validBlurHash = BlurHashes.ValidOrNull(PlaceholderBlurHash);
+            placeholderStyle = BlurHashes.PlaceholderStyle(validBlurHash);
         }
     }
 

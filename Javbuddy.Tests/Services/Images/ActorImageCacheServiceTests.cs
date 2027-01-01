@@ -202,6 +202,7 @@ public class ActorImageCacheServiceTests
             var records = db.ActorImages.Where(ai => ai.ActorId == actorId).ToList();
             Assert.Equal(2, records.Count);
             Assert.All(records, r => Assert.Equal(ActorImageCacheService.SourceMovieCodeCustom, r.SourceMovieCode));
+            Assert.All(records, r => Assert.True(BlurHashes.IsValid(r.BlurHash)));
         }
 
         var hasCustom = await service.HasCustomImageAsync(actorId);

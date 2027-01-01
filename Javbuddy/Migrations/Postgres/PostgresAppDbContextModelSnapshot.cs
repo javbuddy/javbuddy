@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231123322_AddWantedReleaseSearchSettings";
+    public override string LastMigrationId => "20270101173550_AddActorImageBlurHash";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -216,6 +216,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("ActorId")
                     .HasColumnType("integer");
+
+                b.Property<string>("BlurHash")
+                    .HasColumnType("text");
 
                 b.Property<double?>("CropHeight")
                     .HasColumnType("double precision");

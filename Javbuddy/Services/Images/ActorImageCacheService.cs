@@ -425,6 +425,7 @@ public sealed class ActorImageCacheService(
                 sourceExtension: sourceExtension,
                 sourceLength: srcInfo.Length,
                 sourceLastWriteUtc: srcInfo.LastWriteTimeUtc,
+                blurHash: BlurHashes.FromEncoded(thumbBytes),
                 updatedAt: timeProvider.GetUtcNow().UtcDateTime,
                 ct: ct),
             deleteFullRow: ThumbnailsOnly ? () => DeleteFullRowsAsync(db, actorId, ct) : null,
@@ -570,6 +571,7 @@ public sealed class ActorImageCacheService(
                     cropHeight: cropRect?.Height,
                     sourceLength: imageBytes.Length,
                     sourceLastWriteUtc: updatedAt,
+                    blurHash: BlurHashes.FromEncoded(thumbBytes),
                     updatedAt: updatedAt,
                     ct: ct);
             },
@@ -777,6 +779,7 @@ public sealed class ActorImageCacheService(
                     sourceLength: sourceBytes.Length,
                     sourceLastWriteUtc: updatedAt,
                     sourceUrl: remoteImageUrl,
+                    blurHash: BlurHashes.FromEncoded(thumbBytes),
                     updatedAt: updatedAt,
                     ct: ct);
             },

@@ -68,7 +68,7 @@
 
     (function () {
         function getPref() {
-            return readCookie('ls-movie-backdrop') === 'true';
+            return readCookie('ls-movie-backdrop') !== 'false';
         }
         function apply() {
             document.documentElement.setAttribute('data-movie-backdrop', getPref() ? 'true' : 'false');
@@ -159,21 +159,44 @@
         // enters the DOM, and unflagged when it loads or fails, so one that is cached, already complete,
         // or kept across an enhanced navigation (which strips classes it doesn't render) is never left
         // hidden. load/error don't bubble, so they're caught in the capture phase on document.
+        // Movie Detail's images are flagged the same way, to appear whole: on a slow line the browser would otherwise
+        // paint them from top to bottom over their blur.
+        var PENDING = '.poster-image img, .movie-detail-poster img, .movie-hero-poster img, .movie-detail-cast-avatar img, .movie-detail-backdrop';
         function flag(node) {
             if (node.nodeType !== 1) return;
-            var imgs = node.matches('.poster-image img') ? [node] : node.querySelectorAll('.poster-image img');
+            var imgs = node.matches(PENDING) ? [node] : node.querySelectorAll(PENDING);
             for (var i = 0; i < imgs.length; i++) {
                 if (!imgs[i].complete) imgs[i].classList.add('poster-pending');
             }
         }
+        // Movie Detail is inserted twice as it opens (prerendered, then by the circuit). With the pointer already over its
+        // cover or a portrait, each new element would animate into its hover look again, a pulse, so their transition is
+        // off (`pointer-at-rest`) until the pointer moves. The browser also sends a mousemove when only the page moved.
+        var HOVER_ANIMATED = '.movie-detail-poster-clickable, a.movie-detail-cast-avatar', atRest = [];
+        function rest(node) {
+            if (node.nodeType !== 1) return;
+            var els = node.matches(HOVER_ANIMATED) ? [node] : node.querySelectorAll(HOVER_ANIMATED);
+            for (var i = 0; i < els.length; i++) {
+                els[i].classList.add('pointer-at-rest');
+                atRest.push(els[i]);
+            }
+        }
+        document.addEventListener('mousemove', function (e) {
+            if (!atRest.length || !(e.movementX || e.movementY)) return;
+            atRest.forEach(function (el) { el.classList.remove('pointer-at-rest'); });
+            atRest = [];
+        }, { capture: true, passive: true });
         function settle(e) {
-            if (e.target instanceof HTMLImageElement) e.target.classList.remove('poster-pending');
+            if (!(e.target instanceof HTMLImageElement)) return;
+            e.target.classList.remove('poster-pending');
+            var standIn = e.type === 'load' && e.target.closest(STAND_IN);
+            if (standIn) retire(standIn);
         }
         document.addEventListener('load', settle, true);
         document.addEventListener('error', settle, true);
-        // Behind the image, the card shows a blurred stand-in of the poster: its BlurHash (PosterCard puts it in
-        // data-blurhash, and its average colour in the server-rendered background-color) decoded to a tiny
-        // canvas and set as the background image, which the browser scales up smoothly. A background rather
+        // Behind an image, its element (a poster card, Movie Detail's cover and cast portraits) shows a blurred
+        // stand-in: the BlurHash (rendered into data-blurhash, with its average colour as background-color) decoded to
+        // a tiny canvas and set as the background image, which the browser scales up smoothly. A background rather
         // than a child canvas, because Blazor patches this element's children by position and must not find
         // a foreign one. A hash is decoded once and kept in a least-recently-used cache (hashes are per movie, so this
         // mostly saves a card that mounts again as the virtualized grids scroll back over it).
@@ -243,8 +266,31 @@
             blurCache.set(hash, url);
             return url;
         }
-        var BLUR = '.poster-image[data-blurhash]';
+        // A poster card keeps its stand-in, which its image covers. Elsewhere the image may leave part of its element free
+        // (letterboxed on the preview page, or transparent), so there the stand-in goes once the image shows.
+        var BLUR = '[data-blurhash]', STAND_IN = '[data-blurhash]:not(.poster-image)';
+        function isRetired(el) {
+            var img = el.__retiredFor && el.querySelector('img');
+            return !!img && img.complete && img.src === el.__retiredFor;
+        }
+        function clearStandIn(el) {
+            // Blazor may write the style again later; only what is there is removed, as each write comes back here.
+            if (el.style.backgroundImage) el.style.backgroundImage = el.style.backgroundSize = '';
+            if (el.style.backgroundColor) el.style.backgroundColor = '';
+        }
+        function retire(el) {
+            var img = el.querySelector('img');
+            if (!img || !img.complete || !img.naturalWidth || isRetired(el)) return;
+            var src = img.src;
+            // Loaded isn't drawn yet: without waiting for the decoding, a frame could show neither.
+            img.decode().then(function () {
+                if (!el.contains(img) || img.src !== src) return;
+                el.__retiredFor = src;
+                clearStandIn(el);
+            }, function () { /* the stand-in stays */ });
+        }
         function needsPaint(el) {
+            if (isRetired(el)) return false;
             var hash = el.getAttribute('data-blurhash');
             // Reused for another movie, or Blazor rewrote the style attribute: repaint; otherwise nothing to do.
             return !!hash && !(el.__blurHash === hash && el.style.backgroundImage);
@@ -265,6 +311,7 @@
         // first batch before the next paint), each card showing its server-rendered average colour until then.
         var DECODE_BUDGET_MS = 6, blurQueue = new Set(), blurFrame = 0;
         function queuePaint(el) {
+            if (isRetired(el)) { clearStandIn(el); return; }
             if (!needsPaint(el)) return;
             if (cachedBlurUrl(el.getAttribute('data-blurhash'))) paint(el);
             else blurQueue.add(el);
@@ -280,11 +327,18 @@
             }
             if (blurQueue.size && !blurFrame) blurFrame = requestAnimationFrame(drainBlurQueue);
         }
+        function arrive(el) {
+            var img = el.matches(STAND_IN) && el.querySelector('img');
+            // The circuit replaces the prerendered page with its own render, whose images are then already loaded. Their
+            // stand-in goes before it is ever drawn, or it would flash up around an image that was showing a frame ago.
+            if (img && img.complete && img.naturalWidth) el.__retiredFor = img.src;
+            queuePaint(el);
+        }
         function paintWithin(node) {
             if (node.nodeType !== 1) return;
-            if (node.matches(BLUR)) queuePaint(node);
+            if (node.matches(BLUR)) arrive(node);
             var els = node.querySelectorAll(BLUR);
-            for (var i = 0; i < els.length; i++) queuePaint(els[i]);
+            for (var i = 0; i < els.length; i++) arrive(els[i]);
         }
         new MutationObserver(function (records) {
             for (var i = 0; i < records.length; i++) {
@@ -297,6 +351,7 @@
                 }
                 for (var j = 0; j < r.addedNodes.length; j++) {
                     flag(r.addedNodes[j]);
+                    rest(r.addedNodes[j]);
                     paintWithin(r.addedNodes[j]);
                 }
             }

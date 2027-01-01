@@ -355,18 +355,30 @@ public class MovieDetailTests : InteractiveBunitContext
     public async Task MainPoster_UrlFollowsPosterVersion()
     {
         var imageServing = Substitute.For<IImageServingService>();
+        const string first = "LEHV6nWB2yk8pyo0adR*.7kCMdnj", second = "LEHV6nWB2yk8pyo0adR*.7kCMdnk";
         imageServing.GetPosterVersionAsync("ABC-123", Arg.Any<CancellationToken>()).Returns("v1");
         using var factory = SetUpServices(imageServing: imageServing);
         await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaSourceName = "Local" });
+        await factory.AddAsync(new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", BlurHash = first, UpdatedAt = new DateTime(2026, 1, 1) });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
+        var thumb = cut.Find("img.movie-detail-poster-thumb").GetAttribute("src");
+        Assert.StartsWith("/image-cache/ABC-123/poster/thumb?v=", thumb);
         Assert.Equal("/image-cache/ABC-123/poster/full?v=v1", cut.Find(".movie-detail-poster img").GetAttribute("src"));
+        Assert.Equal(first, cut.Find(".movie-detail-poster").GetAttribute("data-blurhash"));
+        Assert.Equal("/image-cache/ABC-123/fanart/thumb", cut.Find("img.movie-detail-backdrop").GetAttribute("src"));
 
         imageServing.GetPosterVersionAsync("ABC-123", Arg.Any<CancellationToken>()).Returns("v2");
+        using (var db = factory.CreateDbContext())
+        {
+            db.CachedImages.ExecuteUpdate(set => set.SetProperty(c => c.BlurHash, second).SetProperty(c => c.UpdatedAt, new DateTime(2026, 2, 1)));
+        }
         await cut.InvokeAsync(() => cut.FindComponent<MovieCoverCropModal>().Instance.OnCoverChanged.InvokeAsync(new MovieCoverCropSaveResult(true)));
 
         Assert.Equal("/image-cache/ABC-123/poster/full?v=v2", cut.Find(".movie-detail-poster img").GetAttribute("src"));
+        Assert.NotEqual(thumb, cut.Find("img.movie-detail-poster-thumb").GetAttribute("src"));
+        Assert.Equal(second, cut.Find(".movie-detail-poster").GetAttribute("data-blurhash"));
     }
 
     [Fact]
@@ -1052,6 +1064,23 @@ public class MovieDetailTests : InteractiveBunitContext
 
         Assert.NotEmpty(cut.FindAll(".movie-detail-badge"));
         Assert.DoesNotContain("Blacklisted", cut.Markup);
+    }
+
+    [Fact]
+    public void PreviewMovie_ShowsTheStoredBlurOfItsCover()
+    {
+        const string hash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";
+        var dumpStore = Substitute.For<IR18DevDumpStore>();
+        dumpStore.GetMovieByCodeAsync("MGMJ-077", Arg.Any<CancellationToken>())
+            .Returns(new R18DevMovieDetail("MGMJ-077", "Preview Title", null, null, null, null, null, null, null, null, null, null, [], [], null, []));
+        var imageServing = Substitute.For<IImageServingService>();
+        imageServing.GetPosterBlurHashAsync("MGMJ-077", Arg.Any<CancellationToken>()).Returns(hash);
+        using var factory = SetUpServices(r18DevDumpStore: dumpStore, imageServing: imageServing);
+        factory.Add(new R18DevSettings { Enabled = true });
+
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "MGMJ-077"));
+
+        Assert.Equal(hash, cut.Find(".movie-hero-poster").GetAttribute("data-blurhash"));
     }
 
     [Fact]
@@ -2354,13 +2383,13 @@ public class MovieDetailTests : InteractiveBunitContext
         var parent = new Tag { Id = 1, Name = "Cosplay" };
         var tag = new Tag { Id = 2, Name = "Maid", ParentTagId = 1, ParentTag = parent };
         parent.Subtags.Add(tag);
-        var movie = new Movie { Id = 5, Code = "ABP-001", MetaTitle = "A Title", Status = MovieStatus.Got };
+        var movie = new Movie { Id = 5, Code = "ABP-001", MetaTitle = "A Title", Status = MovieStatus.Got, PosterVersion = "grid" };
         movie.MovieFiles.Add(new MovieFile { Id = 9, MovieId = 5, Movie = movie, FileName = "ABP-001.mkv" });
         var link = new MovieTag { MovieId = 5, Movie = movie, TagId = 2, Tag = tag };
         movie.MovieTags.Add(link);
         tag.MovieTags.Add(link);
         var screen = new MovieDetail.MovieDetailFirstScreen(
-            "ABP-001", movie, null, R18DevRelatedReleases.None, "v1", null, [new MovieCastEntry("Mikami Yua", 3, true)],
+            "ABP-001", movie, null, R18DevRelatedReleases.None, "v1", "hash", null, [new MovieCastEntry("Mikami Yua", 3, true)],
             [new SceneItem(1, 0, "Scene 1", null, 0, 60, 60) { ExcludedTagIds = new HashSet<int> { 2 } }],
             [new SceneActorItem(3, "Mikami Yua")],
             [new HighlightItem(4, 0, "Highlight", null, 10, 20, false, 0)],
@@ -2373,6 +2402,8 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.Equal("ABP-001.mkv", Assert.Single(back.Movie.MovieFiles).FileName);
         Assert.Equal("Cosplay", Assert.Single(back.Movie.MovieTags).Tag.ParentTag!.Name);
         Assert.Equal("Mikami Yua", Assert.Single(back.Cast).Name);
+        Assert.Equal("hash", back.PosterBlurHash);
+        Assert.Equal("grid", back.Movie.PosterVersion);
         Assert.Contains(2, Assert.Single(back.Scenes).ExcludedTagIds);
         Assert.Equal("Highlight", Assert.Single(back.Highlights).DisplayTitle);
         Assert.Equal("Maid", Assert.Single(Assert.Single(back.Apexes).Tags).Name);
@@ -2463,7 +2494,7 @@ public class MovieDetailTests : InteractiveBunitContext
         ComponentFactories.Add(() => new MovieDetail
         {
             PrerenderedFirstScreen = new MovieDetail.MovieDetailFirstScreen(
-                "ABP-001", movie, null, R18DevRelatedReleases.None, "v1", null, [new MovieCastEntry("Mei", 3, false)], [], [], [], [], null),
+                "ABP-001", movie, null, R18DevRelatedReleases.None, "v1", null, null, [new MovieCastEntry("Mei", 3, false)], [], [], [], [], null),
             PrerenderedActorTags = new MovieActorTags([new ActorTagRow(ActorTagLevel.Movie, 5, 3, 7)], [new ActorTagListItem(7, "Tall", 1)]),
         });
 
@@ -2578,7 +2609,7 @@ public class MovieDetailTests : InteractiveBunitContext
         ComponentFactories.Add(() => new MovieDetail
         {
             PrerenderedFirstScreen = new MovieDetail.MovieDetailFirstScreen(
-                "ABP-001", new Movie { Id = 5, Code = "ABP-001", Status = MovieStatus.Got }, null, R18DevRelatedReleases.None, "v1", null,
+                "ABP-001", new Movie { Id = 5, Code = "ABP-001", Status = MovieStatus.Got }, null, R18DevRelatedReleases.None, "v1", null, null,
                 [new MovieCastEntry("Mei", 3, false)], [], [], [], [], null),
         });
 

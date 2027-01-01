@@ -99,7 +99,7 @@ public sealed class ImageCacheTaskReadAheadTests : IDisposable
 
         Assert.Contains($", {images} images cached", summary);
         Assert.Equal(files, cache.Files.Order());
-        Assert.Equal(20, selects.Count);
+        Assert.Equal(21, selects.Count);
     }
 
     private sealed class Interrupted(ILocalImageCacheService inner, Func<Task>? beforeFirstImage, Func<Task>? beforeConfirming, Func<Task>? afterConfirming) : ILocalImageCacheService

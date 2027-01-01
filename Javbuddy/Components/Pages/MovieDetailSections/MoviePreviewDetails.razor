@@ -4,7 +4,7 @@
 <div class="movie-hero" style="@(!string.IsNullOrWhiteSpace(Preview.PosterUrl) ? $"background-image: url('{Preview.PosterUrl}')" : "")">
     <div class="movie-hero-scrim"></div>
     <div class="movie-hero-content">
-        <div class="movie-hero-poster">
+        <div class="movie-hero-poster" style="@BlurHashes.PlaceholderStyle(PosterBlurHash)" data-blurhash="@BlurHashes.ValidOrNull(PosterBlurHash)">
             @if (!string.IsNullOrWhiteSpace(Preview.PosterUrl))
             {
                 <img src="@PosterFullUrl" alt="Cover" />
@@ -83,6 +83,9 @@
 
 @code {
     [Parameter, EditorRequired] public R18DevMovieDetail Preview { get; set; } = null!;
+
+    /// <summary>Shown blurred behind the cover until it has loaded; null while none is known.</summary>
+    [Parameter] public string? PosterBlurHash { get; set; }
 
     /// <summary>Raised with the series or label badge clicked, to browse its releases.</summary>
     [Parameter] public EventCallback<(R18DevCatalogRef? Series, R18DevCatalogRef? Label)> OnBrowseCatalog { get; set; }

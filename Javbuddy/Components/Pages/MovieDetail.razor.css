@@ -22,7 +22,7 @@
     overflow: hidden;
 }
 
-/* Off by default — see the "Show backdrop image on movie detail page" toggle in Settings → UI
+/* On by default — see the "Show backdrop image on movie detail page" toggle in Settings → UI
    (Components/App.razor's ls-movie-backdrop cookie, same client-side-preference pattern as
    ls-theme/ls-sidebar-collapsed). Positioned descendants with z-index: auto paint in tree order
    (CSS2.1 stacking order) — this is the first child of .movie-detail-layout, and
@@ -39,19 +39,26 @@
    blur's soft edge there now that overflow: hidden no longer clips it. */
 .movie-detail-backdrop {
     position: absolute;
-    inset: 0 0 -1.75rem;
+    inset: 0;
+    /* An image takes its own size, not the one its insets leave. */
+    width: 100%;
+    height: calc(100% + 1.75rem);
     grid-column: auto / auto;
     grid-row: auto / 2;
     mask-image: linear-gradient(to bottom, #000 45%, rgba(0, 0, 0, 0.7) 68%, rgba(0, 0, 0, 0.35) 85%, rgba(0, 0, 0, 0.1) 95%, transparent);
-    background-size: cover;
-    background-position: center 20%;
+    object-fit: cover;
+    object-position: center 20%;
     opacity: 0;
     /* blur(6px) softens the image into an ambient background instead of a legible secondary
        image; scale(1.05) pushes the blur's own soft edge out past the box so .movie-detail-layout's
        overflow: hidden clips it off instead of showing a lighter halo at the panel's edges. */
     filter: blur(6px);
     transform: scale(1.05);
-    transition: opacity 0.2s ease;
+}
+
+/* Until it has loaded (app-shell.js), so that it appears whole instead of painting from top to bottom. */
+.movie-detail-backdrop.poster-pending {
+    visibility: hidden;
 }
 
 :root[data-movie-backdrop="true"] .movie-detail-backdrop {
@@ -68,6 +75,9 @@
 }
 
 .movie-detail-poster {
+    position: relative;
+    /* Keeps the z-index that puts the cover over its thumbnail in here. */
+    isolation: isolate;
     width: 100%;
     aspect-ratio: 2 / 3;
     border-radius: 4px;
@@ -79,12 +89,25 @@
 }
 
     .movie-detail-poster img {
+        position: relative;
+        z-index: 1;
         width: 100%;
         height: 100%;
         object-fit: cover;
         /* The remote jacket scan has the front cover on the right; anchor the crop there. */
         object-position: right center;
         display: block;
+    }
+
+    .movie-detail-poster .movie-detail-poster-thumb {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+    }
+
+    /* Until it has loaded (app-shell.js); the thumbnail, or the blur behind that, shows meanwhile. */
+    .movie-detail-poster img.poster-pending {
+        visibility: hidden;
     }
 
 .movie-detail-poster-clickable {
@@ -102,6 +125,11 @@
     .movie-detail-poster-clickable:hover {
         opacity: 0.88;
         transform: scale(1.02);
+    }
+
+    /* Just inserted, and the pointer hasn't moved since (app-shell.js). */
+    .movie-detail-poster-clickable.pointer-at-rest {
+        transition: none;
     }
 
     .movie-detail-poster-clickable:focus-visible {

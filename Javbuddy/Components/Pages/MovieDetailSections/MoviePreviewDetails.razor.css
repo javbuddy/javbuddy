@@ -37,6 +37,11 @@
         display: block;
     }
 
+    /* Until it has loaded (app-shell.js); the blur behind it shows meanwhile. */
+    .movie-hero-poster img.poster-pending {
+        visibility: hidden;
+    }
+
 .movie-hero-poster-placeholder {
     width: 100%;
     height: 100%;

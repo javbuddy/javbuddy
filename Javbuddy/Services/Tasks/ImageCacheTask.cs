@@ -80,9 +80,10 @@ public sealed class ImageCacheTask(
         var startedAt = timeProvider.GetUtcNow().UtcDateTime;
         progress.Report(new TaskProgress(0, null, "Copying images that exist only in the cache"));
         var cacheOnly = await cacheOnlyImages.CopyAsync(ct);
-        // Before the conversions, and cheap: it only reads thumbnails already on disk, so an upgraded library gets its poster
+        // Before the conversions, and cheap: it only reads thumbnails already on disk, so an upgraded library gets its
         // placeholders straight away instead of after the (slow) conversion passes below.
         var hashesBackfilled = await BackfillPosterBlurHashesAsync(progress, ct);
+        var portraitHashesBackfilled = await BackfillPortraitBlurHashesAsync(progress, ct);
         var (movieCodes, moviesProcessed, moviesFailed, sourcelessRoles, offlineCodes, extraFanartCounts) = await CacheMoviesAsync(progress, ct);
         var (actorIds, actorsProcessed, actorsFailed) = await CacheActorsAsync(progress, ct);
         var (photoIds, photosProcessed, photosFailed) = await CacheActorPhotosAsync(progress, ct);
@@ -95,18 +96,48 @@ public sealed class ImageCacheTask(
         if (imagesFailed > 0) summary += $", {imagesFailed} failed";
         if (cacheOnly.Copied > 0) summary += $", {cacheOnly.Copied} cache-only images copied to the object store";
         if (hashesBackfilled > 0) summary += $", {hashesBackfilled} poster placeholders computed";
+        if (portraitHashesBackfilled > 0) summary += $", {portraitHashesBackfilled} portrait placeholders computed";
         if (rowsPruned > 0 || filesPruned > 0) summary += $", pruned {rowsPruned} orphaned rows / {filesPruned} orphaned files";
         return summary;
     }
 
-    /// <summary>Fills in the BlurHash placeholder of poster thumbnails cached before CachedImage.BlurHash
-    /// existed. Thumbnails converted since carry theirs from the start, so after the first run this finds nothing.
+    private Task<int> BackfillPosterBlurHashesAsync(IProgress<TaskProgress> progress, CancellationToken ct) =>
+        BackfillBlurHashesAsync("Computing poster placeholders",
+            (db, lastId) => db.CachedImages
+                .Where(c => c.Id > lastId && c.Role == LocalImageCacheService.RolePoster && c.Variant == LocalImageCacheService.VariantThumb && c.BlurHash == null)
+                .OrderBy(c => c.Id)
+                .Select(c => new UnhashedThumbnail(c.Id, c.StorageId)),
+            (db, thumbnail, hash) => db.CachedImages
+                .Where(c => c.Id == thumbnail.Id && c.BlurHash == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.BlurHash, hash), ct),
+            progress, ct);
+
+    private Task<int> BackfillPortraitBlurHashesAsync(IProgress<TaskProgress> progress, CancellationToken ct) =>
+        BackfillBlurHashesAsync("Computing portrait placeholders",
+            (db, lastId) => db.ActorImages
+                .Where(a => a.Id > lastId && a.Variant == ActorImageCacheService.VariantThumb && a.BlurHash == null)
+                .OrderBy(a => a.Id)
+                .Select(a => new UnhashedThumbnail(a.Id, a.StorageId)),
+            (db, thumbnail, hash) => db.ActorImages
+                .Where(a => a.Id == thumbnail.Id && a.BlurHash == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(a => a.BlurHash, hash), ct),
+            progress, ct);
+
+    private sealed record UnhashedThumbnail(int Id, Guid StorageId);
+
+    /// <summary>Fills in the BlurHash placeholder of thumbnails cached before their table had the column. Thumbnails
+    /// converted since carry theirs from the start, so after the first run this finds nothing.
     /// A row whose file is gone or undecodable is left for the next run. Each hash is written only where the
     /// column is still empty, so a conversion that rewrote the thumbnail meanwhile keeps its own, and a row purged
     /// meanwhile is simply not updated. It's an optional extra: a failure is logged and never stops the cache passes.</summary>
-    private async Task<int> BackfillPosterBlurHashesAsync(IProgress<TaskProgress> progress, CancellationToken ct)
+    /// <param name="unhashed">The thumbnails without a hash whose id is above the given one, by id.</param>
+    private async Task<int> BackfillBlurHashesAsync(
+        string stage,
+        Func<AppDbContext, int, IQueryable<UnhashedThumbnail>> unhashed,
+        Func<AppDbContext, UnhashedThumbnail, string, Task<int>> save,
+        IProgress<TaskProgress> progress,
+        CancellationToken ct)
     {
-        const string stage = "Computing poster placeholders";
         const int batchSize = 200;
         progress.Report(new TaskProgress(0, null, stage));
 
@@ -118,27 +149,14 @@ public sealed class ImageCacheTask(
             {
                 ct.ThrowIfCancellationRequested();
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
-                var rows = await db.CachedImages
-                    .AsNoTracking()
-                    .Where(c => c.Id > lastId && c.Role == LocalImageCacheService.RolePoster && c.Variant == LocalImageCacheService.VariantThumb
-                        && c.BlurHash == null)
-                    .OrderBy(c => c.Id)
-                    .Take(batchSize)
-                    .Select(c => new { c.Id, c.StorageId })
-                    .ToListAsync(ct);
+                var rows = await unhashed(db, lastId).Take(batchSize).ToListAsync(ct);
                 if (rows.Count == 0) break;
 
                 foreach (var row in rows)
                 {
                     ct.ThrowIfCancellationRequested();
                     lastId = row.Id;
-                    var hash = BlurHashes.FromFile(imageCache.GetStoragePath(row.StorageId));
-                    if (hash is null) continue;
-
-                    var id = row.Id;
-                    done += await db.CachedImages
-                        .Where(c => c.Id == id && c.BlurHash == null)
-                        .ExecuteUpdateAsync(set => set.SetProperty(c => c.BlurHash, hash), ct);
+                    if (BlurHashes.FromFile(imageCache.GetStoragePath(row.StorageId)) is { } hash) done += await save(db, row, hash);
                 }
 
                 progress.Report(new TaskProgress(done, null, stage));
@@ -146,7 +164,7 @@ public sealed class ImageCacheTask(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Computing poster placeholders failed; continuing with the image cache");
+            logger.LogWarning(ex, "{Stage} failed; continuing with the image cache", stage);
         }
 
         return done;

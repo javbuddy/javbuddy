@@ -184,6 +184,38 @@ public class ImageCacheTaskTests
         Assert.DoesNotContain("poster placeholders computed", await task.RunAsync(CancellationToken.None, NoopProgress));
     }
 
+    [Fact]
+    public async Task RunAsync_ComputesThePlaceholderBlurHashOfPortraitsCachedWithoutOne()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
+        const string known = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";
+        var (readable, missing, hashed) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        File.WriteAllBytes(cache.GetStoragePath(readable), ImageConverter.ConvertBytesToBothWebP(TestImages.Png(40, 40, SKColors.Red)).ThumbBytes);
+        var actors = new[] { "Aoi", "Rin", "Mei" }.Select(name => new Actor { FirstName = name }).ToList();
+        using (var db = factory.CreateDbContext())
+        {
+            db.Actors.AddRange(actors);
+            db.SaveChanges();
+            ActorImage Portrait(int actor, Guid storageId, string? hash = null) =>
+                new() { ActorId = actors[actor].Id, Variant = "thumb", SourceMovieCode = "ABC-123", StorageId = storageId, BlurHash = hash };
+            db.ActorImages.AddRange(Portrait(0, readable), Portrait(1, missing), Portrait(2, hashed, known));
+            db.SaveChanges();
+        }
+        var task = CreateTask(factory, cache);
+
+        Assert.Contains("1 portrait placeholders computed", await task.RunAsync(CancellationToken.None, NoopProgress));
+
+        using (var db = factory.CreateDbContext())
+        {
+            var hashes = db.ActorImages.ToDictionary(a => a.ActorId, a => a.BlurHash);
+            Assert.True(BlurHashes.IsValid(hashes[actors[0].Id]));
+            Assert.Null(hashes[actors[1].Id]);
+            Assert.Equal(known, hashes[actors[2].Id]);
+        }
+        Assert.DoesNotContain("portrait placeholders computed", await task.RunAsync(CancellationToken.None, NoopProgress));
+    }
+
     private static CachedImage Thumb(string code, Guid storageId, string? color = null) => new()
     {
         Code = code,

@@ -44,6 +44,7 @@ public static class AppDbContextImageCacheExtensions
             nameof(ActorImage.SourceLength),
             nameof(ActorImage.SourceLastWriteUtc),
             nameof(ActorImage.SourceUrl),
+            nameof(ActorImage.BlurHash),
             nameof(ActorImage.UpdatedAt),
         ],
         UnwrittenProperties: [nameof(ActorImage.Id)]);
@@ -165,6 +166,7 @@ public static class AppDbContextImageCacheExtensions
         long sourceLength = 0,
         DateTime? sourceLastWriteUtc = null,
         string? sourceUrl = null,
+        string? blurHash = null,
         CancellationToken ct = default)
     {
         var lastWrite = sourceLastWriteUtc ?? updatedAt;
@@ -185,6 +187,7 @@ public static class AppDbContextImageCacheExtensions
                 [nameof(ActorImage.SourceLength)] = sourceLength,
                 [nameof(ActorImage.SourceLastWriteUtc)] = lastWrite,
                 [nameof(ActorImage.SourceUrl)] = sourceUrl,
+                [nameof(ActorImage.BlurHash)] = blurHash,
                 [nameof(ActorImage.UpdatedAt)] = updatedAt,
             },
             thumbStorageId,

@@ -56,5 +56,10 @@ public sealed class ActorImage
     [StringLength(2000)]
     public string? SourceUrl { get; set; }
 
+    /// <summary>A BlurHash (blurha.sh) of the thumbnail (see BlurHashes), shown blurred behind the portrait while it loads.
+    /// Read from the thumb row, which ImageCacheTask fills in for a portrait cached before the column existed.</summary>
+    [StringLength(40)]
+    public string? BlurHash { get; set; }
+
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

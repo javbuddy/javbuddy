@@ -21,4 +21,19 @@ public class MoviePreviewDetailsTests : BunitContext
 
         Assert.Equal(linked ? [url] : [], cut.FindAll("a.movie-hero-badge-trailer").Select(a => a.GetAttribute("href")));
     }
+
+    [Theory]
+    [InlineData("LEHV6nWB2yk8pyo0adR*.7kCMdnj", true)]
+    [InlineData("not a hash", false)]
+    [InlineData(null, false)]
+    public void Cover_HasItsBlurBehindIt_WhenAValidOneIsKnown(string? hash, bool shown)
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var preview = new R18DevMovieDetail("ABC-123", "Title", null, null, null, null, null, null, null, null, null, null, [], [], null, []);
+
+        var poster = Render<MoviePreviewDetails>(p => p.Add(x => x.Preview, preview).Add(x => x.PosterBlurHash, hash)).Find(".movie-hero-poster");
+
+        Assert.Equal(shown ? hash : null, poster.GetAttribute("data-blurhash"));
+        Assert.Equal(shown, poster.GetAttribute("style")?.StartsWith("background-color:#", StringComparison.Ordinal) ?? false);
+    }
 }
