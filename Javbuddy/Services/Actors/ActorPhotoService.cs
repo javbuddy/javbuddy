@@ -109,10 +109,11 @@ public interface IActorPhotoService
     Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(int photoId, CancellationToken ct = default);
 
     /// <summary>As <see cref="GetOrCreateBothAsync"/>, and a cached file that was cut off while it was written is converted
-    /// again from the stored original, if there is one. For the Image Cache task: viewing a photo doesn't check.</summary>
+    /// again from the stored original, if there is one. <c>ConversionFailed</c> says that it had to be
+    /// converted and couldn't be, whatever is still cached of it. For the Image Cache task: viewing a photo doesn't check.</summary>
     /// <param name="known">The photo's row, for a caller that read many at once. It may be out of date by now, so it can only
     /// answer that nothing needs doing, which saves the query; otherwise the row is read again.</param>
-    Task<(string? ThumbPath, string? FullPath)> GetOrRepairBothAsync(int photoId, CancellationToken ct = default, ActorPhoto? known = null);
+    Task<(string? ThumbPath, string? FullPath, bool ConversionFailed)> GetOrRepairBothAsync(int photoId, CancellationToken ct = default, ActorPhoto? known = null);
 
     /// <summary>The actor's photos as <paramref name="db"/> has them, read before the actor is deleted: the rows go with the
     /// actor (cascade). Once that is saved, pass the result to <see cref="DeleteFilesAsync"/>.</summary>
@@ -612,12 +613,15 @@ public sealed class ActorPhotoService(
         return ImageServingResult.LocalFileOrNotFound(variant == ActorImageCacheService.VariantThumb ? thumb : full);
     }
 
-    public Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(int photoId, CancellationToken ct = default) =>
-        RunOnceAsync(photoId, repair: false, ct);
+    public async Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(int photoId, CancellationToken ct = default)
+    {
+        var (thumbPath, fullPath, _) = await RunOnceAsync(photoId, repair: false, ct);
+        return (thumbPath, fullPath);
+    }
 
-    public Task<(string? ThumbPath, string? FullPath)> GetOrRepairBothAsync(int photoId, CancellationToken ct = default, ActorPhoto? known = null) =>
+    public Task<(string? ThumbPath, string? FullPath, bool ConversionFailed)> GetOrRepairBothAsync(int photoId, CancellationToken ct = default, ActorPhoto? known = null) =>
         known is { AspectRatio: not null } && InspectFiles(known, checkTruncated: true) is { Usable: true } files
-            ? Task.FromResult<(string?, string?)>((files.ThumbPath, files.FullPath))
+            ? Task.FromResult<(string?, string?, bool)>((files.ThumbPath, files.FullPath, false))
             : RunOnceAsync(photoId, repair: true, ct);
 
     private readonly record struct CachedFiles(string ThumbPath, string FullPath, bool ThumbExists, bool FullExists, bool Truncated)
@@ -637,14 +641,14 @@ public sealed class ActorPhotoService(
 
     // Concurrent misses for one photo (its thumb and full, or two viewers) share a single conversion, which a viewer who
     // leaves doesn't cancel.
-    private Task<(string? ThumbPath, string? FullPath)> RunOnceAsync(int photoId, bool repair, CancellationToken ct) =>
+    private Task<(string? ThumbPath, string? FullPath, bool ConversionFailed)> RunOnceAsync(int photoId, bool repair, CancellationToken ct) =>
         inFlightConversions.RunOnceAsync($"actor-photo:{photoId}", () => GetOrCreateBothCoreAsync(photoId, repair, CancellationToken.None), ct);
 
-    private async Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothCoreAsync(int photoId, bool repair, CancellationToken ct)
+    private async Task<(string? ThumbPath, string? FullPath, bool ConversionFailed)> GetOrCreateBothCoreAsync(int photoId, bool repair, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var photo = await db.ActorPhotos.FirstOrDefaultAsync(photo => photo.Id == photoId, ct);
-        if (photo is null) return (null, null);
+        if (photo is null) return (null, null, false);
 
         var files = InspectFiles(photo, checkTruncated: repair);
         var (thumbPath, fullPath, thumbExists, fullExists, truncated) = files;
@@ -667,9 +671,10 @@ public sealed class ActorPhotoService(
                 await db.SaveChangesAsync(ct);
             }
 
-            return (thumbPath, fullPath);
+            return (thumbPath, fullPath, false);
         }
 
+        var conversionFailed = false;
         if (photo.SourceStorageId is { } sourceStorageId)
         {
             var sourceBytes = photo.MediaKind == ActorPhotoMediaKind.Video
@@ -677,8 +682,8 @@ public sealed class ActorPhotoService(
                 : await dataStore.ReadAsync(sourceStorageId, photo.SourceExtension, ct);
             // What is stored can be a copy of the truncated file itself (StoredCacheCopy), which would only be converted into the
             // same broken picture.
-            if (sourceBytes is not null && !(truncated && WebPFile.IsTruncated(sourceBytes, sourceBytes.Length))
-                && await TryConvertOriginalAsync(photoId, sourceBytes, ct) is var (thumbBytes, fullBytes))
+            var canConvert = sourceBytes is not null && !(truncated && WebPFile.IsTruncated(sourceBytes, sourceBytes.Length));
+            if (canConvert && await TryConvertOriginalAsync(photoId, sourceBytes!, ct) is var (thumbBytes, fullBytes))
             {
                 await WriteAsync(photo.ThumbStorageId, thumbBytes, ct);
                 await WriteAsync(photo.FullStorageId, fullBytes, ct);
@@ -686,7 +691,7 @@ public sealed class ActorPhotoService(
 
                 if (photo.AspectRatio == null)
                 {
-                    if (TryExtractAspectRatioFromBytes(sourceBytes, out var ar))
+                    if (TryExtractAspectRatioFromBytes(sourceBytes!, out var ar))
                     {
                         photo.AspectRatio = ar;
                         needsDbUpdate = true;
@@ -698,8 +703,9 @@ public sealed class ActorPhotoService(
                     await db.SaveChangesAsync(ct);
                 }
 
-                return (thumbPath, fullPath);
+                return (thumbPath, fullPath, false);
             }
+            conversionFailed = canConvert;
         }
 
         if (photo.AspectRatio == null)
@@ -712,7 +718,7 @@ public sealed class ActorPhotoService(
             }
         }
 
-        return (thumbExists ? thumbPath : null, fullExists ? fullPath : null);
+        return (thumbExists ? thumbPath : null, fullExists ? fullPath : null, conversionFailed);
     }
 
     /// <summary>Null when a stored original can't be converted, so that the caller makes do with what is still cached: it was

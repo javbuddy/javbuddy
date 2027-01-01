@@ -83,7 +83,7 @@ public class ImageCacheTaskTests
         {
             actorPhotoService = Substitute.For<IActorPhotoService>();
             actorPhotoService.GetOrRepairBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
-                .Returns(((string?)null, (string?)null));
+                .Returns(((string?)null, (string?)null, false));
         }
 
         return TestServices.ImageCacheTask(localLibraryClient, localLibraryClient, movieImageCacheService, actorImageCacheService, cache, factory, dataStore, actorPhotoService: actorPhotoService,
@@ -380,7 +380,7 @@ public class ImageCacheTaskTests
 
         var photoService = Substitute.For<IActorPhotoService>();
         photoService.GetOrRepairBothAsync(photoId, Arg.Any<CancellationToken>(), Arg.Any<ActorPhoto?>())
-            .Returns(("/path/thumb.webp", "/path/full.webp"));
+            .Returns(("/path/thumb.webp", "/path/full.webp", false));
         var task = CreateTask(factory, cache, actorPhotoService: photoService);
 
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
@@ -408,6 +408,45 @@ public class ImageCacheTaskTests
         Assert.Equal(whole, await File.ReadAllBytesAsync(full));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)] // only the thumbnail is left
+    [InlineData(true, true)] // both are, the full image cut off
+    public async Task RunAsync_PhotoWhoseOriginalCantBeConverted_CountsAsFailed_AndKeepsWhatIsThere(bool thumbCached, bool truncatedFullCached)
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache();
+        var store = TestServices.ActorImageDataStore();
+        var photos = TestServices.ActorPhotoService(factory, cache, store);
+        var sourceId = Guid.NewGuid();
+        // Stored directly: an upload would refuse it.
+        await store.StageAsync(sourceId, new MemoryStream(TestImages.PngHeaderOnly(30_000, 30_000)), ".png");
+        await store.CommitAsync(sourceId);
+        var photo = await factory.AddAsync(new ActorPhoto
+        {
+            ActorId = (await factory.AddAsync(new Actor { FirstName = "Someone" })).Id,
+            ThumbStorageId = Guid.NewGuid(),
+            FullStorageId = Guid.NewGuid(),
+            SourceStorageId = sourceId,
+            SourceExtension = ".png",
+        });
+        var thumbPath = cache.GetStoragePath(photo.ThumbStorageId);
+        var fullPath = cache.GetStoragePath(photo.FullStorageId);
+        Directory.CreateDirectory(Path.GetDirectoryName(thumbPath)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        var webp = ImageConverter.ConvertBytesToBothWebP(TestImages.Png(300, 200, SKColors.Red)).FullBytes;
+        if (thumbCached) await File.WriteAllBytesAsync(thumbPath, webp);
+        if (truncatedFullCached) await File.WriteAllBytesAsync(fullPath, webp[..(webp.Length / 2)]);
+
+        var summary = await CreateTask(factory, cache, actorPhotoService: photos, dataStore: store).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.Contains("0 images cached/up to date", summary);
+        Assert.Contains("2 failed", summary);
+        Assert.Equal(thumbCached, File.Exists(thumbPath));
+        Assert.Equal(truncatedFullCached, File.Exists(fullPath));
+        Assert.NotNull(await store.ReadAsync(sourceId, ".png"));
+    }
+
     [Fact]
     public async Task RunAsync_ActorPhotoFailure_SkipsPhotoAndReportsFailure()
     {
@@ -427,7 +466,7 @@ public class ImageCacheTaskTests
 
         var photoService = Substitute.For<IActorPhotoService>();
         photoService.GetOrRepairBothAsync(photoId, Arg.Any<CancellationToken>(), Arg.Any<ActorPhoto?>())
-            .Returns<(string?, string?)>(_ => throw new IOException("Disk failure"));
+            .Returns<(string?, string?, bool)>(_ => throw new IOException("Disk failure"));
         var task = CreateTask(factory, cache, actorPhotoService: photoService);
 
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);

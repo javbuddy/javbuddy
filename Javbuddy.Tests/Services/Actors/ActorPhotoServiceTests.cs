@@ -1200,7 +1200,7 @@ public class ActorPhotoServiceTests : IDisposable
         await store.DeleteAsync(photo.SourceStorageId!.Value, photo.SourceExtension);
         if (hasTruncatedCopy) await store.WriteAsync(photo.SourceStorageId.Value, truncated);
 
-        var (thumbPath, fullPath) = await service.GetOrRepairBothAsync(photo.Id);
+        var (thumbPath, fullPath, _) = await service.GetOrRepairBothAsync(photo.Id);
 
         Assert.Equal((StoragePath(photo.ThumbStorageId), path), (thumbPath, fullPath));
         Assert.Equal(truncated, await File.ReadAllBytesAsync(path));
@@ -1218,7 +1218,7 @@ public class ActorPhotoServiceTests : IDisposable
             await db.ActorPhotos.ExecuteUpdateAsync(set => set.SetProperty(p => p.ThumbStorageId, thumb).SetProperty(p => p.FullStorageId, full));
         }
 
-        Assert.Equal((StoragePath(thumb), StoragePath(full)), await service.GetOrRepairBothAsync(known.Id, known: known));
+        Assert.Equal((StoragePath(thumb), StoragePath(full), false), await service.GetOrRepairBothAsync(known.Id, known: known));
 
         Assert.True(File.Exists(StoragePath(thumb)) && File.Exists(StoragePath(full)));
         Assert.False(File.Exists(StoragePath(known.ThumbStorageId)) || File.Exists(StoragePath(known.FullStorageId)));
@@ -1231,7 +1231,7 @@ public class ActorPhotoServiceTests : IDisposable
         var (service, store, known) = await UploadOneAsync(factory);
         await using (var db = await factory.CreateDbContextAsync()) await db.ActorPhotos.ExecuteDeleteAsync();
 
-        Assert.Equal((null, null), await service.GetOrRepairBothAsync(known.Id, known: known));
+        Assert.Equal((null, null, false), await service.GetOrRepairBothAsync(known.Id, known: known));
 
         Assert.False(File.Exists(StoragePath(known.ThumbStorageId)) || File.Exists(StoragePath(known.FullStorageId)));
         Assert.Equal(0, store.Reads);
