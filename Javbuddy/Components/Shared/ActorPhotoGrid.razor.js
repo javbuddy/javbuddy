@@ -9,11 +9,13 @@
 // Images load only within an overscan margin (~800px) of the viewport, to avoid hundreds of concurrent requests. A
 // tile that leaves the margin (or the DOM) before its image finishes has the unfinished request aborted, so a fast
 // scroll doesn't queue every tile it passed. Native `loading="lazy"` doesn't do: when the circuit starts, it inserts the
-// whole grid again in one batch, and Chromium then loads every image at once.
+// whole grid again in one batch, and Chromium then loads every image at once. Until this module runs, app-shell.js's
+// lsPhotoGrid loads the images on screen.
 
 import { watchConnection } from '../../js/circuit-connection.js';
 
 const MIN_MARGIN_PX = 800;
+const SAVE_INTERVAL_MS = 250;
 
 // State is kept per grid, keyed by an id the component generates: every grid shares this module, and enhanced navigation
 // can bring up the next page's grid before the previous one's dispose() runs (see VirtualizedGrid.razor.js).
@@ -50,8 +52,24 @@ export function init(id, container, dotNetRef) {
         scrolled: 0,
         lastScrollY: window.scrollY,
         stopWatchingConnection: null,
+        // Another page's URL is already in the address bar while this grid is still in the DOM.
+        path: location.pathname,
+        // The cookie to write for the view last seen, and the timer that does.
+        view: null,
+        viewTimer: 0,
+        onPageHide: null,
     };
     grids.set(id, current);
+    // The server already has a layout (ActorPhotoGridView, or a grid started again): only a difference is reported.
+    const known = container.dataset.metrics?.split(':').map(Number);
+    if (known) {
+        current.confirmedMetrics = known;
+        current.confirmedKey = metricsKey(known);
+        setTop(current, viewportTop(current));
+    }
+    container.dataset.gridRunning = '';
+    current.onPageHide = () => saveView(current);
+    window.addEventListener('pagehide', current.onPageHide);
     current.onViewportChanged = () => {
         trackScroll(current);
         schedule(current);
@@ -137,6 +155,7 @@ async function sync(current) {
         do {
             current.again = false;
             if (!isLive(current)) return;
+            rememberView(current);
             await reportLayout(current, run) || await reportViewport(current);
         } while (current.run === run && current.again);
     } catch {
@@ -145,6 +164,29 @@ async function sync(current) {
     } finally {
         if (current.run === run) current.busy = false;
     }
+}
+
+// Keeps where the user is in the cookie the server reads on the next page load (ActorPhotoGridView.Read), at most every
+// SAVE_INTERVAL_MS. A grid cut to its first rows only takes its own view back out of it.
+function rememberView(current) {
+    const { viewCookie, viewScope, windowTop } = current.container.dataset;
+    if (!viewCookie || location.pathname !== current.path) return;
+    if (current.container.classList.contains('is-limited')) {
+        if (!document.cookie.split('; ').some(c => c.startsWith(`${viewCookie}=${viewScope}:`))) return;
+        current.view = `${viewCookie}=;path=/;max-age=0;samesite=lax`;
+    } else {
+        if (windowTop === undefined || !current.confirmedMetrics) return;
+        const numbers = [...current.confirmedMetrics, viewportTop(current), window.innerHeight];
+        current.view = `${viewCookie}=${viewScope}:${numbers.map(n => Number(n.toFixed(3))).join(':')};path=/;samesite=lax`;
+    }
+    current.viewTimer ||= setTimeout(() => saveView(current), SAVE_INTERVAL_MS);
+}
+
+function saveView(current) {
+    clearTimeout(current.viewTimer);
+    current.viewTimer = 0;
+    if (current.view) document.cookie = current.view;
+    current.view = null;
 }
 
 // Gives up the call the connection may have dropped under (see circuit-connection.js), which would leave the grid
@@ -177,6 +219,11 @@ function viewportTop(current) {
     return -current.container.firstElementChild.getBoundingClientRect().top;
 }
 
+// Positions are fractional, so the same heading can measure a hair differently further down the page.
+function metricsKey(metrics) {
+    return metrics.map(value => value.toFixed(1)).join('|');
+}
+
 async function reportLayout(current, run) {
     const section = current.container.querySelector('.actor-photos-timeline-section');
     const grid = section?.querySelector('.actor-photos-justified-grid');
@@ -189,8 +236,7 @@ async function reportLayout(current, run) {
         parseFloat(getComputedStyle(section).marginBottom) || 0,
         parseFloat(getComputedStyle(current.container).getPropertyValue('--tile-h')),
     ];
-    // Positions are fractional, so the same heading can measure a hair differently further down the page.
-    const key = metrics.map(value => value.toFixed(1)).join('|');
+    const key = metricsKey(metrics);
     if (key === current.confirmedKey && !current.unanswered) return false;
 
     trackScroll(current);
@@ -252,6 +298,7 @@ function loadImage(current, tile) {
     if (img.complete) {
         // Already in the browser: shown at once, without the fade-in.
         img.classList.add('instant');
+        img.decoding = 'sync';
         onImageSettled(current, tile, img);
     } else {
         img.addEventListener('load', () => onImageSettled(current, tile, img), { once: true });
@@ -284,6 +331,8 @@ export function dispose(id) {
     const current = grids.get(id);
     if (!current) return;
     grids.delete(id);
+    saveView(current);
+    window.removeEventListener('pagehide', current.onPageHide);
     window.removeEventListener('scroll', current.onViewportChanged);
     window.removeEventListener('resize', current.onViewportChanged);
     current.stopWatchingConnection();

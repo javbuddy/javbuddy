@@ -13,7 +13,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-public class ActorPhotosTests : BunitContext
+public class ActorPhotosTests : InteractiveBunitContext
 {
     private readonly IActorPhotoService photoService = Substitute.For<IActorPhotoService>();
 
@@ -844,5 +844,33 @@ public class ActorPhotosTests : BunitContext
         Assert.Empty(cut.FindAll(".action-error-notice"));
         Assert.Single(cut.FindAll(".actor-photo-tile"));
         Assert.False(Renderer.UnhandledException.IsCompleted);
+    }
+
+    [Fact]
+    public void TheHandedOverPhotos_AreShownWhileTheListLoads_WithTheirFullCounts()
+    {
+        var photos = Enumerable.Range(1, 300)
+            .Select(id => new GlobalActorPhotoItem(id, 1, "Actor", null, null, 1, new DateTime(2026, 12, 1).AddMinutes(-id))).ToList();
+        Interactive = false;
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>()).Returns(new List<ActorWithPhotoCountSummary>());
+        ServePhotos(photos);
+        var handedOver = Render<ActorPhotos>().Instance.PrerenderedFirstScreen;
+        Assert.NotNull(handedOver);
+
+        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", true)); // Interactive is only read by the first render.
+        var pending = new TaskCompletionSource<IReadOnlyList<ActorWithPhotoCountSummary>>();
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+        ComponentFactories.Add(() => new ActorPhotos { PrerenderedFirstScreen = handedOver });
+        var cut = Render<ActorPhotos>();
+
+        Assert.Equal("Photos (300)", cut.Find("h1").TextContent.Trim());
+        Assert.Equal("(300)", cut.Find(".actor-photos-timeline-count").TextContent);
+        Assert.Equal(120, cut.FindAll(".actor-photo-tile").Count);
+        cut.Find(".actor-photo-tile").Click();
+        Assert.EndsWith("/ 120", cut.Find(".gallery-index").TextContent.Trim());
+
+        pending.SetResult(new List<ActorWithPhotoCountSummary>());
+
+        cut.WaitForAssertion(() => Assert.EndsWith("/ 300", cut.Find(".gallery-index").TextContent.Trim()));
     }
 }

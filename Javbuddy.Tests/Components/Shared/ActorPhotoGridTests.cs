@@ -2,6 +2,7 @@ using System.Globalization;
 using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.Actors;
+using Microsoft.AspNetCore.Http;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -88,5 +89,49 @@ public class ActorPhotoGridTests : BunitContext
         cut.Render(p => p.Add(x => x.Groups, Squares(3999, 2)).Add(x => x.ListKey, sameKey ? "all" : "album"));
 
         Assert.Equal(sameKey, FirstId(cut) > 1000);
+    }
+
+    [Fact]
+    public void WithAnInitialView_TheFirstRenderHasTheWholeHeight_AndTheRowsLeft()
+    {
+        var cut = Render<ActorPhotoGrid>(p => p
+            .Add(x => x.Groups, Squares(4000))
+            .Add(x => x.InitialView, new ActorPhotoGridView(new(900, 0, 0, 220), 500 * Row, 900))
+            .Add(x => x.Alt, (_, index) => $"Photo {index + 1}"));
+
+        Assert.Equal(1000 * Row, TotalHeight(cut), 3);
+        Assert.InRange(FirstId(cut), 1900, 2000);
+        Assert.InRange(cut.FindAll(".actor-photo-tile").Count, 10, 200);
+        Assert.Equal("900:0:0:220", cut.Find(".actor-photos-timeline").GetAttribute("data-metrics"));
+    }
+
+    [Fact]
+    public void AnUnusableInitialView_IsIgnored()
+    {
+        var cut = Render<ActorPhotoGrid>(p => p
+            .Add(x => x.Groups, Squares(4000))
+            .Add(x => x.InitialView, new ActorPhotoGridView(new(0, 0, 0, 220), 500, 900))
+            .Add(x => x.Alt, (_, index) => $"Photo {index + 1}"));
+
+        Assert.Equal(1, FirstId(cut));
+        Assert.Null(cut.Find(".actor-photos-timeline").GetAttribute("data-metrics"));
+    }
+
+    [Theory]
+    [InlineData("7:900:0:0.5:220:-12.25:800", true)]
+    [InlineData("8:900:0:0.5:220:-12.25:800", false)] // another actor's
+    [InlineData("7:900:0:0.5:220:-12.25", false)]
+    [InlineData("7:900:0:0.5:220:NaN:800", false)]
+    [InlineData("7:900:0:0.5:220:x:800", false)]
+    [InlineData("7", false)]
+    [InlineData("", false)]
+    public void TheSavedView_IsReadForItsOwnGridOnly(string cookie, bool isRead)
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Headers.Cookie = $"view={cookie}";
+
+        var view = ActorPhotoGridView.Read(new HttpContextAccessor { HttpContext = http }, "view", "7");
+
+        Assert.Equal(isRead ? new ActorPhotoGridView(new(900, 0, 0.5, 220), -12.25, 800) : null, view);
     }
 }

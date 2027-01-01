@@ -1,6 +1,7 @@
 @page "/actors/photos"
 @using System.Globalization
 @using Javbuddy.Models
+@using Javbuddy.Services.Infrastructure
 @implements IDisposable
 @inject IActorPhotoService ActorPhotoService
 @inject NavigationManager Nav
@@ -101,6 +102,7 @@ else
         <ActorPhotoGrid Groups="@(totalPhotoCount is null ? null : photoGroups)"
                         ListKey="listVersion"
                         TileSize="density"
+                        InitialPhotoCount="FirstPhotoCount"
                         Alt="@((photo, _) => ((GlobalActorPhotoItem)photo).ActorDisplayName)"
                         OnPhotoClick="OpenLightbox" />
     }
@@ -176,16 +178,46 @@ else
 
     private enum AlbumFilterOption { All, InAlbum, Uncategorized }
 
+    // As many as the grid renders before the browser has measured it.
+    private const int FirstPhotoCount = 120;
+
+    /// <summary>The first photos (a compressed <see cref="ActorPhotosFirstScreen"/>): the interactive render shows them
+    /// while it loads the whole list, so the page doesn't go blank in between.</summary>
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
+    public byte[]? PrerenderedFirstScreen { get; set; }
+
+    /// <param name="Photos">The first photos of the list.</param>
+    /// <param name="GroupCounts">How many photos each group shown has in the whole list.</param>
+    /// <param name="Total">How many photos there are.</param>
+    public sealed record ActorPhotosFirstScreen(List<GlobalActorPhotoItem> Photos, List<int> GroupCounts, int Total);
+
     protected override async Task OnInitializedAsync()
     {
+        if (CompressedJson.FromHandoverBytes<ActorPhotosFirstScreen>(PrerenderedFirstScreen, Logger) is { } first)
+        {
+            ApplyPhotos(first.Photos);
+            photoGroups = [.. photoGroups.Zip(first.GroupCounts, (group, count) => group with { Count = count })];
+            totalPhotoCount = first.Total;
+        }
+
         await LoadDataAsync();
+
+        if (!RendererInfo.IsInteractive)
+        {
+            var photos = FilteredPhotos.Take(FirstPhotoCount).ToList();
+            PrerenderedFirstScreen = CompressedJson.ToHandoverBytes(
+                new ActorPhotosFirstScreen(photos, [.. photoGroups.Select(group => group.Count)], FilteredPhotos.Count));
+        }
     }
 
     private async Task LoadDataAsync()
     {
+        var version = queryVersion;
         actorsWithPhotos = (await ActorPhotoService.GetActorsWithPhotosAsync()).ToList();
-        await RebuildPhotosAsync();
-        totalPhotoCount = FilteredPhotos.Count;
+        // The first photos are already shown, so the user can have set a filter meanwhile.
+        if (version != queryVersion) return;
+        // The whole list starts with the photos already shown, so they stay where they are.
+        if (await RebuildPhotosAsync(resetPosition: totalPhotoCount is null)) totalPhotoCount = FilteredPhotos.Count;
     }
 
     private async Task OnTextFilterInput(string? value)
@@ -262,11 +294,12 @@ else
     }
 
     /// <summary>RebuildPhotosAsync after the user changed a filter or the sort.</summary>
-    private Task ApplyFiltersAsync() => UiGuard.RunAsync(RebuildPhotosAsync, Logger, e => error = e, "Could not load the photos");
+    private Task ApplyFiltersAsync() => UiGuard.RunAsync(() => RebuildPhotosAsync(), Logger, e => error = e, "Could not load the photos");
 
     // Asks the service for the photos the current filters match, filtered and sorted; only a "random"
     // sort is applied here, since it is seeded per click.
-    private async Task RebuildPhotosAsync()
+    // Returns false when a newer query took over.
+    private async Task<bool> RebuildPhotosAsync(bool resetPosition = true)
     {
         var version = ++queryVersion;
         IReadOnlyList<GlobalActorPhotoItem> photos;
@@ -282,16 +315,17 @@ else
         }
         catch (Exception) when (disposed || version != queryVersion)
         {
-            return;
+            return false;
         }
         // A newer query (or a dispose) supersedes this one.
-        if (disposed || version != queryVersion) return;
+        if (disposed || version != queryVersion) return false;
 
         // Random is seeded per click and has no stable SQL form, so it is applied here to the already filtered list.
         ApplyPhotos(sort == "random"
             ? [.. photos.OrderBy(p => HashCode.Combine(p.Id, randomSeed))]
-            : [.. photos]);
+            : [.. photos], resetPosition);
         StateHasChanged();
+        return true;
     }
 
     private void ApplyPhotos(List<GlobalActorPhotoItem> photos, bool resetPosition = true)

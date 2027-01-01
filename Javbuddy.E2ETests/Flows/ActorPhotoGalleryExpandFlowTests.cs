@@ -40,6 +40,43 @@ public class ActorPhotoGalleryExpandFlowTests(E2EFixture fixture)
             "height => Math.abs(document.querySelector('.actor-photo-gallery .actor-photos-timeline').getBoundingClientRect().height - height) < 1", collapsed);
     });
 
+    // The server renders the gallery as it was left, or the page would be too short to scroll back to where it was.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(40)] // the filmography restores the page's scroll position
+    public Task Reload_KeepsTheGalleryExpanded_AndThePlace(int movies) => WithGalleryAsync(async page =>
+    {
+        const string topPhoto = """
+            () => {
+                const tile = [...document.querySelectorAll('.actor-photo-gallery .actor-photo-tile')].find(t => t.getBoundingClientRect().top >= 0);
+                return `${tile.querySelector('img').dataset.src} at ${Math.round(tile.getBoundingClientRect().top)}`;
+            }
+            """;
+        await ExpandAsync(page);
+        var expanded = await GridHeightAsync(page);
+        foreach (var position in new[] { 0.6, 0.2 })
+        {
+            await ScrollInGalleryAsync(page, position);
+            await WaitForTilesOnScreenAsync(page);
+            await page.WaitForTimeoutAsync(600); // The place is saved every 250 ms.
+            var left = await page.EvaluateAsync<string>(topPhoto);
+
+            await page.ReloadAsync();
+            await page.Locator(".actor-photos-timeline[data-grid-running]").WaitForAsync();
+            await page.WaitForTimeoutAsync(300);
+
+            Assert.Equal(expanded, await GridHeightAsync(page), 1.0);
+            Assert.Equal(left, await page.EvaluateAsync<string>(topPhoto));
+        }
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Show fewer photos" }).ClickAsync();
+        await Expect(page.Locator(".actor-photo-gallery .is-limited")).ToHaveCountAsync(1);
+        await page.WaitForTimeoutAsync(600);
+        await page.ReloadAsync();
+        await page.Locator(".actor-photos-timeline[data-grid-running]").WaitForAsync();
+        await Expect(page.Locator(".actor-photo-gallery .is-limited")).ToHaveCountAsync(1);
+    }, movies: movies);
+
     // Creating an album selects it, and an empty selection removes the grid. Back in All there is a new one.
     [Fact]
     public Task ShowAll_StillFollowsTheScrolling_AfterTheGridIsRebuilt() => WithGalleryAsync(async page =>

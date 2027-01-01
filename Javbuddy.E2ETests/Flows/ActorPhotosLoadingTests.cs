@@ -63,6 +63,48 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
             await WaitForVisiblePhotosAsync(page);
         });
 
+    // The circuit replaces the server-rendered photos; the ones already shown must not go away or fade in again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AReload_ShowsThePhotosOnce(bool actorPage) =>
+        WithLargeGalleryAsync($"GalleryFlash{actorPage}", 1440, false, async (page, actorName, _) =>
+        {
+            // Unfiltered, the list can start with photos other tests left, whose files are gone: put these first.
+            await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+            {
+                await db.ActorPhotos.Where(p => p.Actor!.FirstName == actorName)
+                    .ExecuteUpdateAsync(set => set.SetProperty(p => p.UploadedAt, new DateTime(2090, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
+            }
+            if (actorPage) await page.GotoInteractiveAsync($"/actors/{actorName}");
+            await page.AddInitScriptAsync("""
+                // A slow connection, so the server-rendered photos are on screen before the circuit replaces them. Not a
+                // routed WebSocket or request: routing turns off the browser's cache.
+                const send = WebSocket.prototype.send;
+                WebSocket.prototype.send = function (data) { setTimeout(() => send.call(this, data), 400); };
+                window.photoFrames = [];
+                window.shownBeforeTheCircuit = false;
+                (function frame() {
+                    const images = [...document.querySelectorAll('.actor-photo-tile')]
+                        .filter(t => { const r = t.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; })
+                        .map(t => t.querySelector('.actor-photo-tile-img'));
+                    const opacity = images.length ? Math.min(...images.map(i => i.complete ? Number(getComputedStyle(i).opacity) : 0)) : -1;
+                    photoFrames.push(opacity);
+                    if (opacity === 1 && !document.querySelector('.actor-photos-timeline[data-grid-running]')) shownBeforeTheCircuit = true;
+                    requestAnimationFrame(frame);
+                })();
+                """);
+            await page.ReloadAsync();
+            await page.Locator(".actor-photos-timeline[data-grid-running]").WaitForAsync();
+            await page.WaitForFunctionAsync("() => photoFrames.at(-1) === 1");
+            await page.WaitForTimeoutAsync(300);
+
+            Assert.True(await page.EvaluateAsync<bool>("() => shownBeforeTheCircuit"));
+            var frames = await page.EvaluateAsync<double[]>("() => photoFrames");
+            var firstShown = Array.IndexOf(frames, 1);
+            Assert.All(frames.Skip(firstShown), opacity => Assert.Equal(1, opacity));
+        });
+
     [Fact]
     public Task LightboxAndResize_KeepThePhotosOnScreen_AndEverySizeLaysOut() =>
         WithLargeGalleryAsync("GalleryAnchor", 1440, false, async (page, _, _) =>

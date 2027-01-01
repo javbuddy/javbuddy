@@ -306,11 +306,11 @@
     })();
 
     (function () {
-        // Lazy images (data-src, given a src by their component's IntersectionObserver module) lose it whenever Blazor
-        // inserts a new element for them: when the circuit starts, it replaces the prerendered page with its own render.
-        // The photo gallery's tiles would go blank until their module runs again, then fade in a second time. An image this page has already shown gets its src back as soon as it's inserted, before the
-        // next paint, so it stays on screen; nothing that wasn't shown is loaded.
-        var LAZY = '.actor-photo-gallery img.actor-photo-tile-img';
+        // Actor photos (ActorPhotoGrid: data-src, given a src by its module) lose their src whenever Blazor inserts a new
+        // element for them: when the circuit starts, it replaces the prerendered page with its own render. The tiles
+        // would go blank and then fade in a second time. An image this page has already shown gets its src back as soon
+        // as it's inserted, before the next paint, so it stays on screen; nothing that wasn't shown is loaded.
+        var LAZY = 'img.actor-photo-tile-img';
         var shown = new Set();
         document.addEventListener('load', function (e) {
             var img = e.target;
@@ -319,10 +319,11 @@
         function restore(img) {
             var url = img.getAttribute('data-src');
             if (!url || img.getAttribute('src') || !shown.has(url)) return;
+            img.decoding = 'sync';
             img.setAttribute('src', url);
-            // The gallery's fade-in is skipped for it (ActorPhotoGrid.razor.css): an enhanced navigation back to the
+            // The fade-in is skipped for it (ActorPhotoGrid.razor.css): an enhanced navigation back to the
             // page can style the new element before this runs, and the fade would then still play.
-            img.classList.add('instant');
+            img.classList.add('instant', 'loaded');
         }
         new MutationObserver(function (records) {
             for (var i = 0; i < records.length; i++) {
@@ -435,6 +436,36 @@
         };
     })();
 
+    (function () {
+        // Actor photos on screen start loading as soon as they're in the page, not once the circuit is up and
+        // ActorPhotoGrid.razor.js runs, which loads the others.
+        function loadOnScreen() {
+            var tiles = document.querySelectorAll('.actor-photos-timeline:not([data-grid-running]) .actor-photo-tile');
+            var onScreen = [];
+            tiles.forEach(function (tile) {
+                var rect = tile.getBoundingClientRect();
+                if (rect.bottom <= 0 || rect.top >= window.innerHeight) return;
+                // A collapsed grid cuts off the rows after the first ones.
+                if (rect.top >= tile.parentElement.getBoundingClientRect().bottom) return;
+                onScreen.push(tile.querySelector('img[data-src]'));
+            });
+            onScreen.forEach(function (img) {
+                if (!img || img.hasAttribute('src')) return;
+                var show = function () { img.classList.add('loaded'); };
+                img.addEventListener('load', show, { once: true });
+                img.addEventListener('error', show, { once: true });
+                img.src = img.dataset.src;
+                if (!img.complete) return;
+                // Already in the browser: shown at once, without the fade-in.
+                img.decoding = 'sync';
+                img.classList.add('instant', 'loaded');
+            });
+        }
+        window.lsPhotoGrid = { loadOnScreen: loadOnScreen };
+        // The scroll position of a reload is restored after the first tiles were parsed.
+        window.addEventListener('scroll', loadOnScreen, { passive: true });
+    })();
+
     // Needs window.Blazor, which blazor.web.js (the last script in <body>) defines.
     document.addEventListener('DOMContentLoaded', function () {
         if (window.Blazor && window.Blazor.addEventListener) {
@@ -444,6 +475,7 @@
                 window.lsMovieBackdrop.apply();
                 window.lsScrollbarWidth.apply();
                 restoreGridScrollEarly();
+                window.lsPhotoGrid.loadOnScreen(); // Scripts in a page that enhanced navigation brings in don't run.
             });
         }
     });

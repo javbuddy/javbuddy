@@ -22,6 +22,9 @@ else
          style="@(MaxRows is { } rows ? string.Create(CultureInfo.InvariantCulture, $"--max-rows: {rows};") : null)"
          @ref="containerRef"
          data-generation="@generation"
+         data-view-cookie="@ViewCookie"
+         data-view-scope="@ViewScope"
+         data-metrics="@(layout is null || metrics is not { } m ? null : string.Join(':', Px(m.Width), Px(m.HeadingHeight), Px(m.SectionGap), Px(m.TileHeight)))"
          data-window-top="@(window is null ? null : Px(window.Top))"
          data-window-bottom="@(window is null ? null : Px(window.Bottom))"
          data-total-height="@(layout is null ? null : Px(ShownHeight(layout)))">
@@ -33,7 +36,7 @@ else
                 {
                     <h2 class="actor-photos-timeline-heading">
                         <span class="actor-photos-timeline-title" title="@heading">@heading</span>
-                        <span class="actor-photos-timeline-count">(@section.Group.Photos.Count)</span>
+                        <span class="actor-photos-timeline-count">(@section.Group.Count)</span>
                     </h2>
                 }
                 <div class="actor-photos-justified-grid @(section.IsCut ? "is-cut" : "")"
@@ -58,6 +61,11 @@ else
         }
         <div class="actor-photos-spacer" style="height: @Px(window?.SpaceBelow ?? 0)px;" aria-hidden="true"></div>
     </div>
+    @* Plain inline <script>, not JS interop: it runs as the browser parses the server-rendered page, so the photos on
+       screen don't wait for the circuit, and again when the circuit's first render replaces them. That is in the middle
+       of the batch that replaces the page: measuring there would lay out a page cut off below the grid and clamp the
+       scroll position, so it waits for a microtask, which runs once the whole batch is in and still before the paint. *@
+    <script>queueMicrotask(function () { window.lsPhotoGrid.loadOnScreen(); });</script>
 }
 
 @code {
@@ -77,6 +85,17 @@ else
 
     /// <summary>How many photos are rendered until the browser has reported its layout, the prerender included.</summary>
     [Parameter] public int InitialPhotoCount { get; set; } = 120;
+
+    /// <summary>Where the grid starts, read once: with it, the first render already has the whole height and the rows the
+    /// user left.</summary>
+    [Parameter] public ActorPhotoGridView? InitialView { get; set; }
+
+    /// <summary>The session cookie the browser keeps the grid's <see cref="ActorPhotoGridView"/> in, while it isn't cut to
+    /// <see cref="MaxRows"/>. Null saves nothing.</summary>
+    [Parameter] public string? ViewCookie { get; set; }
+
+    /// <summary>Which grid the cookie is about, when several share one (the actor's id). Without a colon.</summary>
+    [Parameter] public string? ViewScope { get; set; }
 
     /// <summary>The thumbnail's alternative text, from the photo and its index in its group.</summary>
     [Parameter, EditorRequired] public Func<IActorPhotoTile, int, string> Alt { get; set; } = default!;
@@ -139,9 +158,12 @@ else
     protected override void OnParametersSet()
     {
         if (shown == (Groups, MaxRows, InitialPhotoCount)) return;
+        var startsAtView = metrics is null && Groups is not null && InitialView is { } view
+            && IsUsable(view.Metrics) && TrySetViewport(view.Top, view.ViewportHeight);
+        if (startsAtView) metrics = InitialView!.Metrics;
         if (!ReferenceEquals(shown.Groups, Groups))
         {
-            if (!Equals(shownListKey, ListKey)) viewportTop = 0;
+            if (!startsAtView && !Equals(shownListKey, ListKey)) viewportTop = 0;
             shownListKey = ListKey;
             keptAnchor = null;
             layout = CreateLayout();
@@ -183,7 +205,7 @@ else
         {
             if (remaining <= 0) break;
             var count = Math.Min(remaining, group.Photos.Count);
-            sections.Add(new RenderedSection(group, 0, count, 0, 0, count < group.Photos.Count, null));
+            sections.Add(new RenderedSection(group, 0, count, 0, 0, count < group.Count, null));
             remaining -= count;
         }
         return sections;

@@ -19,6 +19,8 @@ Conventions:
 
 - **An actor's photos no longer end up on an empty selection.** After the last photo under **Uncategorized** was moved to an album, or the album you were looking at was deleted in another tab, the Photos section said "No photos in this selection yet." with no album selected. It now goes back to all photos.
 - **An actor's photo gallery has its full height right after "Show all".** With more than 300 photos, the scrollbar only counted the ones loaded so far and jumped each time more were added. Like **Actors > Photos**, the gallery now only keeps the rows around the visible part in the page, so you can drag the scrollbar straight to the end, and large galleries and albums stay fast. (#791)
+- **Reloading an actor's page keeps "Show all" open, and your place in it.** The gallery came back with its first rows only, so the page was too short and you ended up at its bottom. Going back to the actor's page works too. Your browser remembers this for the last gallery you left open, until you close it. (#791)
+- **Actor photos no longer flash while the page opens.** On **Actors > Photos** and an actor's page, photos start to load with the page, fade in once they have arrived, and stay. (#791)
 
 ## [1.0.0-rc.4] - 2027-01-01
 

@@ -5,6 +5,7 @@ using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -782,5 +783,61 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
 
         Assert.Contains("Could not open the photo: database is locked", cut.FindAll(".alert-danger").Select(a => a.TextContent));
         Assert.False(requested);
+    }
+
+    private static ActorPhotoGalleryData LargeGallery() => new(
+        [.. Enumerable.Range(1, 12).Select(id => new ActorPhotoAlbumSummary(id, $"Album {id}", 1))],
+        [.. Enumerable.Range(1, 2000).Select(id => new ActorPhotoSummary(id, id <= 12 ? id : null, DateTime.UtcNow))]);
+
+    // The reload of a gallery left expanded (#791): the server has to render it at its height for the page to be
+    // scrolled back to where it was.
+    [Theory]
+    [InlineData("7", null, true)]
+    [InlineData("8", null, false)] // another actor's
+    [InlineData("7", 3, false)] // an album opened by a link has its own start
+    public void ThePrerender_ExpandsTheGalleryTheUserLeftExpanded_AndHandsItOver(string savedActor, int? album, bool restored)
+    {
+        Interactive = false;
+        var service = Substitute.For<IActorPhotoService>();
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(LargeGallery());
+        Services.AddSingleton(service);
+        var http = new DefaultHttpContext();
+        http.Request.Headers.Cookie = $"javbuddy-actor-photos-view={savedActor}:900:0:0:220:44800:900";
+        Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = http });
+
+        var cut = Render<ActorPhotoGallery>(p => p.Add(x => x.ActorId, 7).Add(x => x.InitialAlbumId, album));
+
+        var saved = HandoverJson.RoundTrip(cut.Instance.PrerenderedView!).Saved;
+        Assert.Equal(restored, saved is not null);
+        Assert.Equal(restored || album is not null, cut.FindAll(".is-limited").Count == 0);
+        if (saved is null) return;
+        Assert.Equal(44800, saved.View.Top);
+        Assert.Equal(cut.Find(".actor-photos-timeline").GetAttribute("data-total-height"),
+            saved.GridHeight.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void TheInteractiveRender_KeepsTheHandedOverHeight_WhileTheGalleryLoads_AndCanBeCollapsed()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var pending = new TaskCompletionSource<ActorPhotoGalleryData>();
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(service);
+        // bUnit doesn't supply [PersistentState] values, so the component starts with them.
+        ComponentFactories.Add(() => new ActorPhotoGallery
+        {
+            PrerenderedView = new(7, new(new ActorPhotoGridView(new(900, 0, 0, 220), 44800, 900), 112000)),
+        });
+
+        var cut = Render<ActorPhotoGallery>(p => p.Add(x => x.ActorId, 7));
+        Assert.Contains("112000px", cut.Find(".skeleton-block").GetAttribute("style"));
+
+        pending.SetResult(LargeGallery());
+        cut.WaitForAssertion(() => Assert.Equal("112000", cut.Find(".actor-photos-timeline").GetAttribute("data-total-height")));
+
+        // More than eight albums show the album picker, a sibling of the grid with a key of its own.
+        cut.Find(".actor-photo-gallery-expand").Click();
+        Assert.Single(cut.FindAll(".is-limited"));
+        Assert.Contains("Show all 2000 photos", cut.Find(".actor-photo-gallery-expand").TextContent);
     }
 }

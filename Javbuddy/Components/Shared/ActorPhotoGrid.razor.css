@@ -112,8 +112,8 @@
     opacity: 0;
 }
 
-.actor-photo-tile img.actor-photo-tile-img.loaded,
-.actor-photo-tile img.actor-photo-tile-img[src] {
+/* Not by [src]: the photo would be faded in before it has arrived, and then pop up. */
+.actor-photo-tile img.actor-photo-tile-img.loaded {
     opacity: 1;
 }
 
