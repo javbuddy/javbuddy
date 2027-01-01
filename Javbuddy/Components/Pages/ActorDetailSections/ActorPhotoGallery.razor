@@ -30,7 +30,7 @@
                 {
                     <button type="button" class="btn btn-outline-secondary btn-sm" @ref="selectButton" disabled="@(selectedPhotoIds is not null || filteredPhotos.Count == 0)" @onclick="StartSelecting">Select</button>
                 }
-                <button type="button" class="btn btn-primary btn-sm" @onclick="() => showUploadModal = true">Add photos</button>
+                <button type="button" class="btn btn-primary btn-sm" @ref="addPhotosButton" @onclick="() => showUploadModal = true">Add photos</button>
             </div>
         </div>
 
@@ -235,6 +235,7 @@ else
     private string albumName = string.Empty;
     private ElementReference albumNameInput;
     private bool focusAlbumName;
+    private bool savingAlbum;
     private DropdownMenuButton? editMenu;
     private bool editMenuOpen;
     private bool showUploadModal;
@@ -243,7 +244,8 @@ else
     // Where a Shift-click's range starts.
     private int? lastToggledPhotoId;
     private ElementReference selectButton;
-    private bool focusSelectButton;
+    private ElementReference addPhotosButton;
+    private bool focusAfterSelecting;
     private ActorAlbumMenu? moveMenu;
     private bool moveMenuOpen;
     private bool moving;
@@ -414,8 +416,11 @@ else
         // The grid has it by now; one made later (after an empty selection) starts at the top.
         if (!GalleryLoading) savedView = null;
 
-        var target = focusAlbumName ? albumNameInput : focusSelectButton ? selectButton : (ElementReference?)null;
-        focusAlbumName = focusSelectButton = false;
+        // Select can't take the focus once the last photo shown is gone.
+        var target = focusAlbumName ? albumNameInput
+            : focusAfterSelecting ? filteredPhotos.Count > 0 ? selectButton : addPhotosButton
+            : (ElementReference?)null;
+        focusAlbumName = focusAfterSelecting = false;
         if (target is not { } element) return;
         try
         {
@@ -470,9 +475,11 @@ else
         selectedPhotoIds?.IntersectWith(filteredPhotos.Select(photo => photo.Id));
         if (shownPhotoId is not { } photoId) return;
         // The viewer stays on its photo, wherever that is in the new list (a delete dialog over it says "this photo").
-        // If it's gone, the one that took its place is shown, or the last one; -1 (none left) closes the viewer.
+        // If it's gone, the one that took its place is shown, or the last one; with none left the viewer closes.
         var index = filteredPhotos.FindIndex(photo => photo.Id == photoId);
-        activeLightboxIndex = index >= 0 ? index : Math.Min(activeLightboxIndex, filteredPhotos.Count - 1);
+        if (index < 0) index = Math.Min(activeLightboxIndex, filteredPhotos.Count - 1);
+        if (index >= 0) activeLightboxIndex = index;
+        else CloseLightbox();
     }
 
     // The album was deleted (another tab, the API), or the last uncategorized photo moved to an album or was deleted.
@@ -584,7 +591,14 @@ else
         CloseEditMenu();
     }
 
-    private Task SubmitAlbumFormAsync() => albumForm == AlbumForm.New ? CreateAlbumAsync() : RenameAlbumAsync();
+    private async Task SubmitAlbumFormAsync()
+    {
+        // A second Enter or click while the first still runs would say that the name is taken.
+        if (savingAlbum) return;
+        savingAlbum = true;
+        await (albumForm == AlbumForm.New ? CreateAlbumAsync() : RenameAlbumAsync());
+        savingAlbum = false;
+    }
 
     private bool AllSelected => selectedPhotoIds is { Count: > 0 } selected && selected.Count == filteredPhotos.Count;
 
@@ -602,7 +616,7 @@ else
         if (selectedPhotoIds is null) return;
         EndSelecting();
         // The button that was used goes away with the bar.
-        focusSelectButton = true;
+        focusAfterSelecting = true;
     }
 
     private void TogglePhoto(ActorPhotoGrid.PhotoToggle toggle)
@@ -742,47 +756,52 @@ else
     }, Logger, e => errorMessage = e, "Could not delete the album");
 
     private Task MoveToAsync(IReadOnlyList<int> photoIds, ActorAlbumEntry album) =>
-        RunMoveAsync(() => MoveAsync(photoIds, album.Selection.AlbumId, album.Name));
+        RunMoveAsync(() => MoveAsync(ActorId, photoIds, album.Selection.AlbumId, album.Name));
 
     private Task CreateAndMoveAsync(IReadOnlyList<int> photoIds, string name) => RunMoveAsync(async () =>
     {
-        var created = await PhotoService.CreateAlbumAsync(ActorId, name);
-        if (created.Album is { } album) await MoveAsync(photoIds, album.Id, album.Name);
-        else ReportMoveError(created.Result.ErrorMessage);
+        // Another actor may be opened meanwhile; the photos still go into the album made for them.
+        var actorId = ActorId;
+        var created = await PhotoService.CreateAlbumAsync(actorId, name);
+        if (created.Album is { } album) await MoveAsync(actorId, photoIds, album.Id, album.Name);
+        else if (actorId == ActorId) ReportPhotoError(created.Result.ErrorMessage);
     });
 
     private async Task RunMoveAsync(Func<Task> move)
     {
         if (moving) return;
         moving = true;
-        await UiGuard.RunAsync(move, Logger, ReportMoveError, "Could not move the photos");
+        await UiGuard.RunAsync(move, Logger, ReportPhotoError, "Could not move the photos");
         moving = false;
     }
 
     // The section's own message is behind the viewer while that is open.
-    private void ReportMoveError(string? error)
+    private void ReportPhotoError(string? error)
     {
         errorMessage = error;
         if (error is not null && ActiveLightboxPhoto is not null) ShowNotice(error);
     }
 
-    private async Task MoveAsync(IReadOnlyList<int> photoIds, int? albumId, string name)
+    private async Task MoveAsync(int actorId, IReadOnlyList<int> photoIds, int? albumId, string name)
     {
-        var actorId = ActorId;
-        var ids = photoIds.ToHashSet();
-        List<ActorPhotoSummary> moved = [.. gallery.Photos.Where(photo => ids.Contains(photo.Id) && photo.AlbumId != albumId)];
-        if (moved.Count > 0)
+        // Where the photos are now, for Undo: they may have been moved since the page loaded (another tab, the API).
+        var photos = (await PhotoService.GetGalleryAsync(actorId)).Photos.Where(photo => photoIds.Contains(photo.Id)).ToLookup(photo => photo.AlbumId == albumId);
+        List<ActorPhotoSummary> moved = [.. photos[false]];
+        // With the ones that are gone, so that the service says so when no others are left.
+        List<int> toMove = [.. photoIds.Except(photos[true].Select(photo => photo.Id))];
+        if (toMove.Count > 0)
         {
-            var result = await PhotoService.MovePhotosAsync(actorId, [.. moved.Select(photo => photo.Id)], albumId);
+            var result = await PhotoService.MovePhotosAsync(actorId, toMove, albumId);
             if (actorId != ActorId) return;
             if (!result.Success)
             {
-                ReportMoveError(result.ErrorMessage);
+                ReportPhotoError(result.ErrorMessage);
                 // What the list showed isn't there any more.
                 await ReloadAsync();
                 return;
             }
         }
+        if (actorId != ActorId) return;
         StopSelecting();
         // The viewer stays in the album it was opened in, on the photo that took the moved one's place.
         await ReloadAsync();
@@ -803,7 +822,7 @@ else
         }
         if (actorId != ActorId) return;
         await ReloadAsync();
-        if (error is not null) ReportMoveError(error);
+        if (error is not null) ReportPhotoError(error);
         // Back to the photo the viewer showed before the move.
         var index = filteredPhotos.FindIndex(photo => photo.Id == moved[0].Id);
         if (ActiveLightboxPhoto is not null && index >= 0) activeLightboxIndex = index;
@@ -812,11 +831,12 @@ else
     private Task DeletePhotosAsync(int actorId, IReadOnlyList<int> photoIds) => UiGuard.RunAsync(async () =>
     {
         var result = await PhotoService.DeletePhotosAsync(actorId, photoIds);
-        errorMessage = result.Success ? null : result.ErrorMessage;
-        if (!result.Success) return;
-        if (actorId == ActorId) StopSelecting();
+        if (actorId != ActorId) return;
+        ReportPhotoError(result.Success ? null : result.ErrorMessage);
+        if (result.Success) StopSelecting();
+        // After a failure too: the photos are gone already.
         await ReloadAsync();
-    }, Logger, e => errorMessage = e, photoIds.Count == 1 ? "Could not delete the photo" : "Could not delete the photos");
+    }, Logger, ReportPhotoError, photoIds.Count == 1 ? "Could not delete the photo" : "Could not delete the photos");
 
     private Task OpenPortraitEditorAsync(int photoId) => UiGuard.RunAsync(async () =>
     {

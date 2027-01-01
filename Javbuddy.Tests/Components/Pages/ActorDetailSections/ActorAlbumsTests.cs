@@ -267,6 +267,119 @@ public class ActorAlbumsTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task TheListOpenedAgain_WhileTheLastPhotoMoves_DoesNotCoverTheNextViewer()
+    {
+        albums.AddRange([new(1, "Beach", 1), new(2, "Studio", 0)]);
+        photos.AddRange([Photo(12, null), Photo(11, 1)]);
+        var cut = RenderGallery();
+        Cover(cut, "Beach").Click();
+        cut.Find(".actor-photo-tile").Click();
+        var move = new TaskCompletionSource<OperationResult>();
+        service.MovePhotosAsync(7, Arg.Any<IReadOnlyCollection<int>>(), 2, Arg.Any<CancellationToken>()).Returns(move.Task);
+        Open(cut, "Album: Beach");
+        PickRow(cut, "Studio (0)");
+        Open(cut, "Album: Beach");
+
+        photos[1] = Photo(11, 2);
+        await cut.InvokeAsync(() => move.SetResult(OperationResult.Ok()));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".gallery-lightbox")));
+
+        Cover(cut, "All photos").Click();
+        cut.FindAll(".actor-photo-tile")[0].Click();
+        await cut.InvokeAsync(() => cut.FindComponent<GalleryLightbox>().Instance.HandleBoundKey("Escape"));
+        Assert.Empty(cut.FindAll(".gallery-lightbox"));
+    }
+
+    [Fact]
+    public async Task CreateAndMove_FinishesForItsActor_WhenAnotherIsOpenedMeanwhile()
+    {
+        photos.Add(Photo(11, null));
+        service.GetGalleryAsync(8, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], [Photo(21, null)]));
+        var creation = new TaskCompletionSource<(OperationResult, ActorPhotoAlbumSummary?)>();
+        service.CreateAlbumAsync(7, "Garden", Arg.Any<CancellationToken>()).Returns(creation.Task);
+        var cut = RenderGallery();
+        cut.Find(".actor-photo-tile").Click();
+        Open(cut, "Album: Uncategorized");
+        cut.Find(".actor-album-search").Input("Garden");
+        cut.Find(".actor-album-search-row").Submit();
+
+        cut.Render(parameters => parameters.Add(component => component.ActorId, 8));
+        await cut.InvokeAsync(() => creation.SetResult((OperationResult.Ok(), new ActorPhotoAlbumSummary(500, "Garden", 0))));
+
+        cut.WaitForAssertion(() => Assert.Equal(500, photos[0].AlbumId));
+        await service.DidNotReceive().MovePhotosAsync(8, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int?>(), Arg.Any<CancellationToken>());
+        Assert.Equal([21], TileIds(cut));
+        Assert.Empty(cut.FindAll(".actor-photo-notice, .alert-danger"));
+    }
+
+    [Fact]
+    public async Task APhotoMovedElsewhereMeanwhile_IsStillMoved_AndUndoPutsItBackThere()
+    {
+        albums.AddRange([new(1, "Beach", 1), new(2, "Studio", 0)]);
+        photos.Add(Photo(11, 1));
+        var cut = RenderGallery();
+        photos[0] = Photo(11, 2);
+        cut.Find(".actor-photo-tile-check").Click();
+
+        Open(cut, "Move to album");
+        PickRow(cut, "Beach (1)");
+
+        await service.Received(1).MovePhotosAsync(7, IdsAre(11), 1, Arg.Any<CancellationToken>());
+        Assert.Equal("Photo moved to Beach.", cut.Find(".actor-photo-notice span").TextContent);
+        Button(cut, "Undo").Click();
+        Assert.Equal(2, photos[0].AlbumId);
+    }
+
+    [Fact]
+    public async Task DeletingAPhotoThatIsGone_InTheViewer_SaysSoThere_AndReloads()
+    {
+        photos.AddRange([Photo(12, null), Photo(11, null)]);
+        service.DeletePhotosAsync(7, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("Photo not found."));
+        var cut = RenderGallery();
+        cut.FindAll(".actor-photo-tile")[0].Click();
+        photos.RemoveAt(0);
+
+        Button(cut, "Delete").Click();
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        Assert.Equal("Photo not found.", cut.Find(".gallery-lightbox .actor-photo-notice span").TextContent);
+        Assert.StartsWith("/actor-photo/11/", ViewerImage(cut), StringComparison.Ordinal);
+        Assert.Equal([11], TileIds(cut));
+    }
+
+    [Fact]
+    public async Task SubmittingANewAlbumTwice_MakesItOnce()
+    {
+        var creation = new TaskCompletionSource<(OperationResult, ActorPhotoAlbumSummary?)>();
+        service.CreateAlbumAsync(7, "Garden", Arg.Any<CancellationToken>()).Returns(creation.Task);
+        var cut = RenderGallery();
+        Button(cut, "New album").Click();
+        cut.Find("[aria-label='New album name']").Change("Garden");
+
+        cut.Find(".actor-photo-album-form").Submit();
+        cut.Find(".actor-photo-album-form").Submit();
+
+        await service.Received(1).CreateAlbumAsync(7, "Garden", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DeletingAllPhotos_MovesTheFocusToAddPhotos()
+    {
+        photos.Add(Photo(11, null));
+        service.DeletePhotosAsync(7, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok())
+            .AndDoes(_ => photos.Clear());
+        var cut = RenderGallery();
+        // bUnit only writes an element's reference into the first markup.
+        var addPhotos = Button(cut, "Add photos");
+        cut.Find(".actor-photo-tile-check").Click();
+
+        Button(cut, "Delete").Click();
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        JSInterop.VerifyFocusAsyncInvoke().Arguments[0].ShouldBeElementReferenceTo(addPhotos);
+    }
+
+    [Fact]
     public void TheNotice_GoesAwayByItself()
     {
         albums.Add(new(1, "Beach", 0));

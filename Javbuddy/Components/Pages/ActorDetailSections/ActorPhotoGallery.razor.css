@@ -42,6 +42,11 @@
 :root[data-theme="dark"] .actor-photo-selection-bar { background: #1d3a55; }
 :root[data-theme="dark"] .actor-photo-album-empty { border-color: var(--jb-dark-control); }
 
+/* Phones dock an open menu at the bottom, where the notice is (DropdownMenuButton.razor.css); it comes back after. */
+@media (max-width: 640.98px) {
+    body:has(.sort-dropdown-menu) .actor-photo-notice-line { display: none; }
+}
+
 @media (max-width: 576px) {
     .actor-photo-gallery-header { align-items: stretch; flex-direction: column; }
     .actor-photo-albums-loading { height: 8.25rem; }

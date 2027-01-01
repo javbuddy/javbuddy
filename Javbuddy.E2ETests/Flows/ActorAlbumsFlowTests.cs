@@ -51,6 +51,15 @@ public class ActorAlbumsFlowTests(E2EFixture fixture)
             await search.FillAsync("Set 05");
             await Expect(list.GetByRole(AriaRole.Button)).ToHaveCountAsync(1);
             Assert.Equal(searchY, (await search.BoundingBoxAsync())!.Y, 0.5);
+
+            // The notice is where the next list docks, so it makes way for it.
+            await list.GetByRole(AriaRole.Button).ClickAsync();
+            var undo = page.GetByRole(AriaRole.Button, new() { Name = "Undo" });
+            await Expect(undo).ToBeVisibleAsync();
+            await page.Locator(".actor-photo-tile").First.ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Album:" }).ClickAsync();
+            await Expect(list).ToBeVisibleAsync();
+            await Expect(undo).ToBeHiddenAsync();
             await page.AssertNoBlazorErrorAsync();
         }
         finally
