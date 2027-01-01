@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Reflection;
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
+using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.MediaInfo;
@@ -104,10 +105,11 @@ public sealed class ServiceRegistrationTests : IDisposable
         Assert.True(missing.Count == 0, string.Join(Environment.NewLine, missing));
     }
 
-    /// <summary>Interfaces of settings, entities and form models, the object store that IObjectStoreProvider hands out,
+    /// <summary>Interfaces of settings, entities, photo records and form models, the object store that IObjectStoreProvider hands out,
     /// and the shape two settings services share, which the settings form gets as a parameter (their own interfaces are checked).</summary>
     private static readonly Type[] NotServices =
     [
+        typeof(IActorPhotoTile),
         typeof(IClipActorForm),
         typeof(IEnvOverridableSettingsService<NewMovieArtworkSettings>),
         typeof(IEnvOverridableSettingsService<NfoSettings>),

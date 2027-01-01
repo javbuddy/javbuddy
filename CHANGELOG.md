@@ -11,8 +11,13 @@ Conventions:
 
 ## [Unreleased]
 
+### Changed
+
+- **Many photo albums no longer fill the Photos section of an actor's page.** With more than 8 albums, one button names the album you're looking at and opens a list you can search, and the arrows beside it go to the previous and next album. With up to 8 albums, they are all shown as buttons, as before.
+
 ### Fixed
 
+- **An actor's photos no longer end up on an empty selection.** After the last photo under **Uncategorized** was moved to an album, or the album you were looking at was deleted in another tab, the Photos section said "No photos in this selection yet." with no album selected. It now goes back to all photos.
 - **An actor's photo gallery has its full height right after "Show all".** With more than 300 photos, the scrollbar only counted the ones loaded so far and jumped each time more were added. Like **Actors > Photos**, the gallery now only keeps the rows around the visible part in the page, so you can drag the scrollbar straight to the end, and large galleries and albums stay fast. (#791)
 
 ## [1.0.0-rc.4] - 2027-01-01

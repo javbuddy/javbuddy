@@ -47,17 +47,25 @@
         }
         else
         {
-        <div class="actor-photo-album-pills" role="group" aria-label="Photo album filter">
-            <button class="actor-photo-album-pill @(activeAlbumId is null && !showUncategorized ? "active" : "")" aria-pressed="@(activeAlbumId is null && !showUncategorized ? "true" : "false")" @onclick="ShowAll">All (@gallery.Photos.Count)</button>
-            @if (UncategorizedCount > 0)
-            {
-                <button class="actor-photo-album-pill @(showUncategorized ? "active" : "")" aria-pressed="@(showUncategorized ? "true" : "false")" @onclick="ShowUncategorized">Uncategorized (@UncategorizedCount)</button>
-            }
-            @foreach (var album in gallery.Albums)
-            {
-                <button class="actor-photo-album-pill @(activeAlbumId == album.Id ? "active" : "")" aria-pressed="@(activeAlbumId == album.Id ? "true" : "false")" @onclick="() => SelectAlbum(album)">@album.Name (@album.PhotoCount)</button>
-            }
-        </div>
+        @if (gallery.Albums.Count > MaxAlbumPills)
+        {
+            <ActorAlbumPicker @key="ActorId" Albums="gallery.Albums" TotalCount="gallery.Photos.Count" UncategorizedCount="UncategorizedCount"
+                              Selection="new(activeAlbumId, showUncategorized)" SelectionChanged="ShowSelection" />
+        }
+        else
+        {
+            <div class="actor-photo-album-pills" role="group" aria-label="Photo album filter">
+                <button class="actor-photo-album-pill @(activeAlbumId is null && !showUncategorized ? "active" : "")" aria-pressed="@(activeAlbumId is null && !showUncategorized ? "true" : "false")" @onclick="ShowAll">All (@gallery.Photos.Count)</button>
+                @if (UncategorizedCount > 0)
+                {
+                    <button class="actor-photo-album-pill @(showUncategorized ? "active" : "")" aria-pressed="@(showUncategorized ? "true" : "false")" @onclick="ShowUncategorized">Uncategorized (@UncategorizedCount)</button>
+                }
+                @foreach (var album in gallery.Albums)
+                {
+                    <button class="actor-photo-album-pill @(activeAlbumId == album.Id ? "active" : "")" aria-pressed="@(activeAlbumId == album.Id ? "true" : "false")" @onclick="() => SelectAlbum(album)">@album.Name (@album.PhotoCount)</button>
+                }
+            </div>
+        }
 
         @if (filteredPhotos.Count == 0)
         {
@@ -188,6 +196,9 @@
     // expanded and has all its photos until then: the page needs its full height for the scroll position to be restored.
     private const int InitialPhotoCount = 300;
 
+    // More albums than this fill several rows as pills, so they go in a searchable list instead.
+    private const int MaxAlbumPills = 8;
+
     private int UncategorizedCount => gallery.Photos.Count(photo => photo.AlbumId is null);
 
     private ActorPhotoSummary? ActiveLightboxPhoto =>
@@ -253,6 +264,12 @@
         gallery = loaded;
         galleryLoadedFor = actorId;
         OpenPendingAlbum();
+        if (SelectionIsGone)
+        {
+            // Also closes the viewer, which has no photo of the selection left to show.
+            ShowAll();
+            return;
+        }
         ApplyFilter();
         if (shownPhotoId is not { } photoId) return;
         // The viewer stays on its photo, wherever that is in the new list (a delete dialog over it says "this photo").
@@ -260,6 +277,11 @@
         var index = filteredPhotos.FindIndex(photo => photo.Id == photoId);
         activeLightboxIndex = index >= 0 ? index : Math.Min(activeLightboxIndex, filteredPhotos.Count - 1);
     }
+
+    // The album was deleted (another tab, the API), or the last uncategorized photo moved to an album or was deleted.
+    private bool SelectionIsGone => showUncategorized
+        ? UncategorizedCount == 0
+        : activeAlbumId is { } albumId && gallery.Albums.All(album => album.Id != albumId);
 
     private void OpenPendingAlbum()
     {
@@ -316,6 +338,13 @@
         renameAlbumName = album.Name;
         CloseLightbox();
         ApplyFilter();
+    }
+
+    private void ShowSelection(ActorAlbumPicker.AlbumSelection selection)
+    {
+        if (selection.Uncategorized) ShowUncategorized();
+        else if (gallery.Albums.FirstOrDefault(album => album.Id == selection.AlbumId) is { } album) SelectAlbum(album);
+        else ShowAll();
     }
 
     private void ApplyFilter()

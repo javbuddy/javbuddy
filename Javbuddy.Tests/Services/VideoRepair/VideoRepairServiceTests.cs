@@ -314,7 +314,8 @@ public class VideoRepairServiceTests : IDisposable
         ffmpegClient.ProbeVideoPacketsAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
             .Returns([new VideoPacket(0, true), new VideoPacket(1, false), new VideoPacket(2, false)]);
         ffmpegClient.ProbeShownFrameTimesAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.ArgAt<string>(0).Contains("4K") ? [0, 3, 1, 2, 6, 4, 5, 9, 7, 8] : [0, 1, 2, 3]);
+            // Only the file name: the temp folder's random name can contain "4K" too.
+            .Returns(call => Path.GetFileName(call.ArgAt<string>(0)).Contains("4K") ? [0, 3, 1, 2, 6, 4, 5, 9, 7, 8] : [0, 1, 2, 3]);
     }
 
     [Theory]
