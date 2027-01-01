@@ -1,0 +1,312 @@
+@using System.Globalization
+@using Javbuddy.Models
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject ILogger<ActorPhotoGrid> Logger
+
+@* A justified grid of actor photos. Only the rows around the viewport are rendered; the spacers and the grids' padding
+   reserve the height of the others. ActorPhotoGrid.razor.js reads the data attributes, and asks for other rows as the
+   user scrolls. *@
+@if (Groups is null)
+{
+    <div class="actor-photos-timeline @SizeClass" aria-busy="true">
+        <section class="actor-photos-timeline-section">
+            <h2 class="actor-photos-timeline-heading"><Skeleton Width="8rem" /></h2>
+            <Skeleton Block="true" Height="@($"{(SkeletonTileHeight * 2 + JustifiedGridLayout.TileGap).ToString("0", CultureInfo.InvariantCulture)}px")" />
+        </section>
+    </div>
+}
+else
+{
+    <div class="actor-photos-timeline @SizeClass @(HasHeadings ? null : "no-headings") @(MaxRows is null ? null : "is-limited")"
+         style="@(MaxRows is { } rows ? string.Create(CultureInfo.InvariantCulture, $"--max-rows: {rows};") : null)"
+         @ref="containerRef"
+         data-generation="@generation"
+         data-window-top="@(window is null ? null : Px(window.Top))"
+         data-window-bottom="@(window is null ? null : Px(window.Bottom))"
+         data-total-height="@(layout is null ? null : Px(ShownHeight(layout)))">
+        <div class="actor-photos-spacer" style="height: @Px(window?.SpaceAbove ?? 0)px;" aria-hidden="true"></div>
+        @foreach (var section in renderedSections)
+        {
+            <section class="actor-photos-timeline-section" @key="@(section.Group.Heading ?? "")">
+                @if (section.Group.Heading is { } heading)
+                {
+                    <h2 class="actor-photos-timeline-heading">
+                        <span class="actor-photos-timeline-title" title="@heading">@heading</span>
+                        <span class="actor-photos-timeline-count">(@section.Group.Photos.Count)</span>
+                    </h2>
+                }
+                <div class="actor-photos-justified-grid @(section.IsCut ? "is-cut" : "")"
+                     style="padding-top: @Px(section.SpaceAbove)px; padding-bottom: @Px(section.SpaceBelow)px;">
+                    @for (var i = 0; i < section.Count; i++)
+                    {
+                        var index = section.Start + i;
+                        var photo = section.Group.Photos[index];
+                        <button type="button" class="actor-photo-tile"
+                             @key="photo.Id"
+                             style="--ar: @(photo.AspectRatio.ToString("0.####", CultureInfo.InvariantCulture)); @(section.Tiles is null ? null : FlexBasis(section.Tiles[i]))"
+                             @onclick="() => OnPhotoClick.InvokeAsync(photo)">
+                            <img class="actor-photo-tile-img"
+                                 data-src="@($"/actor-photo/{photo.Id}/thumb")"
+                                 alt="@Alt(photo, index)"
+                                 decoding="async" />
+                            <AnimatedPhotoOverlay Src="@($"/actor-photo/{photo.Id}/original")" Kind="photo.MediaKind" />
+                        </button>
+                    }
+                </div>
+            </section>
+        }
+        <div class="actor-photos-spacer" style="height: @Px(window?.SpaceBelow ?? 0)px;" aria-hidden="true"></div>
+    </div>
+}
+
+@code {
+    /// <summary>The photos, group by group; null while they load, which shows an empty section. Laid out again only when
+    /// this is another object, so keep the list until the photos change. Groups either all have a heading or none has,
+    /// and no two have the same one.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<ActorPhotoGroup>? Groups { get; set; }
+
+    /// <summary>Which list this is (a filter, a sort). With another key new <see cref="Groups"/> start at the top; with
+    /// the same one (a photo was added or deleted) they stay where the user is.</summary>
+    [Parameter] public object? ListKey { get; set; }
+
+    [Parameter] public ActorPhotoTileSize TileSize { get; set; } = ActorPhotoTileSize.Medium;
+
+    /// <summary>Shows only the first rows, for a collapsed grid. Needs a single group without a heading.</summary>
+    [Parameter] public int? MaxRows { get; set; }
+
+    /// <summary>How many photos are rendered until the browser has reported its layout, the prerender included.</summary>
+    [Parameter] public int InitialPhotoCount { get; set; } = 120;
+
+    /// <summary>The thumbnail's alternative text, from the photo and its index in its group.</summary>
+    [Parameter, EditorRequired] public Func<IActorPhotoTile, int, string> Alt { get; set; } = default!;
+
+    [Parameter] public EventCallback<IActorPhotoTile> OnPhotoClick { get; set; }
+
+    // More than the module asks for (its MIN_MARGIN_PX), so a new window isn't due on every row scrolled.
+    private const double MinOverscanPx = 1600;
+    // A backstop against a bogus viewport, not a normal one.
+    private const double MaxViewportHeight = 8000;
+
+    // Keys this grid's state in the shared JS module.
+    private readonly string gridId = Guid.NewGuid().ToString("N");
+    private ElementReference containerRef;
+    private IJSObjectReference? jsModule;
+    private DotNetObjectReference<ActorPhotoGrid>? dotNetRef;
+    private bool started;
+    private bool disposed;
+    private bool hasAnimatedPhotos;
+    private bool animatedHoverBound;
+
+    private (IReadOnlyList<ActorPhotoGroup>? Groups, int? MaxRows, int InitialPhotoCount) shown;
+    private object? shownListKey;
+    // Bumped by every new list, so a viewport the browser reported for the previous one is ignored.
+    private int generation;
+    private JustifiedGridMetrics? metrics;
+    private JustifiedGridLayout? layout;
+    private JustifiedGridWindow? window;
+    private IReadOnlyList<RenderedSection> renderedSections = [];
+    // The part of the grid on screen, from its top, as the browser last reported it.
+    private double viewportTop;
+    private double viewportHeight;
+    // The photo a re-layout kept in place and where it put it. While the user hasn't scrolled since, the next one
+    // keeps the same photo: opening and closing the lightbox changes the width twice, and picking a new photo each
+    // time would creep up the page.
+    private (JustifiedGridAnchor Anchor, double Top)? keptAnchor;
+
+    // Tiles is null until the browser has reported its layout; the CSS sizes the tiles then.
+    private sealed record RenderedSection(
+        ActorPhotoGroup Group, int Start, int Count, double SpaceAbove, double SpaceBelow, bool IsCut,
+        IReadOnlyList<JustifiedGridTile>? Tiles);
+
+    private bool HasHeadings => Groups is not [{ Heading: null }, ..];
+
+    private string SizeClass => $"density-{TileSize.ToString().ToLowerInvariant()}";
+
+    // Phones use smaller tiles, so the real height comes from the browser.
+    private double SkeletonTileHeight => TileSize switch
+    {
+        ActorPhotoTileSize.Small => 150,
+        ActorPhotoTileSize.Large => 320,
+        _ => JustifiedGridLayout.DefaultTileHeight
+    };
+
+    private static string Px(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private static string FlexBasis(JustifiedGridTile tile) =>
+        string.Create(CultureInfo.InvariantCulture, $"flex-basis: calc({tile.Percent:0.#####}% - {tile.Inset:0.###}px);");
+
+    protected override void OnParametersSet()
+    {
+        if (shown == (Groups, MaxRows, InitialPhotoCount)) return;
+        if (!ReferenceEquals(shown.Groups, Groups))
+        {
+            if (!Equals(shownListKey, ListKey)) viewportTop = 0;
+            shownListKey = ListKey;
+            keptAnchor = null;
+            layout = CreateLayout();
+            hasAnimatedPhotos = Groups?.Any(group => group.Photos.Any(photo => photo.MediaKind != ActorPhotoMediaKind.Still)) == true;
+            generation++;
+        }
+        shown = (Groups, MaxRows, InitialPhotoCount);
+        RebuildWindow();
+    }
+
+    private JustifiedGridLayout? CreateLayout() => metrics is { } measured && Groups is not null
+        ? new JustifiedGridLayout(Groups.Select(group => group.Photos.Select(photo => photo.AspectRatio)), measured)
+        : null;
+
+    private double ShownHeight(JustifiedGridLayout of) => MaxRows is { } rows ? of.Head(rows).Bottom : of.TotalHeight;
+
+    private void RebuildWindow()
+    {
+        if (layout is null || Groups is null)
+        {
+            window = null;
+            renderedSections = FirstPhotos();
+            return;
+        }
+
+        var overscan = Math.Max(MinOverscanPx, viewportHeight * 1.5);
+        window = MaxRows is { } rows
+            ? layout.Head(rows)
+            : layout.Slice(viewportTop - overscan, viewportTop + viewportHeight + overscan);
+        renderedSections = [.. window.Sections.Select(s => new RenderedSection(
+            Groups[s.Group], s.Start, s.Count, s.SpaceAbove, s.SpaceBelow, s.IsCut, layout.TilesOf(s)))];
+    }
+
+    private List<RenderedSection> FirstPhotos()
+    {
+        var remaining = InitialPhotoCount;
+        var sections = new List<RenderedSection>();
+        foreach (var group in Groups ?? [])
+        {
+            if (remaining <= 0) break;
+            var count = Math.Min(remaining, group.Photos.Count);
+            sections.Add(new RenderedSection(group, 0, count, 0, 0, count < group.Photos.Count, null));
+            remaining -= count;
+        }
+        return sections;
+    }
+
+    /// <summary>The part of the grid on screen is no longer well inside the rendered window.</summary>
+    [JSInvokable]
+    public void SetViewport(int generation, double top, double height)
+    {
+        if (disposed || generation != this.generation || layout is null || !TrySetViewport(top, height)) return;
+        RebuildWindow();
+        StateHasChanged();
+    }
+
+    private bool TrySetViewport(double top, double height)
+    {
+        if (!double.IsFinite(top) || !double.IsFinite(height)) return false;
+        viewportTop = top;
+        viewportHeight = Math.Clamp(height, 0, MaxViewportHeight);
+        return true;
+    }
+
+    /// <summary>The browser measured a new layout (the first one, a resize or another size). Returns where the
+    /// viewport has to move to so it keeps showing the photos it showed at <paramref name="top"/>, or what is below the
+    /// grid when it was past its end.
+    /// <paramref name="confirmed"/>: the metrics (in the same order) of the layout <paramref name="top"/> is measured
+    /// in, the last one the browser got an answer for. When the connection dropped before the answer, that's not the
+    /// layout in use here (#489).</summary>
+    [JSInvokable]
+    public double OnLayoutMetricsChanged(
+        double width, double headingHeight, double sectionGap, double tileHeight, double top, double height, double[]? confirmed)
+    {
+        var measured = new JustifiedGridMetrics(width, headingHeight, sectionGap, tileHeight);
+        if (disposed || Groups is null || !IsUsable(measured) || !TrySetViewport(top, height)) return top;
+
+        if (confirmed is [var oldWidth, var oldHeadingHeight, var oldSectionGap, var oldTileHeight]
+            && new JustifiedGridMetrics(oldWidth, oldHeadingHeight, oldSectionGap, oldTileHeight) is var old
+            && old != metrics && IsUsable(old))
+        {
+            metrics = old;
+            layout = CreateLayout();
+            keptAnchor = null;
+        }
+
+        var previous = layout;
+        metrics = measured;
+        layout = CreateLayout()!;
+        if (previous is not null && top >= ShownHeight(previous))
+        {
+            viewportTop = top + ShownHeight(layout) - ShownHeight(previous);
+            keptAnchor = null;
+        }
+        else if (previous is not null && top > 0)
+        {
+            var anchor = keptAnchor is { } kept && Math.Abs(kept.Top - top) <= 1 ? kept.Anchor : previous.AnchorAt(top);
+            viewportTop = Math.Clamp(layout.PositionOf(anchor), 0, ShownHeight(layout));
+            keptAnchor = (anchor, viewportTop);
+        }
+        RebuildWindow();
+        StateHasChanged();
+        return viewportTop;
+    }
+
+    private static bool IsUsable(JustifiedGridMetrics m) =>
+        m.Width > 0 && m.HeadingHeight >= 0 && m.SectionGap >= 0 && m.TileHeight > 0
+        && double.IsFinite(m.Width + m.HeadingHeight + m.SectionGap + m.TileHeight);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!animatedHoverBound && hasAnimatedPhotos)
+        {
+            animatedHoverBound = true;
+            await AnimatedPhotoOverlay.EnsureHoverBoundAsync(JS, Logger);
+        }
+
+        if (started || disposed || Groups is null) return;
+        started = true;
+        try
+        {
+            if (jsModule is null)
+            {
+                var module = await JS.InvokeAsync<IJSObjectReference>("import", VirtualizedGrid.StartTimeout, "./Components/Shared/ActorPhotoGrid.razor.js");
+                if (disposed)
+                {
+                    await module.DisposeAsync();
+                    return;
+                }
+                jsModule = module;
+            }
+            dotNetRef ??= DotNetObjectReference.Create(this);
+            // False when the grid had already left the page; should it stay after all, a later render tries again.
+            started = await jsModule.InvokeAsync<bool>("init", VirtualizedGrid.StartTimeout, gridId, containerRef, dotNetRef);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException ex)
+        {
+            Logger.LogWarning(ex, "Could not start the photo grid's lazy loading");
+        }
+        catch (OperationCanceledException) when (!disposed)
+        {
+            // The connection dropped before the answer came: start over, as VirtualizedGrid does.
+            jsModule = null;
+            started = false;
+            StateHasChanged();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        if (jsModule is not null)
+        {
+            try
+            {
+                await jsModule.InvokeVoidAsync("dispose", gridId);
+                await jsModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+        dotNetRef?.Dispose();
+    }
+}

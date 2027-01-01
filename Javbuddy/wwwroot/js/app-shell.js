@@ -320,7 +320,7 @@
             var url = img.getAttribute('data-src');
             if (!url || img.getAttribute('src') || !shown.has(url)) return;
             img.setAttribute('src', url);
-            // The gallery's fade-in is skipped for it (ActorPhotoGallery.razor.css): an enhanced navigation back to the
+            // The gallery's fade-in is skipped for it (ActorPhotoGrid.razor.css): an enhanced navigation back to the
             // page can style the new element before this runs, and the fade would then still play.
             img.classList.add('instant');
         }

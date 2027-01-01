@@ -1,27 +1,33 @@
-// Owns the browser half of the Actor Photos justified gallery: which rows are rendered, and image loading.
+// Owns the browser half of ActorPhotoGrid, the justified photo grid: which rows are rendered, and image loading.
 //
 // Only the rows around the viewport are in the DOM. The server knows every row's position (JustifiedGridLayout) and
-// reserves the height of the rows it leaves out, so the page is as tall as the whole collection and another window
+// reserves the height of the rows it leaves out, so the grid is as tall as the whole collection and another window
 // doesn't move what's on screen. This module measures what the server can't know (width, heading and tile height),
 // and reports the viewport when it gets close to the edge of the rendered window, so a jump anywhere costs one
 // round trip.
 //
 // Images load only within an overscan margin (~800px) of the viewport, to avoid hundreds of concurrent requests. A
 // tile that leaves the margin (or the DOM) before its image finishes has the unfinished request aborted, so a fast
-// scroll doesn't queue every tile it passed.
+// scroll doesn't queue every tile it passed. Native `loading="lazy"` doesn't do: when the circuit starts, it inserts the
+// whole grid again in one batch, and Chromium then loads every image at once.
 
 import { watchConnection } from '../../js/circuit-connection.js';
 
 const MIN_MARGIN_PX = 800;
 
-let observer = null;
-let state = null;
+// State is kept per grid, keyed by an id the component generates: every grid shares this module, and enhanced navigation
+// can bring up the next page's grid before the previous one's dispose() runs (see VirtualizedGrid.razor.js).
+const grids = new Map();
 
-export function init(container, dotNetRef) {
-    dispose();
+// Returns whether the grid was attached: after an enhanced navigation it may have left the page already.
+export function init(id, container, dotNetRef) {
+    dispose(id);
+    if (!(container instanceof Element) || !container.isConnected) return false;
     const current = {
-        container: null,
+        id,
+        container,
         dotNetRef,
+        imageObserver: null,
         loadingTiles: new Set(),
         layoutObserver: null,
         windowObserver: null,
@@ -45,7 +51,7 @@ export function init(container, dotNetRef) {
         lastScrollY: window.scrollY,
         stopWatchingConnection: null,
     };
-    state = current;
+    grids.set(id, current);
     current.onViewportChanged = () => {
         trackScroll(current);
         schedule(current);
@@ -67,9 +73,9 @@ export function init(container, dotNetRef) {
             for (const entry of entries) {
                 if (!entry.target.isConnected) continue;
                 if (entry.isIntersecting) {
-                    loadImage(entry.target);
+                    loadImage(current, entry.target);
                 } else {
-                    cancelImage(entry.target);
+                    cancelImage(current, entry.target);
                 }
                 if (isTileSettled(entry.target)) imageObserver.unobserve(entry.target);
             }
@@ -77,51 +83,40 @@ export function init(container, dotNetRef) {
             // ~800px margin loads images slightly before they scroll into the viewport
             rootMargin: `${MIN_MARGIN_PX}px 0px ${MIN_MARGIN_PX}px 0px`
         });
-        observer = imageObserver;
+        current.imageObserver = imageObserver;
     }
 
-    observe(container);
+    current.layoutObserver?.observe(container);
+    current.windowObserver.observe(container, {
+        attributes: true,
+        attributeFilter: ['class', 'data-generation', 'data-window-top', 'data-window-bottom', 'data-total-height'],
+    });
+    observeTiles(current);
+    schedule(current);
+    return true;
 }
 
-// Called for each new list of photos: the container is another element after a filter that matched nothing.
-export function observe(container) {
-    if (!state) return;
-    if (state.container !== container) {
-        state.layoutObserver?.disconnect();
-        state.windowObserver.disconnect();
-        state.container = container;
-        if (isUsable(container)) {
-            state.layoutObserver?.observe(container);
-            state.windowObserver.observe(container, {
-                attributes: true,
-                attributeFilter: ['class', 'data-generation', 'data-window-top', 'data-window-bottom', 'data-total-height'],
-            });
-        }
-    }
-    observeTiles(state);
-    schedule(state);
-}
-
-function isUsable(container) {
-    return container instanceof Element && container.isConnected;
+// Neither disposed nor taken out of the page.
+function isLive(current) {
+    return grids.get(current.id) === current && current.container.isConnected;
 }
 
 function observeTiles(current) {
-    observer?.disconnect();
+    current.imageObserver?.disconnect();
     for (const tile of current.loadingTiles) {
-        if (!tile.isConnected) cancelImage(tile);
+        if (!tile.isConnected) cancelImage(current, tile);
     }
-    if (!isUsable(current.container)) return;
+    if (!isLive(current)) return;
     for (const tile of current.container.querySelectorAll('.actor-photo-tile')) {
         if (isTileSettled(tile)) continue;
-        if (observer) observer.observe(tile);
-        else loadImage(tile);
+        if (current.imageObserver) current.imageObserver.observe(tile);
+        else loadImage(current, tile);
     }
 }
 
 // Scroll fires far faster than layout can usefully be re-read: one check per frame.
 function schedule(current) {
-    if (state !== current || current.frame) return;
+    if (grids.get(current.id) !== current || current.frame) return;
     current.frame = requestAnimationFrame(() => {
         current.frame = 0;
         void sync(current);
@@ -141,7 +136,7 @@ async function sync(current) {
     try {
         do {
             current.again = false;
-            if (state !== current || !isUsable(current.container)) return;
+            if (!isLive(current)) return;
             await reportLayout(current, run) || await reportViewport(current);
         } while (current.run === run && current.again);
     } catch {
@@ -190,7 +185,7 @@ async function reportLayout(current, run) {
     const gridRect = grid.getBoundingClientRect();
     const metrics = [
         gridRect.width,
-        gridRect.top - section.getBoundingClientRect().top,
+        Math.max(0, gridRect.top - section.getBoundingClientRect().top),
         parseFloat(getComputedStyle(section).marginBottom) || 0,
         parseFloat(getComputedStyle(current.container).getPropertyValue('--tile-h')),
     ];
@@ -202,6 +197,8 @@ async function reportLayout(current, run) {
     const before = current.confirmedMetrics === null ? viewportTop(current) : current.top + current.scrolled;
     setTop(current, before);
     current.unanswered = true;
+    const firstReport = current.confirmedMetrics === null;
+    const oldHeight = Number(current.container.dataset.totalHeight);
     const top = await current.dotNetRef.invokeMethodAsync(
         'OnLayoutMetricsChanged', ...metrics, before, window.innerHeight, current.confirmedMetrics);
     if (current.run !== run) return true;
@@ -209,14 +206,14 @@ async function reportLayout(current, run) {
     current.confirmedMetrics = metrics;
     current.confirmedKey = key;
     current.again = true;
-    if (state !== current || !isUsable(current.container)) return true;
-    // Above the timeline (top <= 0) nothing it shows has moved.
-    if (before > 0) {
-        trackScroll(current);
-        const target = top + current.scrolled;
-        window.scrollBy({ top: target - viewportTop(current), behavior: 'instant' });
-        setTop(current, target);
-    }
+    if (!isLive(current)) return true;
+    // Nothing on screen has moved when the viewport is above the grid (top <= 0), nor by the first layout, which breaks
+    // the rows where the CSS did. Past the grid, the browser's own scroll anchoring keeps what's below it in place.
+    if (firstReport || before <= 0 || before >= oldHeight) return true;
+    trackScroll(current);
+    const target = top + current.scrolled;
+    window.scrollBy({ top: target - viewportTop(current), behavior: 'instant' });
+    setTop(current, target);
     return true;
 }
 
@@ -247,33 +244,35 @@ function tileImage(tile) {
     return tile.querySelector('.actor-photo-tile-img');
 }
 
-function loadImage(tile) {
+function loadImage(current, tile) {
     const img = tileImage(tile);
     if (!img || !img.dataset.src || img.hasAttribute('src')) return;
     img.src = img.dataset.src;
-    state?.loadingTiles.add(tile);
+    current.loadingTiles.add(tile);
     if (img.complete) {
-        onImageSettled(tile, img);
+        // Already in the browser: shown at once, without the fade-in.
+        img.classList.add('instant');
+        onImageSettled(current, tile, img);
     } else {
-        img.addEventListener('load', () => onImageSettled(tile, img), { once: true });
-        img.addEventListener('error', () => onImageSettled(tile, img), { once: true });
+        img.addEventListener('load', () => onImageSettled(current, tile, img), { once: true });
+        img.addEventListener('error', () => onImageSettled(current, tile, img), { once: true });
     }
 }
 
 // Removing the src attribute (rather than setting it to '') aborts the in-flight request without
 // firing an error event; data-src is kept so the tile loads again if it comes back into range.
-function cancelImage(tile) {
-    state?.loadingTiles.delete(tile);
+function cancelImage(current, tile) {
+    current.loadingTiles.delete(tile);
     const img = tileImage(tile);
     if (img && img.hasAttribute('src') && !img.complete) img.removeAttribute('src');
 }
 
-function onImageSettled(tile, img) {
+function onImageSettled(current, tile, img) {
     // A load/error event from a request cancelImage already aborted must not count.
     if (!img.hasAttribute('src') || !img.complete) return;
     img.classList.add('loaded');
-    state?.loadingTiles.delete(tile);
-    observer?.unobserve(tile);
+    current.loadingTiles.delete(tile);
+    current.imageObserver?.unobserve(tile);
 }
 
 function isTileSettled(tile) {
@@ -281,16 +280,15 @@ function isTileSettled(tile) {
     return !img || !img.dataset.src || (img.hasAttribute('src') && img.complete);
 }
 
-export function dispose() {
-    if (state) {
-        window.removeEventListener('scroll', state.onViewportChanged);
-        window.removeEventListener('resize', state.onViewportChanged);
-        state.stopWatchingConnection();
-        state.layoutObserver?.disconnect();
-        state.windowObserver.disconnect();
-        cancelAnimationFrame(state.frame);
-        state = null;
-    }
-    observer?.disconnect();
-    observer = null;
+export function dispose(id) {
+    const current = grids.get(id);
+    if (!current) return;
+    grids.delete(id);
+    window.removeEventListener('scroll', current.onViewportChanged);
+    window.removeEventListener('resize', current.onViewportChanged);
+    current.stopWatchingConnection();
+    current.layoutObserver?.disconnect();
+    current.windowObserver.disconnect();
+    current.imageObserver?.disconnect();
+    cancelAnimationFrame(current.frame);
 }

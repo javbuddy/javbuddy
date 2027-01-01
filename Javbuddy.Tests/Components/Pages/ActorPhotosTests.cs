@@ -547,7 +547,7 @@ public class ActorPhotosTests : BunitContext
         await ReportLayoutAsync(cut);
         var total = TotalHeight(cut);
 
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), total - 900, 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(GetGridGeneration(cut), total - 900, 900));
 
         var ids = RenderedIds(cut);
         Assert.Equal(5000, ids[^1]);
@@ -564,7 +564,7 @@ public class ActorPhotosTests : BunitContext
         var cut = Render<ActorPhotos>();
         await ReportLayoutAsync(cut);
         const double start = 100000;
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), start, 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(GetGridGeneration(cut), start, 900));
 
         var top = start;
         for (var i = 0; i < 3; i++)
@@ -620,7 +620,7 @@ public class ActorPhotosTests : BunitContext
         SetUpLargeCollection();
         var cut = Render<ActorPhotos>();
 
-        await cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(width, 40, 32, tileHeight, 0, 900, null));
+        await cut.InvokeAsync(() => Grid(cut).OnLayoutMetricsChanged(width, 40, 32, tileHeight, 0, 900, null));
 
         Assert.Equal(120, cut.FindAll(".actor-photo-tile").Count);
     }
@@ -650,7 +650,7 @@ public class ActorPhotosTests : BunitContext
         SetUpLargeCollection();
         var cut = Render<ActorPhotos>();
         await ReportLayoutAsync(cut);
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), TotalHeight(cut), 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(GetGridGeneration(cut), TotalHeight(cut), 900));
         Assert.DoesNotContain(1, RenderedIds(cut));
 
         cut.Find("input[type='search']").Input("Hidden Album");
@@ -674,9 +674,9 @@ public class ActorPhotosTests : BunitContext
         cut.FindAll(".sort-dropdown-item").First(button => button.TextContent.Contains("Oldest")).Click();
         Assert.Equal(250, RenderedIds(cut)[0]);
 
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(previous, TotalHeight(cut), 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(previous, TotalHeight(cut), 900));
         Assert.Equal(250, RenderedIds(cut)[0]);
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), TotalHeight(cut), 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(GetGridGeneration(cut), TotalHeight(cut), 900));
         Assert.Equal(1, RenderedIds(cut)[^1]);
     }
 
@@ -688,7 +688,7 @@ public class ActorPhotosTests : BunitContext
             .Returns(OperationResult.Ok());
         var cut = Render<ActorPhotos>();
         await ReportLayoutAsync(cut);
-        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), TotalHeight(cut) - 900, 900));
+        await cut.InvokeAsync(() => Grid(cut).SetViewport(GetGridGeneration(cut), TotalHeight(cut) - 900, 900));
         cut.FindAll(".actor-photo-tile")[^1].Click();
 
         await cut.InvokeAsync(() => cut.Find(".gallery-topbar-actions button.btn-outline-danger").Click());
@@ -731,8 +731,10 @@ public class ActorPhotosTests : BunitContext
             .Returns(new List<ActorWithPhotoCountSummary>());
     }
 
+    private static ActorPhotoGrid Grid(IRenderedComponent<ActorPhotos> cut) => cut.FindComponent<ActorPhotoGrid>().Instance;
+
     private static Task<double> ReportLayoutAsync(IRenderedComponent<ActorPhotos> cut, double width = 900, double top = 0, double? confirmedWidth = null) =>
-        cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(width, 40, 32, JustifiedGridLayout.DefaultTileHeight, top, 900,
+        cut.InvokeAsync(() => Grid(cut).OnLayoutMetricsChanged(width, 40, 32, JustifiedGridLayout.DefaultTileHeight, top, 900,
             confirmedWidth is { } confirmed ? [confirmed, 40, 32, JustifiedGridLayout.DefaultTileHeight] : null));
 
     private static double TotalHeight(IRenderedComponent<ActorPhotos> cut) =>
@@ -759,7 +761,7 @@ public class ActorPhotosTests : BunitContext
         cut.FindComponents<DropdownToggleItem>().Single(i => i.Instance.Label == "Favorites only").Find("button").Click();
         cut.WaitForAssertion(() => Assert.Contains(js.Calls, c => c.EndsWith("AnimatedPhotoOverlay.razor.js", StringComparison.Ordinal)));
 
-        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        await cut.InvokeAsync(() => Grid(cut).DisposeAsync().AsTask());
         await cut.InvokeAsync(js.Answer);
 
         Assert.False(Renderer.UnhandledException.IsCompleted);

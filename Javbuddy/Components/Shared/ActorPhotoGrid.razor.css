@@ -1,0 +1,133 @@
+.actor-photos-timeline.density-small { --tile-h: 150px; }
+.actor-photos-timeline.density-medium { --tile-h: 220px; }
+.actor-photos-timeline.density-large { --tile-h: 320px; }
+
+/* The server computes every section's position (JustifiedGridLayout), so no margin may collapse, a heading's height
+   can't depend on its text, and the browser mustn't correct the scroll position on its own. */
+.actor-photos-timeline {
+    display: flow-root;
+    padding-top: 0.5rem;
+    overflow-anchor: none;
+}
+
+.actor-photos-timeline-section {
+    display: flow-root;
+    margin-bottom: 2rem;
+}
+
+.actor-photos-timeline-heading {
+    height: 1.65rem;
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: inherit;
+    margin-top: 0;
+    margin-bottom: 0.65rem;
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    white-space: nowrap;
+}
+
+.actor-photos-timeline-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.actor-photos-timeline-count {
+    font-size: 0.9rem;
+    font-weight: 400;
+    color: #8f96a3;
+}
+
+/* Nextcloud Photos-style dynamic sizing justified gallery */
+.actor-photos-justified-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.actor-photos-justified-grid::after {
+    content: "";
+    flex-grow: 999999999;
+    min-width: 150px;
+    height: 0;
+}
+
+/* One group without a heading takes no more room than its photos. */
+.actor-photos-timeline.no-headings { padding-top: 0; }
+.no-headings .actor-photos-timeline-section { margin-bottom: 0; }
+
+/* A collapsed grid (MaxRows): also cut by the CSS, for the prerender, which doesn't know where the rows break. Its
+   rows don't change while the user scrolls, so scroll anchoring can stay on. */
+.actor-photos-timeline.is-limited { overflow-anchor: auto; }
+
+.is-limited .actor-photos-justified-grid {
+    max-height: calc(var(--max-rows) * var(--tile-h) + (var(--max-rows) - 1) * 4px);
+    overflow: hidden;
+}
+
+/* Its last row isn't rendered, so the last one that is fills the width like any other. */
+.actor-photos-justified-grid.is-cut::after {
+    content: none;
+}
+
+.actor-photo-tile {
+    position: relative;
+    height: var(--tile-h, 220px);
+    flex-grow: calc(var(--ar, 1) * 100);
+    /* Until the server knows the layout; then every tile gets its own (JustifiedGridLayout.TilesOf). */
+    flex-basis: calc(var(--ar, 1) * var(--tile-h, 220px));
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 2px;
+    overflow: hidden;
+    background: var(--jb-dark-surface);
+    cursor: pointer;
+}
+
+/* Inside the tile: a collapsed grid clips what sticks out of it. Over the photo, which would cover an outline. */
+.actor-photo-tile:focus-visible {
+    outline: none;
+}
+
+.actor-photo-tile:focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 3px solid var(--jb-accent);
+    pointer-events: none;
+}
+
+.actor-photo-tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.15s ease, opacity 0.2s ease;
+}
+
+.actor-photo-tile img.actor-photo-tile-img {
+    opacity: 0;
+}
+
+.actor-photo-tile img.actor-photo-tile-img.loaded,
+.actor-photo-tile img.actor-photo-tile-img[src] {
+    opacity: 1;
+}
+
+/* An image the browser already had when its src was set: no fade-in, which would only flash it. */
+.actor-photo-tile img.actor-photo-tile-img.instant {
+    transition: transform 0.15s ease;
+}
+
+.actor-photo-tile:hover img.actor-photo-tile-img {
+    transform: scale(1.02);
+}
+
+@media (max-width: 576px) {
+    .actor-photos-timeline.density-small { --tile-h: 110px; }
+    .actor-photos-timeline.density-medium { --tile-h: 160px; }
+    .actor-photos-timeline.density-large { --tile-h: 220px; }
+}

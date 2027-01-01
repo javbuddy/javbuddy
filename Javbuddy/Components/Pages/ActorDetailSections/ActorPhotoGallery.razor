@@ -2,9 +2,7 @@
 @using System.Text.Json
 @using Javbuddy.Models
 @inject IActorPhotoService PhotoService
-@inject IJSRuntime JS
 @inject ILogger<ActorPhotoGallery> Logger
-@implements IAsyncDisposable
 
 <section id="photos" class="actor-photo-gallery card mb-4 @(isGalleryExpanded ? "actor-photo-gallery-expanded" : null)">
     <div class="card-body">
@@ -67,39 +65,16 @@
         }
         else
         {
-            <div class="actor-photo-grid-preview" @ref="galleryGridRef">
-                <div class="actor-photos-justified-grid">
-                    @for (var i = 0; i < VisibleTileCount; i++)
-                    {
-                        var index = i;
-                        var photo = filteredPhotos[index];
-                        <button type="button" class="actor-photo-tile"
-                             @key="photo.Id"
-                             style="--ar: @(photo.AspectRatio.ToString("0.####", CultureInfo.InvariantCulture));"
-                             @onclick="() => OpenLightbox(index)">
-                            <img class="actor-photo-tile-img js-lazy-gallery-img"
-                                 data-src="@PhotoUrl(photo.Id, "thumb")"
-                                 alt="@(!string.IsNullOrEmpty(ActorName) ? ActorName : "Photo") @(index + 1)"
-                                 decoding="async" />
-                            <AnimatedPhotoOverlay Src="@PhotoUrl(photo.Id, "original")" Kind="photo.MediaKind" />
-                        </button>
-                    }
-                </div>
-                @if (isGalleryExpanded && VisibleTileCount < filteredPhotos.Count)
-                {
-                    <div class="actor-photo-gallery-sentinel" data-generation="@gridGeneration" aria-hidden="true"></div>
-                    @if (needsLoadMoreButton)
-                    {
-                        <button type="button" class="btn btn-outline-secondary mt-3 actor-photo-gallery-load-more" @onclick="() => LoadMorePhotos(gridGeneration)">
-                            Load more photos
-                        </button>
-                    }
-                }
-            </div>
+            <ActorPhotoGrid Groups="photoGroups"
+                            ListKey="(ActorId, activeAlbumId, showUncategorized)"
+                            MaxRows="@(isGalleryExpanded ? null : CollapsedRows)"
+                            InitialPhotoCount="@(isGalleryExpanded && activeAlbumId is not null ? filteredPhotos.Count : InitialPhotoCount)"
+                            Alt="@((_, index) => $"{(!string.IsNullOrEmpty(ActorName) ? ActorName : "Photo")} {index + 1}")"
+                            OnPhotoClick="OpenLightbox" />
             @* Plain inline <script>, not JS-interop: runs synchronously as the browser parses this
                HTML, before the interactive circuit connects (matching app-shell.js's theme/sidebar
                flicker-prevention scripts). Loads whichever thumbnails the "show 5 rows" CSS
-               collapse (ActorPhotoGallery.razor.css) currently renders within the visible grid
+               collapse (ActorPhotoGrid.razor.css) currently renders within the visible grid
                height, so visible photos never wait on the circuit/JS module. It also runs when the
                circuit's first render inserts it, in the middle of the batch that replaces the page:
                measuring the grid there would lay out a page cut off below the gallery and clamp the
@@ -108,7 +83,7 @@
                the whole batch is in and still before the browser paints. *@
             <script>
                 queueMicrotask(function () {
-                    var grid = document.querySelector('.actor-photo-grid-preview .actor-photos-justified-grid');
+                    var grid = document.querySelector('.actor-photo-gallery .actor-photos-justified-grid');
                     if (!grid) return;
                     var maxHeight = grid.offsetHeight || 1120;
                     grid.querySelectorAll('.actor-photo-tile').forEach(function (tile) {
@@ -188,6 +163,8 @@
 
     private ActorPhotoGalleryData gallery = new([], []);
     private List<ActorPhotoSummary> filteredPhotos = [];
+    // filteredPhotos as the grid takes them: one group without a heading.
+    private IReadOnlyList<ActorPhotoGroup> photoGroups = [];
     private int? activeAlbumId;
     // InitialAlbumId until the gallery is loaded and it can be opened.
     private int? pendingAlbumId;
@@ -199,35 +176,17 @@
     private string renameAlbumName = string.Empty;
     private string? errorMessage;
     private int loadedActorId;
-    private ElementReference galleryGridRef;
-    private readonly JsModule jsModule = new("./Components/Pages/ActorDetailSections/ActorPhotoGallery.razor.js");
-    // Keys this gallery's state in the shared JS module, so another instance's late dispose can't tear it down.
-    private readonly string jsInstanceId = Guid.NewGuid().ToString("N");
-
     private int activeLightboxIndex = -1;
     // What the confirmation dialog asks about, fixed when it opens: the confirm deletes this, whatever is shown by then.
     private PendingDelete? pendingDelete;
     private bool deleting;
 
     private sealed record PendingDelete(int ActorId, int Id, bool IsAlbum, string Title, string Message);
-    private bool animatedHoverBound;
 
-    private const int PhotoBatchSize = 300;
-    private int visibleCount = PhotoBatchSize;
-    // Set when the sentinel can't be watched (no IntersectionObserver, or the JS module failed to load).
-    private bool needsLoadMoreButton;
-    // Bumped whenever the rendered batch restarts (filter change, another actor), so a load-more call the sentinel
-    // fired for the previous batch is dropped when it arrives.
-    private int gridGeneration;
-    private bool disposed;
-    private DotNetObjectReference<ActorPhotoGallery>? dotNetRef;
-
-    // The tiles rendered so far: a prefix of filteredPhotos, so a tile's index is its lightbox index. An album
-    // opened in the expanded view renders whole, as it always has; All and Uncategorized, which can hold
-    // thousands of photos, grow a batch at a time.
-    private int VisibleTileCount => isGalleryExpanded && activeAlbumId is not null
-        ? filteredPhotos.Count
-        : Math.Min(visibleCount, filteredPhotos.Count);
+    private const int CollapsedRows = 5;
+    // Enough for five rows on a wide screen, until the browser has reported how many fit. An album opened by a link starts
+    // expanded and has all its photos until then: the page needs its full height for the scroll position to be restored.
+    private const int InitialPhotoCount = 300;
 
     private int UncategorizedCount => gallery.Photos.Count(photo => photo.AlbumId is null);
 
@@ -244,7 +203,6 @@
             showUncategorized = false;
             isGalleryExpanded = false;
             pendingDelete = null;
-            ResetVisibleTiles();
             CloseLightbox();
             if (!handoverTaken && PrerenderedGallery is { } handed && handed.ActorId == ActorId)
             {
@@ -332,7 +290,6 @@
         activeAlbumId = null;
         showUncategorized = false;
         renameAlbumName = string.Empty;
-        ResetVisibleTiles();
         CloseLightbox();
         ApplyFilter();
     }
@@ -342,7 +299,6 @@
         activeAlbumId = null;
         showUncategorized = true;
         renameAlbumName = string.Empty;
-        ResetVisibleTiles();
         CloseLightbox();
         ApplyFilter();
     }
@@ -358,7 +314,6 @@
         activeAlbumId = album.Id;
         showUncategorized = false;
         renameAlbumName = album.Name;
-        ResetVisibleTiles();
         CloseLightbox();
         ApplyFilter();
     }
@@ -372,41 +327,15 @@
         filteredPhotos = activeAlbumId is null
             ? photos.ToList()
             : photos.OrderBy(photo => photo.UploadedAt).ThenBy(photo => photo.Id).ToList();
+        photoGroups = [new ActorPhotoGroup(null, filteredPhotos)];
     }
 
-    private void ToggleGalleryExpansion()
-    {
-        // In All and Uncategorized the rendered tiles stay: the collapsed CSS clips them, and re-expanding then
-        // neither rebuilds them (their thumbnails would fade in again) nor starts the batches over. A collapsed
-        // album shows its first batch, so re-expanding one with more photos than that adds the rest again.
-        isGalleryExpanded = !isGalleryExpanded;
-    }
-
-    private void ResetVisibleTiles()
-    {
-        visibleCount = PhotoBatchSize;
-        gridGeneration++;
-    }
-
-    /// <summary>Called by the grid's sentinel (see ActorPhotoGallery.razor.js) when it scrolls into view:
-    /// renders the next batch of tiles. Ignored when it was fired for an earlier batch.</summary>
-    [JSInvokable]
-    public void LoadMorePhotos(int generation)
-    {
-        if (disposed || generation != gridGeneration || !isGalleryExpanded || VisibleTileCount >= filteredPhotos.Count) return;
-        visibleCount = Math.Min(visibleCount + PhotoBatchSize, filteredPhotos.Count);
-        StateHasChanged();
-    }
+    private void ToggleGalleryExpansion() => isGalleryExpanded = !isGalleryExpanded;
 
     private void ToggleAlbumEditor() => showAlbumEditor = !showAlbumEditor;
 
-    private void OpenLightbox(int index)
-    {
-        if (index >= 0 && index < filteredPhotos.Count)
-        {
-            activeLightboxIndex = index;
-        }
-    }
+    private void OpenLightbox(IActorPhotoTile photo) =>
+        activeLightboxIndex = filteredPhotos.FindIndex(candidate => candidate.Id == photo.Id);
 
     private void CloseLightbox()
     {
@@ -528,62 +457,4 @@
     }, Logger, e => errorMessage = e, "Could not open the photo");
 
     private static string PhotoUrl(int photoId, string variant) => $"/actor-photo/{photoId}/{variant}";
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!animatedHoverBound && filteredPhotos.Any(photo => photo.MediaKind != ActorPhotoMediaKind.Still))
-        {
-            animatedHoverBound = true;
-            await AnimatedPhotoOverlay.EnsureHoverBoundAsync(JS, Logger);
-        }
-
-        if (filteredPhotos.Count > 0)
-        {
-            if (!jsModule.IsLoaded)
-            {
-                try
-                {
-                    var module = await jsModule.ImportAsync(JS);
-                    dotNetRef ??= DotNetObjectReference.Create(this);
-                    // init reports a browser that cannot watch the sentinel, which then needs the button.
-                    needsLoadMoreButton = await module.InvokeAsync<bool>("init", jsInstanceId, galleryGridRef, dotNetRef);
-                    if (needsLoadMoreButton) StateHasChanged();
-                }
-                catch (JSDisconnectedException)
-                {
-                }
-                catch (JSException ex)
-                {
-                    Logger.LogWarning(ex, "Could not start the photo gallery's lazy loading");
-                    // The module failed to load: without it nothing would ever load the next batch, so offer
-                    // the button.
-                    // Only once: a failing import is retried by every render, so an unconditional
-                    // StateHasChanged here would render forever.
-                    if (!needsLoadMoreButton)
-                    {
-                        needsLoadMoreButton = true;
-                        StateHasChanged();
-                    }
-                }
-            }
-            else
-            {
-                try
-                {
-                    await jsModule.InvokeVoidIfLoadedAsync("observe", jsInstanceId, galleryGridRef, dotNetRef);
-                }
-                catch (JSException ex)
-                {
-                    Logger.LogDebug(ex, "Could not observe the photo gallery's images");
-                }
-            }
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        disposed = true;
-        dotNetRef?.Dispose();
-        await jsModule.DisposeAsync("dispose", jsInstanceId);
-    }
 }

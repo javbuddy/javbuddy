@@ -11,81 +11,8 @@
 .actor-photo-album-editor { display: grid; gap: 0.65rem; padding: 0.75rem; margin-bottom: 1rem; background: #f5f6f8; border: 1px solid #dfe3e8; border-radius: 4px; }
 .actor-photo-selected-album-actions { display: flex; gap: 0.5rem; }
 .actor-photo-lightbox-move { width: auto; max-width: 10rem; color: #fff; background-color: rgba(0, 0, 0, 0.35); border-color: rgba(255, 255, 255, 0.5); }
-.actor-photo-grid-preview { container-type: inline-size; }
-.actor-photo-gallery-expand { display: block; margin: 1rem auto 0; }
-
-/* Dynamic sizing justified gallery matching /actors/photos */
-.actor-photos-justified-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-}
-
-.actor-photos-justified-grid::after {
-    content: "";
-    flex-grow: 999999999;
-    min-width: 150px;
-    height: 0;
-}
-
-.actor-photo-tile {
-    position: relative;
-    height: 220px;
-    flex-grow: calc(var(--ar, 1) * 100);
-    flex-basis: calc(var(--ar, 1) * 220px);
-    max-width: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: 2px;
-    overflow: hidden;
-    background: var(--jb-dark-surface);
-    cursor: pointer;
-}
-
-/* Inside the tile: the collapsed grid clips what sticks out of it. Over the photo, which would cover an outline. */
-.actor-photo-tile:focus-visible {
-    outline: none;
-}
-
-.actor-photo-tile:focus-visible::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border: 3px solid var(--jb-accent);
-    pointer-events: none;
-}
-
-.actor-photo-tile img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-    transition: transform 0.15s ease, opacity 0.2s ease;
-}
-
-.actor-photo-tile img.actor-photo-tile-img {
-    opacity: 0;
-}
-
-.actor-photo-tile img.actor-photo-tile-img.loaded,
-.actor-photo-tile img.actor-photo-tile-img[src] {
-    opacity: 1;
-}
-
-/* An image the browser already had when its src was set: no fade-in, which would only flash it. */
-.actor-photo-tile img.actor-photo-tile-img.instant {
-    transition: transform 0.15s ease;
-}
-
-.actor-photo-tile:hover img.actor-photo-tile-img {
-    transform: scale(1.02);
-}
-
-/* Limit unexpanded gallery to five complete rows */
-.actor-photo-gallery:not(.actor-photo-gallery-expanded) .actor-photos-justified-grid {
-    max-height: calc(5 * 220px + 4 * 4px);
-    overflow: hidden;
-}
+/* Not for scroll anchoring to hold on to: it would keep the button in place, and "Show all" jump to the gallery's end. */
+.actor-photo-gallery-expand { display: block; margin: 1rem auto 0; overflow-anchor: none; }
 
 :root[data-theme="dark"] .actor-photo-gallery { color: #e3e5e8; background: var(--jb-dark-surface); border-color: var(--jb-dark-border-strong); }
 :root[data-theme="dark"] .actor-photo-album-pill { color: #cfd3de; background: var(--jb-dark-raised-cool); border-color: var(--jb-dark-control); }
@@ -96,13 +23,4 @@
 
 @media (max-width: 576px) {
     .actor-photo-gallery-header, .actor-photo-selected-album-actions { align-items: stretch; flex-direction: column; }
-
-    .actor-photo-tile {
-        height: 160px;
-        flex-basis: calc(var(--ar, 1) * 160px);
-    }
-
-    .actor-photo-gallery:not(.actor-photo-gallery-expanded) .actor-photos-justified-grid {
-        max-height: calc(5 * 160px + 4 * 4px);
-    }
 }

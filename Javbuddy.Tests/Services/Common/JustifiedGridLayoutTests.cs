@@ -170,4 +170,18 @@ public class JustifiedGridLayoutTests
         Assert.True(narrow.PositionOf(anchor) > wide.PositionOf(anchor));
         Assert.Equal(anchor, narrow.AnchorAt(narrow.PositionOf(anchor)));
     }
+
+    [Theory]
+    [InlineData(12, 2, 8, true, 444)] // 4 squares a row
+    [InlineData(6, 2, 6, false, 444)]
+    [InlineData(6, 5, 6, false, 444)] // fewer rows than asked for
+    [InlineData(8, 2, 8, false, 444)] // without the gap the filler's own line would add
+    public void Head_EndsAfterTheRowsAskedFor(int photos, int rows, int count, bool isCut, double height)
+    {
+        var window = Layout(900, Squares(photos)).Head(rows);
+
+        var section = Assert.Single(window.Sections);
+        Assert.Equal((0, count, isCut), (section.Start, section.Count, section.IsCut));
+        Assert.Equal((0, Heading + height), (window.Top, window.Bottom));
+    }
 }

@@ -17,7 +17,7 @@ public sealed record ActorPhotoSummary(
     DateTime UploadedAt,
     double AspectRatio = 1.0,
     bool HasOriginal = false,
-    ActorPhotoMediaKind MediaKind = ActorPhotoMediaKind.Still);
+    ActorPhotoMediaKind MediaKind = ActorPhotoMediaKind.Still) : IActorPhotoTile;
 
 public sealed record ActorPhotoGalleryData(
     IReadOnlyList<ActorPhotoAlbumSummary> Albums,
@@ -33,7 +33,7 @@ public sealed record GlobalActorPhotoItem(
     DateTime UploadedAt,
     bool IsFavorite = false,
     bool HasOriginal = false,
-    ActorPhotoMediaKind MediaKind = ActorPhotoMediaKind.Still);
+    ActorPhotoMediaKind MediaKind = ActorPhotoMediaKind.Still) : IActorPhotoTile;
 
 public sealed record ActorWithPhotoCountSummary(
     int Id,
