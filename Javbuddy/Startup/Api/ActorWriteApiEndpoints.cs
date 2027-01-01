@@ -50,7 +50,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapPost("/{id:int}/aliases", AddAliasAsync)
             .WithSummary("Give the actor another name they're credited under")
-            .WithDescription("Movies whose cast credits the alias are linked to the actor. Another actor's name or alias is a 409 whose actorId names that actor. A name that's already this actor's is a 422.")
+            .WithDescription("Movies whose cast credits the alias are linked to the actor, and their cast then shows the actor's own name; removing the alias doesn't undo this. linkedMovies says how many movies weren't linked to the actor before. Another actor's name or alias is a 409 whose actorId names that actor. A name that's already this actor's is a 422.")
             .Produces<ActorDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -59,7 +59,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapDelete("/{id:int}/aliases/{aliasId:int}", RemoveAliasAsync)
             .WithSummary("Take an alias off the actor")
-            .WithDescription("Movies credited only under that alias are no longer linked to the actor.")
+            .WithDescription("Movies already linked to the actor stay linked, and their cast keeps the actor's own name. To take the actor out of a movie, use DELETE /movies/{id}/actors/{actorId}.")
             .Produces<ActorDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)

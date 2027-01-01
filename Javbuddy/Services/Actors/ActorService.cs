@@ -137,6 +137,10 @@ public sealed record ActorOperationResult(bool Success, string? ErrorMessage = n
     /// <summary>Set when the change was refused because the actor or one of their movies kept being changed elsewhere.</summary>
     public bool IsConflict { get; init; }
 
+    /// <summary>How many movies the change linked to the actor that weren't linked to them before. Null when it doesn't
+    /// count them.</summary>
+    public int? LinkedMovies { get; init; }
+
     public static ActorOperationResult Ok(Actor actor) => new(true, null, actor);
     public static ActorOperationResult OkWithWarning(Actor actor, string warning) => new(true, null, actor, warning);
     public static ActorOperationResult Fail(string error) => new(false, error, null);
@@ -261,7 +265,13 @@ public interface IActorService
     /// Named "<paramref name="label"/> (CODE)", or "Unidentified N (CODE)" without a label.</summary>
     Task<ActorOperationResult> CreatePlaceholderAsync(int movieId, string? label = null, CancellationToken ct = default);
 
+    /// <summary>Gives the actor another name they're credited under. The movies crediting it are linked to the actor
+    /// (<see cref="ActorOperationResult.LinkedMovies"/>) and their cast gets the actor's own name instead, which
+    /// <see cref="RemoveAliasAsync"/> doesn't undo.</summary>
     Task<ActorOperationResult> AddAliasAsync(int actorId, string aliasName, CancellationToken ct = default);
+
+    /// <summary>Takes an alias off the actor. Movies linked through it stay linked: their cast has had the actor's own name
+    /// since.</summary>
     Task<ActorOperationResult> RemoveAliasAsync(int actorId, int aliasId, CancellationToken ct = default);
 }
 
@@ -836,14 +846,28 @@ public sealed class ActorService(
         };
         actor.Aliases.Add(newAlias);
         db.ActorAliases.Add(newAlias);
+        // Read before the save: from then on, another writer can link a movie through the new alias too.
+        var linkedBefore = await LinkedMovieIdsAsync(db, actor.Id, ct);
         await db.SaveChangesAsync(CancellationToken.None);
         held.Dispose();
 
         // 5. Synchronize movie associations so movie matching reflects the new alias
-        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: CancellationToken.None);
+        var linkedMovies = await LinkMoviesAsync(db, actor.Id, linkedBefore);
 
-        return ActorOperationResult.Ok(actor);
+        return ActorOperationResult.Ok(actor) with { LinkedMovies = linkedMovies };
     }
+
+    /// <summary>Links the movies crediting a name the actor just got, and returns how many of the actor's movies aren't in
+    /// <paramref name="linkedBefore"/>. Counted from the stored links, so a movie worked out again after a conflict, or one
+    /// crediting the actor under several names, counts once.</summary>
+    private static async Task<int> LinkMoviesAsync(AppDbContext db, int actorId, IReadOnlyCollection<int> linkedBefore)
+    {
+        await MovieActorAssociation.SynchronizeActorsAsync(db, [actorId], ct: CancellationToken.None);
+        return (await LinkedMovieIdsAsync(db, actorId, CancellationToken.None)).Except(linkedBefore).Count();
+    }
+
+    private static Task<List<int>> LinkedMovieIdsAsync(AppDbContext db, int actorId, CancellationToken ct) =>
+        db.MovieActors.Where(link => link.ActorId == actorId).Select(link => link.MovieId).ToListAsync(ct);
 
     public Task<ActorOperationResult> RemoveAliasAsync(int actorId, int aliasId, CancellationToken ct = default) =>
         ActorEdits.RunAsync(() => RemoveAliasCoreAsync(actorId, aliasId, ct));
@@ -875,7 +899,8 @@ public sealed class ActorService(
         await db.SaveChangesAsync(CancellationToken.None);
         held.Dispose();
 
-        // Synchronize movie associations so unlinked movies reflect the removed alias
+        // Movies linked through the alias credit the actor's own name by now and stay linked. This reaches a credit still
+        // spelled as the alias, such as one that was ambiguous because another actor has the name too.
         await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, CancellationToken.None);
 
         return ActorOperationResult.Ok(actor);

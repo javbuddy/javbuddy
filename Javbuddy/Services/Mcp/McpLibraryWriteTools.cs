@@ -18,6 +18,13 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 {
     private static string ActorSummary(ActorDetail actor) => $"{actor.Name} (id {actor.Id}).";
 
+    private static string NewlyLinked(int movies) => movies switch
+    {
+        0 => "No movies were newly linked.",
+        1 => "1 movie was newly linked.",
+        _ => $"{movies} movies were newly linked.",
+    };
+
     private static string TagSummary(TagItem tag) => $"{tag.Label} (id {tag.Id}){(tag.NeedsReview ? ", awaiting review" : "")}.";
 
     [McpServerTool(Name = "update_actor", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
@@ -77,19 +84,19 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 
     [McpServerTool(Name = "add_actor_alias", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Give an actor another name they're credited under. Movies whose cast credits the alias are linked to the actor. A name that's already this actor's, or another actor's name or alias, is refused, naming that other actor's id. Returns the actor afterwards, with each alias's id.")]
+    [Description("Give an actor another name they're credited under. Movies whose cast credits the alias are linked to the actor, and their cast then shows the actor's own name; removing the alias doesn't undo this. A name that's already this actor's, or another actor's name or alias, is refused, naming that other actor's id. Returns the actor afterwards, with each alias's id and, as linkedMovies, how many movies weren't linked to the actor before.")]
     public async Task<CallToolResult> AddActorAlias(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The alias.")] string name,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorOperations.AddAliasAsync(actorId, name, actors, ct),
-            a => $"Added the alias to {ActorSummary(a)}");
+            a => $"Added the alias to {ActorSummary(a)} {NewlyLinked(a.LinkedMovies ?? 0)}");
 
     // Takes an alias (a name) off an actor; it deletes no actor and no file.
     [McpServerTool(Name = "remove_actor_alias", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Take an alias off an actor, by the alias id get_actor lists. Movies credited only under that alias are no longer linked to the actor. Returns the actor afterwards.")]
+    [Description("Take an alias off an actor, by the alias id get_actor lists. Movies already linked to the actor stay linked, and their cast keeps the actor's own name; unlink_actor takes the actor out of a movie. Returns the actor afterwards.")]
     public async Task<CallToolResult> RemoveActorAlias(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The alias's id, from the actor's aliases.")] int aliasId,

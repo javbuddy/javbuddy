@@ -153,7 +153,8 @@ public static class ApiActorOperations
         return result.Success ? await GetDetailAsync(current.Id, actors, ct) : await RefusedAsync(result, [current.Id], actors, ct);
     }
 
-    /// <summary>Gives the actor another name they're credited under.</summary>
+    /// <summary>Gives the actor another name they're credited under. The actor afterwards, with
+    /// <see cref="ActorDetail.LinkedMovies"/>.</summary>
     public static async Task<ApiOutcome<ActorDetail>> AddAliasAsync(int id, string? name, IActorService actors, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -169,7 +170,13 @@ public static class ApiActorOperations
             return ApiError.ActorNotFound(id);
         }
         var result = await actors.AddAliasAsync(id, name, ct);
-        return result.Success ? await GetDetailAsync(id, actors, ct) : await RefusedAsync(result, [id], actors, ct);
+        if (!result.Success)
+        {
+            return await RefusedAsync(result, [id], actors, ct);
+        }
+        return await ToDetailAsync(id, actors, ct) is { } detail
+            ? ApiOutcome.Ok(detail with { LinkedMovies = result.LinkedMovies })
+            : ApiError.ActorNotFound(id);
     }
 
     /// <summary>Takes one of the actor's aliases off, by the id the actor lists it with; another actor's alias is

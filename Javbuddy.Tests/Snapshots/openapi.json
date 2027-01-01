@@ -330,6 +330,13 @@
               "string"
             ]
           },
+          "linkedMovies": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "missingReleasesUrl": {
             "type": "string"
           },

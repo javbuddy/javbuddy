@@ -244,14 +244,18 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     public async Task AddAlias_ThenRemoveIt_ByTheIdTheActorLists()
     {
         var actor = await SeedAsync(new Actor { FirstName = "Ali", LastName = "Actalias" });
+        await SeedAsync(new Movie { Code = "ACTALIAS-001", MetaActresses = "Ali-chan" });
         var client = factory.CreateApiClient();
 
         var added = await (await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body("""{"name":" Ali-chan "}"""))).JsonAsync();
         var alias = Assert.Single(added.GetProperty("aliases").EnumerateArray());
         Assert.Equal("Ali-chan", alias.GetProperty("name").GetString());
+        Assert.Equal(1, added.GetProperty("linkedMovies").GetInt32());
 
         var removed = await (await client.DeleteAsync($"/api/v1/actors/{actor.Id}/aliases/{alias.GetProperty("id").GetInt32()}")).JsonAsync();
         Assert.Empty(removed.GetProperty("aliases").EnumerateArray());
+        Assert.Equal(1, removed.GetProperty("movieCount").GetInt32());
+        Assert.False(removed.TryGetProperty("linkedMovies", out _));
         Assert.Empty((await ReadActorAsync(actor.Id)).Aliases);
     }
 

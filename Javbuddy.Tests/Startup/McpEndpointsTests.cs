@@ -992,6 +992,30 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.EndsWith($"(actorId {other.Id})", Text(taken));
     }
 
+    [Theory]
+    [InlineData(0, "No movies were newly linked.")]
+    [InlineData(1, "1 movie was newly linked.")]
+    [InlineData(2, "2 movies were newly linked.")]
+    public async Task AddActorAlias_SaysHowManyMoviesItLinked_AndRemovingItKeepsThem(int movies, string linked)
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Ali", LastName = $"Mcplinks{movies}" });
+        for (var i = 1; i <= movies; i++)
+        {
+            await SeedAsync(new Movie { Code = $"MCPLINKS{movies}-{i:000}", MetaActresses = $"Mcplinks{movies} Other" });
+        }
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "add_actor_alias", new() { ["actorId"] = actor.Id, ["name"] = $"Mcplinks{movies} Other" });
+        var added = Structured(result);
+        var aliasId = added.GetProperty("aliases")[0].GetProperty("id").GetInt32();
+        var removed = Structured(await CallAsync(client, "remove_actor_alias", new() { ["actorId"] = actor.Id, ["aliasId"] = aliasId }));
+
+        Assert.Equal($"Added the alias to Mcplinks{movies} Ali (id {actor.Id}). {linked}", Text(result));
+        Assert.Equal((movies, movies), (added.GetProperty("linkedMovies").GetInt32(), added.GetProperty("movieCount").GetInt32()));
+        Assert.Equal(movies, removed.GetProperty("movieCount").GetInt32());
+        Assert.False(removed.TryGetProperty("linkedMovies", out _));
+    }
+
     [Fact]
     public async Task CreateTag_ThenUpdateTag_RenamesNestsAndMovesBackToTheTop()
     {

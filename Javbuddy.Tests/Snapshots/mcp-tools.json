@@ -440,6 +440,13 @@
               "string"
             ]
           },
+          "linkedMovies": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "missingReleasesUrl": {
             "type": "string"
           },
@@ -727,6 +734,13 @@
               "string"
             ]
           },
+          "linkedMovies": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "missingReleasesUrl": {
             "type": "string"
           },
@@ -911,6 +925,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "linkedMovies": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
             ]
           },
           "missingReleasesUrl": {
@@ -2720,6 +2741,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "linkedMovies": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
             ]
           },
           "missingReleasesUrl": {
@@ -6268,6 +6296,13 @@
               "string"
             ]
           },
+          "linkedMovies": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "missingReleasesUrl": {
             "type": "string"
           },
@@ -7244,6 +7279,13 @@
               "string"
             ]
           },
+          "linkedMovies": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "missingReleasesUrl": {
             "type": "string"
           },
@@ -7436,6 +7478,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "linkedMovies": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
             ]
           },
           "missingReleasesUrl": {
@@ -8710,6 +8759,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "linkedMovies": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
             ]
           },
           "missingReleasesUrl": {
