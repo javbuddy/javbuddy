@@ -112,7 +112,7 @@ public static class MediaEndpoints
         {
             var result = await imageCacheService.GetOrCreateAsync(actorId, variant, ct);
             var versioned = http.Request.Query["v"].ToString() is not ("" or "0")
-                && result is { Kind: ImageServingResultKind.LocalFile, FilePath: { } path } && imageCache.IsCachedFile(path);
+                && result is { Kind: ImageServingResultKind.LocalFile, IsStandIn: false, FilePath: { } path } && imageCache.IsCachedFile(path);
             return ServeImage(http, result, versioned ? "private, max-age=31536000, immutable" : "no-cache");
         });
 

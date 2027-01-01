@@ -230,7 +230,7 @@ public sealed class ActorImageDataStore : IActorImageDataStore, IDisposable
         using var codec = SKCodec.Create(stream);
         if (codec is null)
         {
-            throw new ArgumentException("Actor image could not be decoded.", nameof(bytes));
+            throw new UnconvertibleImageException("Actor image could not be decoded.");
         }
 
         return codec.EncodedFormat switch
@@ -238,7 +238,7 @@ public sealed class ActorImageDataStore : IActorImageDataStore, IDisposable
             SKEncodedImageFormat.Jpeg => ".jpg",
             SKEncodedImageFormat.Png => ".png",
             SKEncodedImageFormat.Webp => ".webp",
-            _ => throw new ArgumentException("Actor image must be JPEG, PNG, or WebP.", nameof(bytes)),
+            _ => throw new UnconvertibleImageException("Actor image must be JPEG, PNG, or WebP."),
         };
     }
 }

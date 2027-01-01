@@ -1573,6 +1573,29 @@ public class ActorImageCacheServiceTests
         Assert.NotNull(await store.ReadAsync(sourceId, ".png"));
     }
 
+    [Fact]
+    public async Task GetOrCreateAsync_AnUploadedPortraitThatCantBeConverted_IsNotReplacedByALibraryPicture()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache();
+        var (actorId, sourceId) = await SeedActorWithSourcedImageAsync(factory, ActorImageCacheService.SourceMovieCodeCustom);
+        await factory.AddAsync(new MovieActor { ActorId = actorId, MovieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id });
+        var store = TestServices.ActorImageDataStore();
+        await store.StageAsync(sourceId, new MemoryStream([1, 2, 3, 4]), ".png");
+        await store.CommitAsync(sourceId);
+        var path = Path.Combine(cache.RootPath, "portrait.png");
+        await File.WriteAllBytesAsync(path, TestImages.Png(300, 300));
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.ResolveActorImagePathAsync(default!, Arg.Any<IReadOnlyList<string>>(), default).ReturnsForAnyArgs(path);
+        var service = TestServices.ActorImageCacheService(library, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), dataStore: store);
+
+        Assert.Equal(ImageServingResultKind.NotFound, (await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb)).Kind);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.All(await db.ActorImages.ToListAsync(), row => Assert.Equal((ActorImageCacheService.SourceMovieCodeCustom, sourceId), (row.SourceMovieCode, row.SourceStorageId)));
+        Assert.NotNull(await store.ReadAsync(sourceId, ".png"));
+    }
+
     public static TheoryData<string, byte[]> UnconvertibleStoredPortraits
     {
         get

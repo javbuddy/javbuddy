@@ -130,9 +130,21 @@ public sealed class ActorImageCacheService(
         var searchKey = await GetSearchKeyAsync(actorId, ct);
         if (searchKey is not null && missingPortraits.IsMissing(actorId, searchKey)) return ImageServingResult.LocalFileOrNotFound(null);
 
-        var (thumbPath, fullPath) = await GetOrCreateBothOrStoredAsync(actorId, ct);
+        string? thumbPath, fullPath;
+        var unconvertible = false;
+        try
+        {
+            (thumbPath, fullPath) = await GetOrCreateBothAsync(actorId, ct);
+        }
+        catch (UnconvertibleImageException ex)
+        {
+            logger.LogWarning("Can't convert the portrait of actor {ActorId}: {Reason}", actorId, ex.Message);
+            unconvertible = true;
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            (thumbPath, fullPath) = await FindStoredPairAsync(db, actorId, ct);
+        }
         if (searchKey is not null && thumbPath is null && fullPath is null) missingPortraits.Remember(actorId, searchKey);
-        if (variant == VariantThumb) return ImageServingResult.LocalFileOrNotFound(thumbPath);
+        if (variant == VariantThumb) return ImageServingResult.LocalFileOrNotFound(thumbPath) with { IsStandIn = unconvertible };
 
         // Building the cache may just have stored the source bytes.
         if (isSourceVariant && await OpenSourceAsync(actorId, ct) is { } storedSource)
@@ -140,21 +152,7 @@ public sealed class ActorImageCacheService(
             return ImageServingResult.Stored(storedSource);
         }
 
-        return ImageServingResult.LocalFileOrNotFound(fullPath);
-    }
-
-    private async Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothOrStoredAsync(int actorId, CancellationToken ct)
-    {
-        try
-        {
-            return await GetOrCreateBothAsync(actorId, ct);
-        }
-        catch (UnconvertibleImageException ex)
-        {
-            logger.LogWarning("Can't convert the portrait of actor {ActorId}: {Reason}", actorId, ex.Message);
-            await using var db = await dbFactory.CreateDbContextAsync(ct);
-            return await FindStoredPairAsync(db, actorId, ct);
-        }
+        return ImageServingResult.LocalFileOrNotFound(fullPath) with { IsStandIn = unconvertible };
     }
 
     private sealed record StoredPortrait(string Variant, Guid StorageId, string SourceMovieCode, DateTime UpdatedAt, bool IsPlaceholder);

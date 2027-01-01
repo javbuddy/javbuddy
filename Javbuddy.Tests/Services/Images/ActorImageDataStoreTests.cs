@@ -194,7 +194,7 @@ public class ActorImageDataStoreTests : IDisposable
     {
         var store = new ActorImageDataStore(new InMemoryObjectStoreProvider(), stagingDir);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => store.WriteAsync(Guid.NewGuid(), new byte[] { 1, 2, 3 }));
+        await Assert.ThrowsAsync<UnconvertibleImageException>(() => store.WriteAsync(Guid.NewGuid(), new byte[] { 1, 2, 3 }));
     }
 
     private ActorImageDataStore CreateStore() =>

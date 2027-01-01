@@ -76,7 +76,16 @@ public class ImageConverterTests
     }
 
     [Fact]
-    public void CropCoverToBothWebP_BytesThatAreNotAnImage_ThrowsInvalidOperation()
+    public void AnImageWithOnlyAnAlphaChannel_IsUnconvertible()
+    {
+        using var bitmap = new SKBitmap(new SKImageInfo(300, 450, SKColorType.Alpha8));
+        using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+
+        Assert.Throws<UnconvertibleImageException>(() => ImageConverter.ConvertBytesToBothWebP(png.ToArray()));
+    }
+
+    [Fact]
+    public void CropCoverToBothWebP_BytesThatAreNotAnImage_ThrowsUnconvertible()
     {
         Assert.Throws<UnconvertibleImageException>(() => ImageConverter.CropCoverToBothWebP([1, 2, 3, 4]));
     }

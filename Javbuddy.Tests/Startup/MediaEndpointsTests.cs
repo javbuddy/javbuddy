@@ -7,6 +7,7 @@ using Javbuddy.Services.SceneMedia;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using SkiaSharp;
 
 namespace Javbuddy.Tests.Startup;
@@ -133,6 +134,75 @@ public sealed class MediaEndpointsTests(ApiAppFactory factory) : IClassFixture<A
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/image-cache/{code}/fanart/thumb")).StatusCode);
         var poster = await client.GetAsync($"/image-cache/{code}/poster/thumb");
         Assert.Equal((HttpStatusCode.Redirect, "https://example.com/cover.jpg"), (poster.StatusCode, poster.Headers.Location?.ToString()));
+    }
+
+    public static TheoryData<byte[]> UnusablePortraits
+    {
+        get
+        {
+            var data = TestImages.Unconvertible;
+            // A GIF under another name: it can be converted, but not stored as a portrait's original.
+            data.Add(Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"));
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(UnusablePortraits))]
+    public async Task ALibraryPortraitThatCantBeUsed_IsA404(byte[] image)
+    {
+        using var library = new TempDirectory();
+        var code = $"BADACT-{image.Length}";
+        var actors = Directory.CreateDirectory(Path.Combine(library.AddMovieFolder(code), ".actors"));
+        await File.WriteAllBytesAsync(Path.Combine(actors.FullName, $"Noa {code}.jpg"), image);
+        using var logs = new ListLoggerProvider();
+        using var app = factory.WithWebHostBuilder(builder => builder.UseSetting("LocalLibrary:RootPaths:0", library.Path).ConfigureServices(services => services.AddSingleton<ILoggerProvider>(logs)));
+        var actor = new Actor { FirstName = code, LastName = "Noa" };
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
+        {
+            db.MovieActors.Add(new MovieActor { Movie = new Movie { Code = code, Status = MovieStatus.Got }, Actor = actor });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync($"/actor-image/{actor.Id}/thumb")).StatusCode);
+        // Not just missing: the file was found.
+        Assert.Contains(logs.Messages, message => message.StartsWith("Can't convert the portrait of actor", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AThumbnailInPlaceOfAFullPortrait_IsNotKeptByTheBrowser()
+    {
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        await using var db = await services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync();
+        var actor = new Actor { FirstName = "Noa", LastName = Guid.NewGuid().ToString("N") };
+        db.Actors.Add(actor);
+        await db.SaveChangesAsync();
+        var (_, fullPath) = await services.GetRequiredService<IActorImageCacheService>().SaveCustomImageAsync(actor.Id, TestImages.Png(900, 900));
+        // The full image is gone from the cache, and the original is damaged.
+        File.Delete(fullPath!);
+        var sourceId = (await db.ActorImages.FirstAsync(row => row.ActorId == actor.Id)).SourceStorageId!.Value;
+        var store = services.GetRequiredService<IActorImageDataStore>();
+        await store.StageAsync(sourceId, new MemoryStream([1, 2, 3, 4]), ".png");
+        await store.CommitAsync(sourceId);
+        var client = factory.CreateClient();
+
+        var full = await client.GetAsync($"/actor-image/{actor.Id}/full?v=1");
+        var thumb = await client.GetAsync($"/actor-image/{actor.Id}/thumb?v=1");
+
+        Assert.Equal((HttpStatusCode.OK, true, null), (full.StatusCode, full.Headers.CacheControl!.NoCache, full.Headers.CacheControl.MaxAge));
+        Assert.Equal((HttpStatusCode.OK, TimeSpan.FromDays(365)), (thumb.StatusCode, thumb.Headers.CacheControl!.MaxAge));
+    }
+
+    private sealed class ListLoggerProvider : ILoggerProvider
+    {
+        private readonly ListLogger<MediaEndpointsTests> logger = new();
+
+        public IEnumerable<string> Messages => logger.Entries.Select(entry => entry.Message);
+
+        public ILogger CreateLogger(string categoryName) => logger;
+
+        public void Dispose() { }
     }
 
     private static async Task AssertImageAsync(HttpResponseMessage response, string contentType, TimeSpan maxAge)

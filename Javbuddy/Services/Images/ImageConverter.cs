@@ -451,7 +451,9 @@ public static class ImageConverter
         var resized = Downscale(source, maxEdge);
         try
         {
-            using var data = (resized ?? source).Encode(SKEncodedImageFormat.Webp, quality);
+            using var data = (resized ?? source).Encode(SKEncodedImageFormat.Webp, quality)
+                // For instance one with only an alpha channel.
+                ?? throw new UnconvertibleImageException("The image can't be encoded as WebP.");
             return data.ToArray();
         }
         finally
@@ -609,8 +611,8 @@ public static class ImageConverter
     }
 }
 
-/// <summary>An image that <see cref="ImageConverter"/> can't decode: it is damaged, in a format it doesn't know, or too
-/// large (<see cref="ImageTooLargeException"/>).</summary>
+/// <summary>An image that can't be converted or stored: its file is damaged or can't be read, its format isn't supported, or
+/// it is too large (<see cref="ImageTooLargeException"/>).</summary>
 public class UnconvertibleImageException(string message) : InvalidOperationException(message);
 
 /// <summary>An image with more pixels than <see cref="ImageConverter"/> decodes.</summary>

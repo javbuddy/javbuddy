@@ -15,7 +15,8 @@ public interface ILocalImageCacheService
     /// <summary>Returns the absolute path to the cached (and up to date) WebP file for this
     /// image, converting/caching it first if needed. Null if no local source exists for this
     /// role/index at all (the caller should fall back to a remote URL, if any, or 404). A source that can't be converted
-    /// counts as none, except that a copy cached earlier is still served, however old.</summary>
+    /// counts as none, except that this variant of a poster or fanart is still served if it was cached earlier, however
+    /// old. Not of extrafanart: its index is a place in the folder, so that copy may be of another still.</summary>
     Task<string?> GetOrCreateAsync(string code, string role, int index, string variant, CancellationToken ct = default);
 
     /// <summary>Generates/ensures both Thumb and Full cached WebP files in a single decode pass,
@@ -85,7 +86,7 @@ public sealed class LocalImageCacheService(ILocalLibraryClient localLibraryClien
         catch (UnconvertibleImageException ex)
         {
             logger.LogWarning("Can't convert the image of movie {Code} ({Role} index {Index}): {Reason}", code, role, index, ex.Message);
-            return existing is not null && imageCache.GetStoragePath(existing.StorageId) is var stale && File.Exists(stale) ? stale : null;
+            return role != RoleExtraFanart && existing is not null && imageCache.GetStoragePath(existing.StorageId) is var stale && File.Exists(stale) ? stale : null;
         }
     }
 

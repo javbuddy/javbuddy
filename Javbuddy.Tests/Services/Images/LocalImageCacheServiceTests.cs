@@ -391,6 +391,20 @@ public class LocalImageCacheServiceTests : IDisposable
         Assert.Equal(cached, await service.GetOrCreateAsync("ABC-123", LocalImageCacheService.RolePoster, 0, LocalImageCacheService.VariantThumb));
     }
 
+    [Fact]
+    public async Task GetOrCreateAsync_AStillThatCantBeConverted_DoesNotServeTheCopyOfTheOneBeforeInItsPlace()
+    {
+        using var factory = new TestDbContextFactory();
+        var path = await WriteSourceAsync("fanart1.jpg");
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.ResolveExtraFanartFilePathAsync("ABC-123", 0, Arg.Any<CancellationToken>()).Returns(path);
+        var service = CreateService(factory, cache, library);
+        Assert.NotNull(await service.GetOrCreateAsync("ABC-123", LocalImageCacheService.RoleExtraFanart, 0, LocalImageCacheService.VariantThumb));
+        await File.WriteAllBytesAsync(path, [1, 2, 3, 4]);
+
+        Assert.Null(await service.GetOrCreateAsync("ABC-123", LocalImageCacheService.RoleExtraFanart, 0, LocalImageCacheService.VariantThumb));
+    }
+
     private async Task<string> WriteSourceAsync(string fileName, int width = 1200, int height = 1800)
     {
         var path = Path.Combine(cache.RootPath, fileName);
