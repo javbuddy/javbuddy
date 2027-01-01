@@ -15,6 +15,8 @@ Conventions:
 
 - **Go through Discover one release at a time.** The new **Swipe** view on **Movies > Discover** shows one cover with its details: swipe or drag it right to add the movie, left to dismiss it, or use the buttons or the arrow keys. **Skip** moves a release to the end, and **Undo last** (`Z`) takes the last one back; a decision is only saved with the next one or when you leave the page. It follows the page's filters and sort order. Phones start with it, other devices with the grid, and your choice is remembered. Studio sites can be slow, so the next five covers, and the next release's extra images, load while you look at the current one.
 
+- **The players remember the volume.** A movie, scene, highlight or apex, and the video on the Review and Cleanup pages, starts at the volume you last set in any of them, and muted if you had muted it. Each browser remembers its own.
+
 ### Changed
 
 - **A movie's page no longer opens with an empty box for its cover.** Until the full cover has loaded, its place shows the smaller one from the **Movies** page, and the cast's photos a blurred version in the same colors. Each image then appears whole instead of painting from top to bottom. For photos already in the library, the **Image Cache** task makes that blurred version the next time it runs.

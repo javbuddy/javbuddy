@@ -23,10 +23,12 @@ function readLoop() {
 
 // Plays the video; when the browser blocks sound without a fresh tap (a phone, after .NET moves a
 // playlist on), plays it muted instead of leaving it paused on its first frame. The mute button then
-// shows muted, and a tap on it brings the sound back.
+// shows muted, and a tap on it brings the sound back. Marked, so player-volume.js doesn't remember it
+// as the user's choice.
 function playOrMute(video) {
     video.play().catch((error) => {
         if (error?.name !== 'NotAllowedError' || video.muted) return;
+        video.dataset.mutedByBrowser = '';
         video.muted = true;
         video.play().catch(() => { });
     });
