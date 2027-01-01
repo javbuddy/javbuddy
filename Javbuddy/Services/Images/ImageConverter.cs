@@ -16,8 +16,9 @@ public static class ImageConverter
     public const int WebPQualityThumb = 85; // Compact thumbnail quality
 
     /// <summary>The most pixels an image may have in its file, whatever its format: some decoders hold the whole image in
-    /// memory even when decoding it smaller. Above a 108-megapixel phone photo.</summary>
-    public const long MaxSourcePixels = 120_000_000;
+    /// memory even when decoding it smaller. Above a 108-megapixel phone photo and
+    /// an A4 page scanned at 1200 dpi (139).</summary>
+    public const long MaxSourcePixels = 150_000_000;
 
     /// <summary>The most pixels ever decoded into memory (4 bytes each). JPEG and WebP decode close to the size they are
     /// needed at, so in practice this limits PNG and GIF, which only decode at full size; an 8K poster is 33 megapixels

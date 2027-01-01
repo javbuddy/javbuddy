@@ -449,7 +449,7 @@ Controls the maximum permitted file size and batch file count for actor gallery 
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `ImageUpload:MaxSizeMb` | `ImageUpload__MaxSizeMb` | `20` | Maximum image upload file size in megabytes. Generated extrafanart stills are held to it too. Whatever its file size, an image over 120 megapixels (64 for PNG and GIF, which only decode at full size) is refused. Video clips (MP4/WebM) uploaded to an actor photo gallery are exempt, but count toward the API's limit for a whole upload request: this times `ImageUpload__MaxBatchFiles`, at least 4 GB. |
+| `ImageUpload:MaxSizeMb` | `ImageUpload__MaxSizeMb` | `20` | Maximum image upload file size in megabytes. Generated extrafanart stills are held to it too. Whatever its file size, an image over 150 megapixels (64 for PNG and GIF, which only decode at full size) is refused. Video clips (MP4/WebM) uploaded to an actor photo gallery are exempt, but count toward the API's limit for a whole upload request: this times `ImageUpload__MaxBatchFiles`, at least 4 GB. |
 | `ImageUpload:MaxBatchFiles` | `ImageUpload__MaxBatchFiles` | `500` | Maximum number of images allowed per batch of actor photos or extrafanart images. |
 
 ### Storage Tiers

@@ -452,7 +452,8 @@ public sealed class ImageCacheTask(
         TryCacheAsync(
             async () =>
             {
-                var (thumb, full) = await actorPhotoService.GetOrRepairBothAsync(photoId, ct, known);
+                var (thumb, full, conversionFailed) = await actorPhotoService.GetOrRepairBothAsync(photoId, ct, known);
+                if (conversionFailed) return false; // logged by the service
                 return thumb is not null || full is not null ? true : null;
             },
             ex => logger.LogWarning(ex, "Failed to cache photo {PhotoId} — skipping", photoId));

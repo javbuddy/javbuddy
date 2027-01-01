@@ -565,7 +565,7 @@
         var imageBytes = await PhotoService.GetPhotoBytesAsync(ActorId, photoId);
         if (imageBytes is null)
         {
-            errorMessage = "Photo file not found.";
+            errorMessage = "The photo's file is missing or can't be read.";
             return;
         }
         await OnPortraitEditorRequested.InvokeAsync(imageBytes);

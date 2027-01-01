@@ -21,6 +21,7 @@ Conventions:
 - **An actor's photo gallery has its full height right after "Show all".** With more than 300 photos, the scrollbar only counted the ones loaded so far and jumped each time more were added. Like **Actors > Photos**, the gallery now only keeps the rows around the visible part in the page, so you can drag the scrollbar straight to the end, and large galleries and albums stay fast. (#791)
 - **Reloading an actor's page keeps "Show all" open, and your place in it.** The gallery came back with its first rows only, so the page was too short and you ended up at its bottom. Going back to the actor's page works too, and the album you were looking at stays selected. Your browser remembers this for the last gallery you left open, until you close it. (#791)
 - **Actor photos no longer flash while the page opens.** On **Actors > Photos** and an actor's page, photos start to load with the page, fade in once they have arrived, and stay. (#791)
+- **Photos scanned at 1200 dpi show again.** An A4 page at that resolution has 139 megapixels, over the limit of 120 that came with 0.17.0, so a photo added to an actor before then could stop showing, and a new one was refused. The limit is now 150 megapixels; it stays at 64 for PNG and GIF. A stored photo that can't be converted, because it is still over the limit or its file is damaged, no longer causes a server error: what is still cached of it is shown, otherwise it gives a 404, and the log has a warning.
 
 ## [1.0.0-rc.4] - 2027-01-01
 

@@ -1047,6 +1047,66 @@ public class ActorPhotoServiceTests : IDisposable
         return (service, store, await db.ActorPhotos.AsNoTracking().SingleAsync());
     }
 
+    public static TheoryData<byte[]> UnconvertibleOriginals => new()
+    {
+        TestImages.PngHeaderOnly(30_000, 30_000), // too many pixels
+        new byte[] { 1, 2, 3, 4 }, // damaged
+    };
+
+    // Stored directly: an upload would refuse it.
+    private async Task<(ActorPhotoService Service, ActorPhoto Photo)> StoreUnconvertibleAsync(
+        TestDbContextFactory factory, byte[] original, string extension = ".png")
+    {
+        var store = new InMemoryDataStore();
+        var sourceId = Guid.NewGuid();
+        await store.StageAsync(sourceId, new MemoryStream(original), extension);
+        await store.CommitAsync(sourceId);
+        var photo = await factory.AddAsync(new ActorPhoto
+        {
+            ActorId = await AddActorAsync(factory),
+            ThumbStorageId = Guid.NewGuid(),
+            FullStorageId = Guid.NewGuid(),
+            SourceStorageId = sourceId,
+            SourceExtension = extension,
+        });
+        return (CreateService(factory, store), photo);
+    }
+
+    [Theory]
+    [MemberData(nameof(UnconvertibleOriginals))]
+    public async Task GetImageAsync_UnconvertibleOriginal_IsNotFound(byte[] original)
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, photo) = await StoreUnconvertibleAsync(factory, original);
+
+        Assert.Equal(ImageServingResultKind.NotFound, (await service.GetImageAsync(photo.Id, ActorImageCacheService.VariantThumb)).Kind);
+        Assert.Equal(ImageServingResultKind.NotFound, (await service.GetImageAsync(photo.Id, ActorImageCacheService.VariantFull)).Kind);
+    }
+
+    [Theory]
+    [MemberData(nameof(UnconvertibleOriginals))]
+    public async Task GetImageAsync_UnconvertibleOriginal_StillServesACachedThumb(byte[] original)
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, photo) = await StoreUnconvertibleAsync(factory, original);
+        // The cache cleanup removes files one by one, so the thumb can outlast the full image.
+        Directory.CreateDirectory(Path.GetDirectoryName(StoragePath(photo.ThumbStorageId))!);
+        await File.WriteAllBytesAsync(StoragePath(photo.ThumbStorageId), [1]);
+
+        Assert.Equal(StoragePath(photo.ThumbStorageId), (await service.GetImageAsync(photo.Id, ActorImageCacheService.VariantThumb)).FilePath);
+        Assert.Equal(ImageServingResultKind.NotFound, (await service.GetImageAsync(photo.Id, ActorImageCacheService.VariantFull)).Kind);
+    }
+
+    [Theory]
+    [MemberData(nameof(UnconvertibleOriginals))]
+    public async Task GetPhotoBytesAsync_UnconvertibleGif_IsNull(byte[] original)
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, photo) = await StoreUnconvertibleAsync(factory, original, ".gif");
+
+        Assert.Null(await service.GetPhotoBytesAsync(photo.ActorId, photo.Id));
+    }
+
     [Fact]
     public async Task GetImageAsync_ForThumbAndFullAtOnce_ConvertsOnce()
     {
@@ -1140,7 +1200,7 @@ public class ActorPhotoServiceTests : IDisposable
         await store.DeleteAsync(photo.SourceStorageId!.Value, photo.SourceExtension);
         if (hasTruncatedCopy) await store.WriteAsync(photo.SourceStorageId.Value, truncated);
 
-        var (thumbPath, fullPath) = await service.GetOrRepairBothAsync(photo.Id);
+        var (thumbPath, fullPath, _) = await service.GetOrRepairBothAsync(photo.Id);
 
         Assert.Equal((StoragePath(photo.ThumbStorageId), path), (thumbPath, fullPath));
         Assert.Equal(truncated, await File.ReadAllBytesAsync(path));
@@ -1158,7 +1218,7 @@ public class ActorPhotoServiceTests : IDisposable
             await db.ActorPhotos.ExecuteUpdateAsync(set => set.SetProperty(p => p.ThumbStorageId, thumb).SetProperty(p => p.FullStorageId, full));
         }
 
-        Assert.Equal((StoragePath(thumb), StoragePath(full)), await service.GetOrRepairBothAsync(known.Id, known: known));
+        Assert.Equal((StoragePath(thumb), StoragePath(full), false), await service.GetOrRepairBothAsync(known.Id, known: known));
 
         Assert.True(File.Exists(StoragePath(thumb)) && File.Exists(StoragePath(full)));
         Assert.False(File.Exists(StoragePath(known.ThumbStorageId)) || File.Exists(StoragePath(known.FullStorageId)));
@@ -1171,7 +1231,7 @@ public class ActorPhotoServiceTests : IDisposable
         var (service, store, known) = await UploadOneAsync(factory);
         await using (var db = await factory.CreateDbContextAsync()) await db.ActorPhotos.ExecuteDeleteAsync();
 
-        Assert.Equal((null, null), await service.GetOrRepairBothAsync(known.Id, known: known));
+        Assert.Equal((null, null, false), await service.GetOrRepairBothAsync(known.Id, known: known));
 
         Assert.False(File.Exists(StoragePath(known.ThumbStorageId)) || File.Exists(StoragePath(known.FullStorageId)));
         Assert.Equal(0, store.Reads);

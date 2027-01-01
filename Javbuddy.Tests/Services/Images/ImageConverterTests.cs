@@ -52,11 +52,13 @@ public class ImageConverterTests
         Assert.Equal(expected, ImageConverter.ExceedsPixelLimit(codec));
     }
 
-    [Fact]
-    public void AJpegLargerThanTheDecodeLimit_IsStillConverted_SinceItDecodesSmaller()
+    [Theory]
+    [InlineData(12_000, 9_000)] // a 108-megapixel phone photo
+    [InlineData(14_031, 9_921)] // A4 at 1200 dpi
+    public void AJpegLargerThanTheDecodeLimit_IsStillConverted_SinceItDecodesSmaller(int width, int height)
     {
         byte[] photo;
-        using (var bitmap = new SKBitmap(new SKImageInfo(12_000, 9_000, SKColorType.Gray8))) // 108 megapixels
+        using (var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Gray8)))
         using (var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 50))
         {
             photo = data.ToArray();
