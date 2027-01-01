@@ -42,7 +42,7 @@ public sealed class McpDownloadDestructiveTools(
 
     [McpServerTool(Name = "remove_download", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(QueueRemoval))]
-    [Description("Take downloads out of the queue and their torrents out of qBittorrent. Downloaded files stay on disk; a taken-over torrent stays in qBittorrent and is only no longer followed. Every id must be in the queue (get_download_queue), or nothing is removed. If qBittorrent doesn't remove some, the others are still removed and the error names both; retry only the ones still in the queue.")]
+    [Description("Take downloads out of the queue and their torrents out of qBittorrent. Downloaded files stay on disk; a taken-over torrent stays in qBittorrent and is only no longer followed. Every id must be in the queue (get_download_queue), or nothing is removed. removed lists every download that left the queue, unfollowed those of them whose torrent is still in qBittorrent. If qBittorrent doesn't remove some, the others are still removed and the error names both; retry only the ones still in the queue. One grabbed moments ago can fail because its torrent hasn't shown up yet: try it again in a minute.")]
     public async Task<CallToolResult> RemoveDownload(
         [Description("The ids of the downloads to remove (1-200; id in get_download_queue).")] int[] downloadIds,
         CancellationToken ct = default)
@@ -54,6 +54,15 @@ public sealed class McpDownloadDestructiveTools(
         }
         return McpToolResults.From(
             await ApiDownloadOperations.RemoveAsync(downloadIds, MaxRemoveDownloads, queue, qBittorrent, ct),
-            removal => $"Removed {removal.Removed.Count} downloads from the queue and qBittorrent; their files are kept.");
+            SummarizeRemoval);
+    }
+
+    private static string SummarizeRemoval(QueueRemoval removal)
+    {
+        var deleted = removal.Removed.Count - removal.Unfollowed.Count;
+        var parts = new List<string>();
+        if (deleted > 0) parts.Add($"Removed {deleted} downloads from the queue and qBittorrent; their files are kept.");
+        if (removal.Unfollowed.Count > 0) parts.Add($"Stopped following {removal.Unfollowed.Count} taken-over downloads; their torrents are still in qBittorrent.");
+        return string.Join(" ", parts);
     }
 }

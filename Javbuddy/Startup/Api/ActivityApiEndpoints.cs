@@ -30,7 +30,7 @@ public static class ActivityApiEndpoints
 
         queue.MapDelete("/{id:int}", RemoveOneAsync)
             .WithSummary("Remove a download from the queue and from qBittorrent, keeping its downloaded files")
-            .WithDescription("A torrent taken over from qBittorrent stays there and is only no longer tracked. A download that isn't in the queue (sorted, already removed or unknown) is a 404. When qBittorrent doesn't remove the torrent, the download stays in the queue: 502, listing it in failed with the reason.")
+            .WithDescription("A torrent taken over from qBittorrent stays there and is only no longer tracked; its id is then in unfollowed as well as in removed. A download that isn't in the queue (sorted, already removed or unknown) is a 404. When qBittorrent doesn't remove the torrent, or the torrent of a fresh grab hasn't shown up there yet (try again in a minute), the download stays in the queue: 502, listing it in failed with the reason.")
             .Produces<QueueRemoval>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .Produces<QueueRemovalProblem>(StatusCodes.Status502BadGateway, ProblemContentType)
@@ -38,7 +38,7 @@ public static class ActivityApiEndpoints
 
         queue.MapPost("/remove", RemoveManyAsync)
             .WithSummary("Remove up to 500 downloads from the queue and from qBittorrent, keeping their downloaded files")
-            .WithDescription("Every id must be in the queue, or nothing is removed (404 naming the others). When qBittorrent doesn't remove some, the others are still removed and the answer is a 502 listing removed and failed (each with its error). Once qBittorrent can't be reached or doesn't answer in time, the remaining torrents aren't tried and are listed in failed too. Retry with the failed ids only: a removed one is no longer in the queue, so sending it again is the 404 and changes nothing.")
+            .WithDescription("Every id must be in the queue, or nothing is removed (404 naming the others). removed lists every download that left the queue, unfollowed those of them whose torrent was taken over and so stays in qBittorrent. When qBittorrent doesn't remove some, or the torrent of a fresh grab hasn't shown up there yet (try again in a minute), the others are still removed and the answer is a 502 listing removed, unfollowed and failed (each with its error). Once qBittorrent can't be reached or doesn't answer in time, the remaining torrents aren't tried and are listed in failed too. Retry with the failed ids only: a removed one is no longer in the queue, so sending it again is the 404 and changes nothing.")
             .Produces<QueueRemoval>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)

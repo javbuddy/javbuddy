@@ -125,7 +125,7 @@
 
 @if (confirmRemove && selected.Count > 0)
 {
-    <DeleteConfirmDialog Title="@RemoveTitle" Message="@RemoveMessage" ConfirmText="@(selected.Count == 1 ? "Remove torrent" : $"Remove {selected.Count} torrents")"
+    <DeleteConfirmDialog Title="@RemoveTitle" Message="@RemoveMessage" ConfirmText="@RemoveConfirmText"
                          Busy="removing" OnConfirm="RemoveSelected" OnCancel="() => confirmRemove = false" />
 }
 
@@ -355,11 +355,24 @@
 
     private IEnumerable<TorrentDownload> SelectedDownloads => (rows ?? []).Select(r => r.Download).Where(d => selected.Contains(d.Id));
 
-    private string RemoveTitle => selected.Count == 1 ? $"Remove {SelectedDownloads.FirstOrDefault()?.MovieCode} from qBittorrent?" : $"Remove {selected.Count} torrents from qBittorrent?";
+    // A torrent the user added to qBittorrent stays there, so nothing here may say that it is removed.
+    private bool AnySelectedStays => SelectedDownloads.Any(d => d.AddedOutsideJavbuddy);
 
-    private string RemoveMessage => (selected.Count == 1 ? "It stops seeding and leaves this list. " : "They stop seeding and leave this list. ")
-        + "The downloaded files stay on disk."
-        + (SelectedDownloads.Any(d => d.AddedOutsideJavbuddy) ? " A torrent you added to qBittorrent yourself stays there and only leaves this list." : "");
+    private string RemoveTitle =>
+        $"Remove {(selected.Count == 1 ? SelectedDownloads.FirstOrDefault()?.MovieCode : RemoveCount)} from {(AnySelectedStays ? "the queue" : "qBittorrent")}?";
+
+    private string RemoveConfirmText => selected.Count == 1 ? $"Remove {(AnySelectedStays ? "download" : "torrent")}" : $"Remove {RemoveCount}";
+
+    private string RemoveCount => $"{selected.Count} {(AnySelectedStays ? "downloads" : "torrents")}";
+
+    private string RemoveMessage => (selected.Count == 1, AnySelectedStays, SelectedDownloads.All(d => d.AddedOutsideJavbuddy)) switch
+    {
+        (true, false, _) => "It stops seeding and leaves this list. The downloaded files stay on disk.",
+        (false, false, _) => "They stop seeding and leave this list. The downloaded files stay on disk.",
+        (true, true, _) => "It only leaves this list. You added its torrent to qBittorrent yourself, so it stays there.",
+        (false, true, true) => "They only leave this list. You added their torrents to qBittorrent yourself, so they stay there.",
+        _ => "They leave this list, and the torrents Javbuddy added to qBittorrent stop seeding and are removed there. The ones you added yourself stay. The downloaded files stay on disk.",
+    };
 
     private async Task SortSelectedAsync()
     {

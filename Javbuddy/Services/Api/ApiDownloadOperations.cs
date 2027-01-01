@@ -150,8 +150,9 @@ public static class ApiDownloadOperations
     /// <summary>Takes up to <paramref name="maxIds"/> downloads out of the queue, as Activity &gt; Queue's Remove does:
     /// the torrent leaves qBittorrent with its downloaded data kept, and a taken-over torrent is only no longer
     /// tracked. Every id must be in the queue (a sorted or already removed download isn't), or nothing is
-    /// removed. When qBittorrent doesn't remove some of them, the others are still removed, and the
-    /// <see cref="ApiErrorKind.BadGateway"/> lists both (<c>removed</c>, <c>failed</c>).</summary>
+    /// removed. When qBittorrent doesn't remove some of them, or the torrent of a fresh grab hasn't shown up there yet, the others
+    /// are still removed, and the <see cref="ApiErrorKind.BadGateway"/> lists both (<c>removed</c>, <c>unfollowed</c>,
+    /// <c>failed</c>).</summary>
     public static async Task<ApiOutcome<QueueRemoval>> RemoveAsync(
         IReadOnlyList<int>? ids,
         int maxIds,
@@ -176,7 +177,7 @@ public static class ApiDownloadOperations
         }
 
         var removal = await queue.RemoveAsync(distinct, ct);
-        return removal.Success ? ApiOutcome.Ok(new QueueRemoval(removal.Removed)) : PartlyRemoved(removal);
+        return removal.Success ? ApiOutcome.Ok(new QueueRemoval(removal.Removed, removal.Unfollowed)) : PartlyRemoved(removal);
     }
 
     /// <summary>The message names every id too, for the MCP tool error, which is text only.</summary>
@@ -191,7 +192,11 @@ public static class ApiDownloadOperations
         {
             message += $" Removed: {string.Join(", ", removal.Removed)}.";
         }
-        return ApiError.BadGateway(message, new Dictionary<string, object?> { ["removed"] = removal.Removed, ["failed"] = failed });
+        if (removal.Unfollowed.Count > 0)
+        {
+            message += $" Of these, taken over and so still in qBittorrent, only no longer followed: {string.Join(", ", removal.Unfollowed)}.";
+        }
+        return ApiError.BadGateway(message, new Dictionary<string, object?> { ["removed"] = removal.Removed, ["unfollowed"] = removal.Unfollowed, ["failed"] = failed });
     }
 
     /// <summary>Runs the qBittorrent sync now and answers the queue afterwards. <see cref="ApiErrorKind.BadGateway"/> when

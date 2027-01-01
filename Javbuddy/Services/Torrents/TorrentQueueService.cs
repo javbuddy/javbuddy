@@ -19,6 +19,9 @@ public sealed record TorrentQueueRemovalFailure(int Id, string Reason);
 /// <see cref="Failed"/> ones are still in the queue.</summary>
 public sealed record TorrentQueueRemovalResult(IReadOnlyList<int> Removed, IReadOnlyList<TorrentQueueRemovalFailure> Failed)
 {
+    /// <summary>Those of <see cref="Removed"/> whose torrent was taken over, and so is still in qBittorrent.</summary>
+    public IReadOnlyList<int> Unfollowed { get; init; } = [];
+
     public bool Success => Failed.Count == 0;
 
     public string? ErrorMessage => Success
@@ -37,7 +40,10 @@ public interface ITorrentQueueService
     /// <summary>Removes the downloads from qBittorrent (torrent only, files kept) and marks them Removed, one by
     /// one. A torrent qBittorrent didn't remove stays in the queue, still tracked, and is listed as failed; the others are
     /// removed regardless. Once qBittorrent can't be reached or doesn't answer in time, the remaining torrents are listed
-    /// as failed without being tried. Cancelling stops before the next torrent; what was removed until then is
+    /// as failed without being tried. A download whose torrent isn't known yet is first paired with it
+    /// (<see cref="TorrentPairing.PairForRemoval"/>); without a sure match it stays in the queue and is listed as failed, unless
+    /// it is in the error state because no torrent ever showed up. A taken-over torrent stays in qBittorrent and is only no
+    /// longer followed (<see cref="TorrentQueueRemovalResult.Unfollowed"/>). Cancelling stops before the next torrent; what was removed until then is
     /// recorded.</summary>
     Task<TorrentQueueRemovalResult> RemoveAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
 
@@ -60,8 +66,12 @@ public sealed class TorrentQueueService(
     TorrentChangeNotifier changeNotifier,
     DatabaseMaintenanceGate maintenanceGate,
     SortQueueSignal sortQueue,
+    TorrentSyncMemory syncMemory,
     TimeProvider timeProvider) : ITorrentQueueService
 {
+    public const string TorrentNotFoundMessage = "Its torrent hasn't shown up in qBittorrent yet, or can't be told apart from another one of the same movie. Try again in a minute.";
+    public const string TorrentNotAskedForMessage = "Its torrent hasn't shown up yet, and Javbuddy couldn't ask qBittorrent for it. Try again in a minute.";
+
     // RemovedFromClientAt/SortedAt (not Status) is the source of truth for "in the queue": an
     // errored torrent stays in it until removed or sorted.
     // Shared with the movie grids' Downloading badge so the two can't drift apart.
@@ -106,10 +116,11 @@ public sealed class TorrentQueueService(
 
         // Refused before qBittorrent drops the torrents when that couldn't be recorded.
         using var access = maintenanceGate.EnterSharedOrThrow();
+        var kept = await FindTorrentsAsync(ids, ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var sorts = await db.QueuedSorts.AsNoTracking().Where(s => ids.Contains(s.TorrentDownloadId) && s.Stage != SortStage.Sorted).ToDictionaryAsync(s => s.TorrentDownloadId, ct);
         var rows = await db.TorrentDownloads.Where(d => ids.Contains(d.Id)).ToListAsync(ct);
-        Dictionary<int, string> kept = [];
+        rows.RemoveAll(r => kept.ContainsKey(r.Id));
 
         // One that waits to be sorted leaves the sort queue too, just before it is removed so that the worker can't start on it;
         // one that is being sorted has to finish first.
@@ -200,7 +211,41 @@ public sealed class TorrentQueueService(
 
         return new TorrentQueueRemovalResult(
             [.. ids.Where(id => !kept.ContainsKey(id))],
-            [.. ids.Where(kept.ContainsKey).Select(id => new TorrentQueueRemovalFailure(id, kept[id]))]);
+            [.. ids.Where(kept.ContainsKey).Select(id => new TorrentQueueRemovalFailure(id, kept[id]))])
+        {
+            Unfollowed = [.. ids.Where(id => !kept.ContainsKey(id) && rows.Any(r => r.Id == id && r.AddedOutsideJavbuddy))],
+        };
+    }
+
+    /// <summary>Looks up the torrents of those downloads the sync hasn't found one for yet, and saves their hashes, as it
+    /// does.</summary>
+    /// <returns>Why the ones without a torrent have to stay in the queue, by id.</returns>
+    private async Task<Dictionary<int, string>> FindTorrentsAsync(IReadOnlyCollection<int> ids, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        if (!await db.TorrentDownloads.AnyAsync(d => ids.Contains(d.Id) && d.Hash == null && d.RemovedFromClientAt == null && !d.AddedOutsideJavbuddy, ct)) return [];
+
+        using var pairing = await syncMemory.LockPairingAsync(ct);
+        var listedAt = timeProvider.GetUtcNow().UtcDateTime;
+        var live = await qBittorrentClient.GetTorrentsAsync(ct);
+        // Read after the list, so that the download of every torrent in it is there, except one being grabbed right now.
+        var downloads = await TorrentPairing.FollowedAt(db.TorrentDownloads, listedAt).ToListAsync(ct);
+        if (live.Success)
+        {
+            // The taken-over ones are still in qBittorrent however long ago they were removed here, and nobody else's.
+            var claimed = TorrentPairing.ClaimedHashes(downloads);
+            claimed.UnionWith(await db.TorrentDownloads
+                .Where(d => d.AddedOutsideJavbuddy && d.RemovedFromClientAt != null && d.Hash != null)
+                .Select(d => d.Hash!)
+                .ToListAsync(ct));
+            var found = TorrentPairing.PairForRemoval([.. downloads.Where(d => d.RemovedFromClientAt == null)], live.Torrents, claimed, ids.ToHashSet());
+            foreach (var (download, torrent) in found) download.Hash = torrent.Hash;
+            await db.SaveChangesAsync(ct);
+        }
+
+        return downloads
+            .Where(d => ids.Contains(d.Id) && TorrentPairing.IsWaiting(d) && d.Status != TorrentDownloadStatus.Error)
+            .ToDictionary(d => d.Id, _ => live.Success ? TorrentNotFoundMessage : TorrentNotAskedForMessage);
     }
 
     public async Task<bool> RefreshAsync(CancellationToken ct = default)

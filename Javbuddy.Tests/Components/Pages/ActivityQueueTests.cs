@@ -423,6 +423,51 @@ public class ActivityQueueTests : InteractiveBunitContext
         Assert.Contains("didn't remove 1 of 1", cut.Find("div.alert-danger").TextContent);
     }
 
+    [Theory]
+    [InlineData(1, 0, "Remove ABCD-001 from qBittorrent?", "It stops seeding and leaves this list. The downloaded files stay on disk.", "Remove torrent")]
+    [InlineData(2, 0, "Remove 2 torrents from qBittorrent?", "They stop seeding and leave this list. The downloaded files stay on disk.", "Remove 2 torrents")]
+    [InlineData(0, 1, "Remove ABCD-001 from the queue?", "It only leaves this list. You added its torrent to qBittorrent yourself, so it stays there.", "Remove download")]
+    [InlineData(0, 2, "Remove 2 downloads from the queue?", "They only leave this list. You added their torrents to qBittorrent yourself, so they stay there.", "Remove 2 downloads")]
+    [InlineData(1, 1, "Remove 2 downloads from the queue?", "They leave this list, and the torrents Javbuddy added to qBittorrent stop seeding and are removed there. The ones you added yourself stay. The downloaded files stay on disk.", "Remove 2 downloads")]
+    public async Task RemoveSelected_DoesNotSayThatATakenOverTorrentIsRemoved(int grabbed, int takenOver, string title, string message, string confirm)
+    {
+        using var factory = SetUpServices(FailingQueue());
+        for (var i = 1; i <= grabbed + takenOver; i++) SeedTorrent(factory, TorrentDownloadStatus.Completed, code: $"ABCD-00{i}");
+        using (var db = factory.CreateDbContext())
+        {
+            foreach (var download in db.TorrentDownloads.OrderByDescending(d => d.Id).Take(takenOver)) download.AddedOutsideJavbuddy = true;
+            db.SaveChanges();
+        }
+        var cut = Render<ActivityQueue>();
+        for (var i = 1; i <= grabbed + takenOver; i++)
+        {
+            await cut.Find($"input[aria-label='Select ABCD-00{i}']").ChangeAsync(new ChangeEventArgs { Value = true });
+        }
+
+        await Button(cut, $"Remove {grabbed + takenOver} selected…").ClickAsync();
+
+        Assert.Contains(title, cut.Markup);
+        Assert.Equal(message, cut.Find(".delete-confirm-message").TextContent.Trim());
+        Assert.NotNull(Button(cut, confirm));
+    }
+
+    [Fact]
+    public async Task RemoveSelected_BeforeTheTorrentShowsUp_KeepsTheRow_AndSaysToTryAgain()
+    {
+        using var factory = SetUpServices();
+        SeedTorrent(factory, TorrentDownloadStatus.Queued, code: "ABCD-001");
+        qbittorrent.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, []));
+        var cut = Render<ActivityQueue>();
+        await cut.Find("input[aria-label='Select ABCD-001']").ChangeAsync(new ChangeEventArgs { Value = true });
+
+        await Button(cut, "Remove 1 selected…").ClickAsync();
+        await Button(cut, "Remove torrent").ClickAsync();
+
+        cut.WaitForAssertion(() => Assert.Contains(TorrentQueueService.TorrentNotFoundMessage, cut.Find("div.alert-danger").TextContent));
+        Assert.NotEmpty(cut.FindAll("input[aria-label='Select ABCD-001']"));
+        await qbittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+    }
+
     [Fact]
     public async Task ADroppedRow_IsInItsNewPlaceAtOnce_AndBackWhenThatFailed()
     {

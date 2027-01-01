@@ -4586,10 +4586,18 @@
               "type": "integer"
             },
             "type": "array"
+          },
+          "unfollowed": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
           }
         },
         "required": [
-          "removed"
+          "removed",
+          "unfollowed"
         ],
         "type": "object"
       },
@@ -4636,6 +4644,13 @@
           },
           "type": {
             "type": "string"
+          },
+          "unfollowed": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -4644,7 +4659,8 @@
           "removed",
           "status",
           "title",
-          "type"
+          "type",
+          "unfollowed"
         ],
         "type": "object"
       },

@@ -296,6 +296,7 @@ public sealed class ApiDownloadOperationsTests
         var outcome = await ApiDownloadOperations.RemoveAsync([2, 1, 2], 500, queue, qBittorrent, CancellationToken.None);
 
         Assert.Equal([2, 1], outcome.Value!.Removed);
+        Assert.Empty(outcome.Value.Unfollowed);
         await queue.Received(1).RemoveAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 2, 1 })), Arg.Any<CancellationToken>());
     }
 
@@ -316,6 +317,23 @@ public sealed class ApiDownloadOperationsTests
         Assert.Equal(
             [new QueueRemovalFailure(2, "Request to qBittorrent timed out.")],
             Assert.IsAssignableFrom<IReadOnlyList<QueueRemovalFailure>>(outcome.Error.Extensions["failed"]));
+    }
+
+    [Fact]
+    public async Task Remove_ATakenOverTorrent_IsListedAsUnfollowedToo_AlsoWhenOthersFail()
+    {
+        GivenQueue(1, 2, 3);
+        var removal = new TorrentQueueRemovalResult([1, 3], []) { Unfollowed = [3] };
+        queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(removal, removal with { Failed = [new TorrentQueueRemovalFailure(2, "Nope.")] });
+
+        var all = await ApiDownloadOperations.RemoveAsync([1, 3], 500, queue, qBittorrent, CancellationToken.None);
+        var some = await ApiDownloadOperations.RemoveAsync([1, 2, 3], 500, queue, qBittorrent, CancellationToken.None);
+
+        Assert.Equal([1, 3], all.Value!.Removed);
+        Assert.Equal([3], all.Value.Unfollowed);
+        Assert.Equal([3], Assert.IsAssignableFrom<IReadOnlyList<int>>(some.Error!.Extensions!["unfollowed"]));
+        Assert.EndsWith("Removed: 1, 3. Of these, taken over and so still in qBittorrent, only no longer followed: 3.", some.Error.Message);
     }
 
     [Fact]
