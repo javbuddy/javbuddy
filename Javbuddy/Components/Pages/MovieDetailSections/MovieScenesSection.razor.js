@@ -106,9 +106,9 @@ export function initTimeline(root, trickplay, highlightTrickplay, durationSecond
     };
 
     // Only the movie's sheets: a highlight's set is a sheet or two, fetched when its pin is hovered.
-    const preloadSheets = () => {
+    const preloadSheets = (event) => {
         useLayout(trickplay);
-        showThumbnail?.preload();
+        showThumbnail?.preload(secondsAt(event.clientX));
     };
 
     // Segments, pins and apexes are buttons with their own click; only the bare bar plays from here.
@@ -128,7 +128,7 @@ export function initTimeline(root, trickplay, highlightTrickplay, durationSecond
     let preloaded = false;
     const unbindTouchScrub = bindTouchScrub(bar, {
         onMove: (event) => {
-            if (!preloaded) preloadSheets();
+            if (!preloaded) preloadSheets(event);
             preloaded = true;
             onMove(event);
         },

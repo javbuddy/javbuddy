@@ -17,10 +17,11 @@ export function init(root, trickplay, durationSeconds, key) {
 
     const showThumbnail = thumb && trickplay ? trickplayThumbnails(thumb, trickplay) : null;
 
+    const secondsAt = (clientX, rect) =>
+        (rect.width > 0 ? Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1) : 0) * durationSeconds;
     const onMove = (event) => {
         const rect = bar.getBoundingClientRect();
-        const fraction = rect.width > 0 ? Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1) : 0;
-        const seconds = fraction * durationSeconds;
+        const seconds = secondsAt(event.clientX, rect);
         // Read on each move, so a click that selects the part shows at once.
         const part = [...bar.querySelectorAll('.scene-removal-segment')].find((s) => seconds >= Number(s.dataset.start) && seconds < Number(s.dataset.end));
         showThumbnail?.(seconds);
@@ -30,7 +31,7 @@ export function init(root, trickplay, durationSeconds, key) {
         place(preview, rect, event.clientX);
     };
     const hide = () => preview.classList.remove('scene-removal-preview-visible');
-    const preload = () => showThumbnail?.preload();
+    const preload = (event) => showThumbnail?.preload(secondsAt(event.clientX, bar.getBoundingClientRect()));
 
     bar.addEventListener('pointerenter', preload);
     bar.addEventListener('pointermove', onMove);

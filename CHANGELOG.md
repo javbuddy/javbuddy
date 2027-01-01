@@ -14,6 +14,7 @@ Conventions:
 ### Changed
 
 - **Many photo albums no longer fill the Photos section of an actor's page.** With more than 8 albums, one button names the album you're looking at and opens a list you can search, and the arrows beside it go to the previous and next album. With up to 8 albums, they are all shown as buttons, as before.
+- **Seek-bar thumbnails show up faster the first time you scrub.** The thumbnails under the pointer are now loaded first; before, those at the start of the movie were, so pointing further into a movie took longer. The player and **Review** also load the thumbnails in the background, starting 2 seconds after a video begins to play, unless the browser is set to save data.
 
 ### Fixed
 
