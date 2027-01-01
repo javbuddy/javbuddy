@@ -42,6 +42,7 @@ public class ActorAliasModalTests : BunitContext
             .Add(x => x.Actor, actor));
 
         Assert.Contains("Manage Aliases — Mikami Yua", cut.Find(".modal-shell-title").TextContent);
+        Assert.Contains("Removing the alias later doesn't undo this.", cut.Find(".alias-notice").TextContent);
 
         var rows = cut.FindAll(".alias-row");
         Assert.Equal(2, rows.Count);

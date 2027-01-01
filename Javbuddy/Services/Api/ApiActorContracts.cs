@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Javbuddy.Services.Api;
 
 // The /api/v1 actor and tag contracts (see ApiContracts.cs for the conventions). Birth dates are calendar dates
@@ -19,7 +21,8 @@ public sealed record ActorSummary(
 /// <summary>GET /actors/{id}. <c>name</c> is how Javbuddy shows them (family name first); measurements are in cm and
 /// <c>age</c> is today's. An unidentified performer (<c>isPlaceholder</c>) belongs to one movie. <c>wantedCount</c>
 /// counts the library's movies with them that it doesn't have yet; <c>missingReleasesUrl</c> is their Missing page
-/// (their r18.dev releases, with where the library stands on each).</summary>
+/// (their r18.dev releases, with where the library stands on each). <c>linkedMovies</c> is only in the answer to adding an
+/// alias: how many movies that linked to the actor which weren't before.</summary>
 public sealed record ActorDetail(
     int Id,
     string Name,
@@ -45,7 +48,8 @@ public sealed record ActorDetail(
     DateTime AddedAt,
     string? ImageUrl,
     string WebUrl,
-    string MissingReleasesUrl);
+    string MissingReleasesUrl,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? LinkedMovies = null);
 
 /// <summary>Another name an actor is credited under. <c>id</c> is what DELETE /actors/{id}/aliases/{aliasId}
 /// takes.</summary>

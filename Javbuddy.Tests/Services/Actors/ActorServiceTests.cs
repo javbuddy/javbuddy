@@ -1483,6 +1483,86 @@ public class ActorServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(0, "Hatano Yui", "Mikami Yua", null)]
+    [InlineData(1, "Momona Kito", "Hatano Yui")]
+    [InlineData(2, "Momona Kito", "Hatano Yui, momona kito", "Hatano Yui")]
+    // Credited under several of the actor's names: one movie when it's new, none when it was linked already.
+    [InlineData(1, "Momona Kito, MOMONA KITO, Hatano Yui")]
+    [InlineData(0, "Mikami Yua, Momona Kito")]
+    [InlineData(1, "Mikami Yua, Momona Kito", "Momona Kito", "Mikami Yua")]
+    public async Task AddAliasAsync_CountsTheMoviesThatWerentLinkedBefore(int linkedMovies, params string?[] casts)
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        await factory.AddRangeAsync([.. casts.Select((cast, i) => new Movie { Code = $"ABC-{i + 1:000}", MetaActresses = cast })]);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await MovieActorAssociation.SynchronizeAllAsync(db);
+        }
+
+        var result = await TestServices.ActorService(factory).AddAliasAsync(actor.Id, "Momona Kito");
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(linkedMovies, result.LinkedMovies);
+    }
+
+    [Theory]
+    [InlineData("edited", 2)]
+    [InlineData("linked", 2)]
+    [InlineData("recast", 1)]
+    [InlineData("deleted", 1)]
+    public async Task AddAliasAsync_AMovieChangedElsewhereMeanwhile_IsCountedOnceAndOnlyWhenLinked(string change, int linkedMovies)
+    {
+        var race = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(race);
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-001", MetaActresses = "Momona Kito" });
+        await factory.AddAsync(new Movie { Code = "ABC-002", MetaActresses = "Momona Kito" });
+        race.Do(async () =>
+        {
+            await using var other = await factory.CreateDbContextAsync();
+            var changed = await other.Movies.SingleAsync(m => m.Id == movie.Id);
+            switch (change)
+            {
+                case "edited": changed.MetaTitle = "Title"; break;
+                case "linked": other.MovieActors.Add(new MovieActor { MovieId = movie.Id, ActorId = actor.Id }); break;
+                case "recast": changed.MetaActresses = "Hatano Yui"; break;
+                case "deleted": other.Movies.Remove(changed); break;
+            }
+            await other.SaveChangesAsync();
+        }, db => db.ChangeTracker.Entries<MovieActor>().Any(link => link.State == EntityState.Added));
+
+        var result = await TestServices.ActorService(factory).AddAliasAsync(actor.Id, "Momona Kito");
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.True(race.Ran);
+        Assert.Equal(linkedMovies, result.LinkedMovies);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Equal(linkedMovies, await verify.MovieActors.CountAsync(link => link.ActorId == actor.Id));
+    }
+
+    [Fact]
+    public async Task RemoveAliasAsync_KeepsTheMoviesThatAddingTheAliasLinked()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", MetaActresses = "Momona Kito" },
+            new Movie { Code = "ABC-002", MetaActresses = "Hatano Yui, Momona Kito" });
+        var service = TestServices.ActorService(factory);
+        var added = await service.AddAliasAsync(actor.Id, "Momona Kito");
+
+        var removed = await service.RemoveAliasAsync(actor.Id, Assert.Single(added.Actor!.Aliases).Id);
+
+        Assert.True(removed.Success, removed.ErrorMessage);
+        Assert.Null(removed.LinkedMovies);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.False(await verify.ActorAliases.AnyAsync());
+        Assert.Equal(2, await verify.MovieActors.CountAsync(link => link.ActorId == actor.Id));
+        Assert.Equal(["Mikami Yua", "Hatano Yui, Mikami Yua"], await verify.Movies.OrderBy(m => m.Code).Select(m => m.MetaActresses).ToListAsync());
+    }
+
     [Fact]
     public async Task RemoveAliasAsync_ReturnsFail_WhenAliasNotFound()
     {

@@ -14,6 +14,7 @@ Conventions:
 ### Added
 
 - **API and MCP: a search says how many movies and actors match in all.** `GET /search` and the MCP tool `search_library` return at most `take` of each, and the tool gave that number as the number of matches. Both now also return `movieTotal` and `actorTotal`, and the tool says, for example, "10 of 25 movies and 0 of 0 actors match". (#813)
+- **API and MCP: adding an alias says how many movies it linked.** `POST /actors/{id}/aliases` and the MCP tool `add_actor_alias` also return `linkedMovies`, the number of movies that weren't linked to the actor before. The tool says it in words, too. (#808)
 
 ### Changed
 
@@ -27,6 +28,7 @@ Conventions:
 - **Removing a download right after the grab now also removes its torrent.** Until the first sync with qBittorrent, up to a minute after the grab, the download left the queue and was reported as removed while its torrent kept downloading. This affected **Activity > Queue**, the API and the MCP tool `remove_download`. Javbuddy now looks for the torrent first. If it isn't there yet, can't be told apart from another one of the same movie, or qBittorrent can't be reached, the download stays in the queue and the message says to try again in a minute. (#805)
 - **A torrent you added to qBittorrent yourself is no longer reported as removed from it.** Taking such a download out of the queue leaves its torrent in qBittorrent, and the question on **Activity > Queue** now says so. In the API and the MCP tool `remove_download`, the new list `unfollowed` names these downloads; `removed` still lists every download that left the queue. (#805)
 - **Changing a movie's release date now also changes the year in its `.nfo`.** `<releasedate>` got the new date while `<year>` kept the old year. A file without a `<year>` doesn't get one. A wrong year that is already in a file isn't reported as a conflict; it is corrected the next time Javbuddy writes the movie's metadata to that file. (#807)
+- **The texts about an actor's aliases say what really happens.** Adding an alias links the movies credited under it, and their cast then shows the actor's own name. Removing the alias doesn't undo that: the movies stay linked. The MCP tool `remove_actor_alias` and the API's description said that they would no longer be linked. Both now say how to take the actor out of a movie instead, and **Manage Aliases** on an actor's edit page explains it, too. What adding and removing an alias does hasn't changed. (#808)
 
 ## [1.0.0-rc.6] - 2027-01-01
 
