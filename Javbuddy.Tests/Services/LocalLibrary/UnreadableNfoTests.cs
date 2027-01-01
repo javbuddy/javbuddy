@@ -11,6 +11,7 @@ using Javbuddy.Services.Nfo;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Trickplay;
+using Javbuddy.Tests.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -262,7 +263,7 @@ public sealed class UnreadableNfoTests : IDisposable
         jellyfin.LookupMovieAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaServerLookupResult(true, [], null));
         var notifier = TestServices.MovieChangeNotifier();
         var matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
-        var add = new MovieAddService(factory, jellyfin, library, library, javinizer, notifier, matcher, NullLogger<MovieAddService>.Instance, TimeProvider.System);
+        var add = new MovieAddService(factory, jellyfin, library, library, library, javinizer, notifier, matcher, MovieAddServiceTests.NoDump(), new MovieAddLock(), NullLogger<MovieAddService>.Instance, TimeProvider.System);
 
         using (AddFolder("malformed"))
         {

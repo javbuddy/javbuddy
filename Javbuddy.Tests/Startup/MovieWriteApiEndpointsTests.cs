@@ -69,10 +69,21 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Equal(1, await ReadAsync(db => db.Movies.CountAsync(m => m.Code.StartsWith("APIDUP"))));
     }
 
+    [Fact]
+    public async Task Add_AnUnusualCodeTheLibraryTracks_Is409_NamingTheMovie()
+    {
+        var existing = await SeedAsync(new Movie { Code = "API UNUSUAL NAME" });
+
+        var problem = await (await factory.CreateApiClient().PostAsync("/api/v1/movies", Body("""{"code":"api unusual name"}"""))).ProblemAsync(HttpStatusCode.Conflict);
+
+        Assert.Equal(existing.Id, problem.GetProperty("movieId").GetInt32());
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("""{"code":"  "}""")]
     [InlineData("""{"code":"!!!"}""")]
+    [InlineData("""{"code":"hello world"}""")]
     [InlineData("""{"code":"ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJ-1"}""")]
     public async Task Add_BadCode_Is400(string json)
     {

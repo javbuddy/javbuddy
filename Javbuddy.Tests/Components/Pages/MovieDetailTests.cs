@@ -171,7 +171,7 @@ public class MovieDetailTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.Contains("Preview Title", cut.Markup));
 
         await factory.AddAsync(new Movie { Code = "MGMJ-077", Status = MovieStatus.Missing });
-        await cut.InvokeAsync(() => cut.FindComponent<ProwlarrSearchModal>().Instance.OnMovieAdded.InvokeAsync(new Movie { Code = "MGMJ-077" }));
+        await cut.InvokeAsync(() => cut.FindComponent<ProwlarrSearchModal>().Instance.OnMovieAdded.InvokeAsync(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "MGMJ-077" }, true, null), null)));
 
         cut.WaitForAssertion(() => Assert.False(cut.FindComponent<MetadataEditorModal>().Instance.Show));
     }
@@ -1136,6 +1136,32 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.Contains("lookup exploded", cut.Find(".alert-danger").TextContent);
         var button = cut.FindAll("button.page-toolbar-btn").Single(b => b.TextContent.Contains("Add to Library"));
         Assert.False(button.HasAttribute("disabled"));
+    }
+
+    /// <summary>The movie's page has another address than the preview when it's stored in another form of the code. One that
+    /// was tracked under it all along is only linked.</summary>
+    [Theory]
+    [InlineData(true, false, "/movies/MGMJ-77")]
+    [InlineData(false, false, "/movies/MGMJ-77")]
+    [InlineData(false, true, "/")]
+    public async Task PreviewMovie_StoredInAnotherForm_OpensThatMoviesPage(bool fromTheToolbar, bool tracked, string address)
+    {
+        var dumpStore = Substitute.For<IR18DevDumpStore>();
+        dumpStore.GetMovieByCodeAsync("MGMJ-077", Arg.Any<CancellationToken>())
+            .Returns(new R18DevMovieDetail("MGMJ-077", "Preview Title", null, "Preview Description", null, 120,
+                null, null, null, null, null, null, [], [], null, [], []));
+        using var factory = SetUpServices(r18DevDumpStore: dumpStore);
+        await factory.AddAsync(new R18DevSettings { Enabled = true });
+        var movie = new Movie { Code = "MGMJ-77" };
+        var outcome = tracked ? new MovieAddOutcome(null, movie) : new MovieAddOutcome(new MovieAddResult(movie, true, null), null);
+        Services.GetRequiredService<IMovieAddService>().AddIfNotTrackedAsync("MGMJ-077", Arg.Any<CancellationToken>()).Returns(outcome);
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "MGMJ-077"));
+
+        await (fromTheToolbar
+            ? cut.FindAll("button.page-toolbar-btn").Single(b => b.TextContent.Contains("Add to Library")).ClickAsync(new())
+            : cut.InvokeAsync(() => cut.FindComponents<ProwlarrSearchModal>().Single(m => m.Instance.Code == "MGMJ-077").Instance.OnMovieAdded.InvokeAsync(outcome)));
+
+        Assert.Equal(address, new Uri(Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri).AbsolutePath);
     }
 
     // The movie has replaced the preview by the time the reload fails, so the page says it, not the preview.

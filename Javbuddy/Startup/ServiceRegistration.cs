@@ -257,6 +257,7 @@ public static class ServiceRegistration
         services.AddHostedService<SortQueueWorker>();
         services.AddHostedService<SortReadinessWorker>();
         services.AddHostedService<AutomaticSortWorker>();
+        services.AddSingleton<MovieAddLock>();
         services.AddScoped<IMovieAddService, MovieAddService>();
         services.AddScoped<IMovieService, MovieService>();
         services.AddScoped<IMovieBulkEditService, MovieBulkEditService>();

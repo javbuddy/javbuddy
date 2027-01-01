@@ -226,14 +226,15 @@ Domain services (`Services/<Group>/*.cs`):
 | `PlaceholderActorCleanup.cs` | Removes the portraits and gallery photos of a movie's unidentified performers with the movie: the rows in the same save, the files after it |
 | `ByteSizeFormatter.cs` / `DateTimeText.cs` / `DurationFormatter.cs` | Format byte counts, dates and times (`Dec 9 2026, 08:05`), and an elapsed time as `hh:mm:ss` (with days), for display |
 | `MovieLinks.cs` | The addresses of a movie's page and of its player opened on a scene, highlight or time, for the pages and the API's `webUrl` |
-| `CodeNormalization.cs` | Normalize JAV codes (`ABCD-123` ↔ `ABCD123`) |
+| `CodeNormalization.cs` | Normalize JAV codes (`ABCD-123` ↔ `ABCD123`), and the standard form a new movie's code is stored in |
 | `ConnectionSettingsSaveService.cs` | Persist integration connection settings |
 | `ImageServingService.cs` | Serve cached poster/fanart/actor images to the browser |
 | `ImageUploadSettings.cs` | Strongly-typed operational image upload size configuration |
 | `MediaInfoTextFormatter.cs` | Format probed media-file info for display |
 | `IMediaTechnicalInfo.cs` / `MediaQualityLabelFormatter.cs` / `SideBySideVideo.cs` / `EyeCrop.cs` | The probe details `Movie` and `MovieFile` share; the compact quality label on posters and detail badges; recognising side-by-side VR by its frame shape; which part of a VR or 3D frame generated pictures show, by its VR format |
 | `VrFormat.cs` | A video's VR / 3D format: Jellyfin-style file-name tokens, the 2:1 and VR-genre fallbacks, poster badge text, version-tag stripping; applied on refresh by `LocalLibraryMetadataMapper.ApplyVrFormats`, set by hand via `MovieService.UpdateMetadataAsync` (Edit Metadata's VR format field) or `UpdateFileAsync` (API, MCP) |
-| `MovieAddService.cs` | Add a new movie via metadata lookup and clear matching deletion history; `AddIfNotTrackedAsync` (the API's `POST /movies`) first checks the code against the library through `ILibraryCodeMatcher` |
+| `MovieAddService.cs` | Add a new movie via metadata lookup and clear matching deletion history; `AddIfNotTrackedAsync` (the API's `POST /movies`) first checks the code against the library through `ILibraryCodeMatcher`, and stores it in its standard form (the r18.dev dump's, else `CodeNormalization.ToStandardForm`) |
+| `MovieAddLock.cs` | Singleton lock letting one movie be added at a time, so two spellings of a code can't become two movies |
 | `DeletedMovieHistory.cs` | Record deletion history in the caller's save, clear exact/canonical matches on re-add or library-rescan import, query candidate history for r18.dev matching, and bring the stored canonical keys up to date at startup; tested by `Javbuddy.Tests/Services/Movies/DeletedMovieHistoryTests.cs` and the movie add/delete service tests |
 | `MovieDeletion.cs` / `MovieFolderDeletion.cs` | The one delete sequence behind Movie Detail's (and the API's) and Cleanup's delete: the folder first, when asked for, then the deletion history, the space freed (`MovieFileDeletion`, for the statistics), the unidentified performers' images and the record, with which the downloads grabbed for it go (the key cascades); `MovieFolderDeletion` finds the folder and refuses one that may not be only this movie's |
 | `DeletedMovieService.cs` | Page through deleted-movie history (by page for Activity > History, by skip/take for the API) and purge individual records or all history; tested by `Javbuddy.Tests/Services/Movies/DeletedMovieServiceTests.cs` |

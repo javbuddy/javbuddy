@@ -20,7 +20,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPost("", AddAsync)
             .WithSummary("Add a movie by code as wanted, looking up its metadata (local library, then javinizer-go)")
-            .WithDescription("A code the library already tracks, matched as in /movies/status, is a 409 whose movieId and matchedCode name the movie. A movie added without metadata is still added.")
+            .WithDescription("A code the library already tracks, matched as in /movies/status, is a 409 whose movieId and matchedCode name the movie. The movie gets the code in its standard form (hrbp511 becomes HRBP-511), so read it from the answer. Other text that isn't a release code is a 400. A movie added without metadata is still added.")
             .Produces<MovieDetail>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -193,9 +193,9 @@ public static class MovieWriteApiEndpoints
 
     internal static IResult Invalid(string field, string message) => ApiError.Invalid(field, message).ToProblem();
 
-    public static async Task<IResult> AddAsync(MovieAddRequest? request, IMovieAddService adds, IMovieDetailQueryService details, CancellationToken ct)
+    public static async Task<IResult> AddAsync(MovieAddRequest? request, IMovieAddService adds, ILibraryCodeMatcher matcher, IMovieDetailQueryService details, CancellationToken ct)
     {
-        var outcome = await ApiMovieWriteOperations.AddAsync(request?.Code, adds, ct);
+        var outcome = await ApiMovieWriteOperations.AddAsync(request?.Code, adds, matcher, ct);
         return outcome.IsSuccess
             ? await CreatedAsync(outcome.Value, details, ct)
             : outcome.Error.ToProblem();

@@ -38,8 +38,10 @@ public static class ApiMovieWriteOperations
             ["reviewed"] = (cleanup, id, ct) => cleanup.StampReviewedAsync(id, ct),
         };
 
-    /// <summary>The release code to add, trimmed, or the reason it isn't one.</summary>
-    public static ApiOutcome<string> ValidateCode(string? code)
+    /// <summary>The release code of a movie to add or find, trimmed, or the reason it isn't one. Other text is taken only when
+    /// it names a movie the library has. Only for a caller's text: the Add New page takes any, as the way in for an unusual
+    /// code.</summary>
+    public static async Task<ApiOutcome<string>> ValidateCodeAsync(string? code, ILibraryCodeMatcher matcher, CancellationToken ct)
     {
         var trimmed = code?.Trim();
         if (string.IsNullOrEmpty(trimmed))
@@ -50,18 +52,25 @@ public static class ApiMovieWriteOperations
         {
             return ApiError.Invalid("code", $"code can be at most {MaxCodeLength} characters.");
         }
-        if (!trimmed.Any(char.IsLetterOrDigit))
+        if (!CodeNormalization.LooksLikeCode(trimmed) && !await IsTrackedAsync(trimmed, matcher, ct))
         {
-            return ApiError.Invalid("code", $"\"{trimmed}\" isn't a release code.");
+            return ApiError.Invalid("code", $"\"{trimmed}\" isn't a release code. Send one like VLVO-135.");
         }
         return ApiOutcome.Ok(trimmed);
     }
 
+    /// <summary>Whether text that doesn't look like a code names a tracked movie. Loose matching is meant for codes and can
+    /// find anything for other text ("summer-best 10" is SUMMER-010 to it), so that must be the movie's own code, but for
+    /// letter case, hyphens and spaces.</summary>
+    private static async Task<bool> IsTrackedAsync(string text, ILibraryCodeMatcher matcher, CancellationToken ct) =>
+        (await matcher.MatchAsync(text, ct)).Tracked is { } tracked
+        && (CodeNormalization.IsOneDigitCode(text) || CodeNormalization.Normalize(tracked.Code) == CodeNormalization.Normalize(text));
+
     /// <summary>Adds <paramref name="code"/> as wanted, unless the library already tracks it (matched as
     /// /movies/status matches): the service's outcome says which.</summary>
-    public static async Task<ApiOutcome<MovieAddOutcome>> AddAsync(string? code, IMovieAddService adds, CancellationToken ct)
+    public static async Task<ApiOutcome<MovieAddOutcome>> AddAsync(string? code, IMovieAddService adds, ILibraryCodeMatcher matcher, CancellationToken ct)
     {
-        var valid = ValidateCode(code);
+        var valid = await ValidateCodeAsync(code, matcher, ct);
         return valid.IsSuccess
             ? ApiOutcome.Ok(await adds.AddIfNotTrackedAsync(valid.Value, ct))
             : valid.Error;

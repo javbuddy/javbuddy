@@ -90,6 +90,18 @@ public sealed class AddingATrackedMovieTests : InteractiveBunitContext
         await grab.Received(1).GrabAsync(Arg.Is<Movie>(m => m.Code == "SIVR-505"), Arg.Any<ReleaseResourceDto>(), Arg.Any<CancellationToken>());
     });
 
+    /// <summary>The way in for an unusual code, which the API and MCP refuse.</summary>
+    [Fact]
+    public async Task AddNew_TakesTextThatIsNoCode()
+    {
+        var cut = Render<MovieAdd>();
+        cut.Find("input.form-control").Change("hello world");
+        await cut.Find("form").SubmitAsync();
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("HELLO WORLD", (await db.Movies.SingleAsync()).Code);
+    }
+
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);

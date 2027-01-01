@@ -562,6 +562,19 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     }
 
     [Fact]
+    public async Task Takeover_ATrackedMovieWithAnUnusualCode_LinksIt()
+    {
+        var movie = await SeedAsync(new Movie { Code = "API UNUSUAL TAKEOVER" });
+        QBittorrentConfigured();
+        factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new QBittorrentTorrentsResult(true, [LiveTorrent("apiunusualhash", "A video", 1, "stalledUP", 1)]));
+
+        var item = await (await factory.CreateApiClient().PostAsync("/api/v1/torrents/apiunusualhash/takeover", Body(new { code = "api unusual takeover" }))).JsonAsync();
+
+        Assert.Equal(movie.Id, item.GetProperty("movieId").GetInt32());
+    }
+
+    [Fact]
     public async Task Takeover_Failures_AreTheirStatuses()
     {
         await SeedAsync(new Movie { Code = "APITO-2" });
@@ -572,6 +585,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
 
         QBittorrentConfigured();
         await (await client.PostAsync(url, Body(new { code = " " }))).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await client.PostAsync(url, Body(new { code = "hello world" }))).ProblemAsync(HttpStatusCode.BadRequest);
         await (await client.PostAsync(url, Body(new { code = "APITO-2" }))).ProblemAsync(HttpStatusCode.BadGateway);
 
         factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())

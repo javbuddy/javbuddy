@@ -109,6 +109,6 @@ public sealed class McpDownloadTools(
         [Description("The movie's release code, e.g. VLVO-135 (list_client_torrents' suggestedCode).")] string code,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiDownloadOperations.TakeOverAsync(hash, code, takeover, qBittorrent, queue, ct),
+            await ApiDownloadOperations.TakeOverAsync(hash, code, matcher, takeover, qBittorrent, queue, ct),
             item => $"Download {item.Id} follows the torrent for {item.MovieCode} (movie id {item.MovieId}), {item.Status}.");
 }

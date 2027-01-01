@@ -137,8 +137,7 @@ public sealed partial class TorrentTakeoverService(
         if (live.Progress < 1) return TorrentTakeoverResult.Failure("This torrent hasn't finished downloading yet.", TorrentTakeoverFailure.NotFinished);
         if (TorrentLiveProgress.IsMoving(live.State)) return TorrentTakeoverResult.Failure("qBittorrent is still moving this torrent's files. Try again when it's done.", TorrentTakeoverFailure.NotFinished);
 
-        var outcome = await movieAddService.AddIfNotTrackedAsync(code, ct);
-        var movie = outcome.Existing ?? outcome.Added!.Movie;
+        var movie = (await movieAddService.AddIfNotTrackedAsync(code, ct)).Movie;
 
         var row = new TorrentDownload
         {
