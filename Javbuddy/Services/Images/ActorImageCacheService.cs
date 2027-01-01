@@ -26,8 +26,9 @@ public interface IActorImageCacheService
     Task<ImageServingResult> GetOrCreateAsync(int actorId, string variant, CancellationToken ct = default);
 
     /// <summary>Generates/ensures both Thumb and Full cached WebP files in a single decode pass, from the actor's
-    /// image in the library as it is now. Throws <see cref="UnconvertibleImageException"/> when that, or the stored original
-    /// of an uploaded or downloaded portrait, can't be converted.</summary>
+    /// image in the library as it is now. A file there that can't be converted is passed over for that of the next movie, then
+    /// for the downloaded portrait, unless what is cached was made from that file: that stays. Throws <see cref="UnconvertibleImageException"/> when that leaves nothing usable, or the
+    /// stored original of an uploaded portrait can't be converted.</summary>
     Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(int actorId, CancellationToken ct = default);
 
     /// <summary>Attempts to download an external image URL and cache it locally for the actor.
@@ -253,8 +254,8 @@ public sealed class ActorImageCacheService(
         var candidateNames = CandidateNames(actor);
         var candidateCodes = await LoadCandidateCodesAsync(db, actorId, ct);
 
-        string? srcPath = null;
-        string? sourceCode = null;
+        // What can't be converted is passed over: a later movie, or an earlier download, can have a usable portrait.
+        var unusable = new List<(string Path, UnconvertibleImageException Reason)>();
 
         if (candidateCodes.Count > 0)
         {
@@ -280,10 +281,21 @@ public sealed class ActorImageCacheService(
 
                 if (found is not null)
                 {
-                    srcPath = found;
-                    sourceCode = code;
                     logger.LogDebug("Resolved actor image for {ActorName} ({ActorId}) from movie {Code}: {ImagePath}", actor.DisplayName, actorId, code, found);
-                    break;
+                    try
+                    {
+                        if (await CacheLibraryPortraitAsync(db, actorId, existingList, found, code, ct) is { } portrait)
+                        {
+                            WarnAboutUnusable(actorId, unusable);
+                            return portrait;
+                        }
+                    }
+                    catch (UnconvertibleImageException ex)
+                    {
+                        unusable.Add((found, ex));
+                        // The file may only be unreadable for now, and another picture would delete the original of this one.
+                        if (IsCachedFrom(existingList, code)) break;
+                    }
                 }
             }
         }
@@ -292,50 +304,88 @@ public sealed class ActorImageCacheService(
             logger.LogDebug("No linked movies found for actor {ActorId} ({ActorName}) to resolve images from", actorId, actor.DisplayName);
         }
 
-        if (srcPath is null || sourceCode is null)
+        try
         {
-            var remoteThumb = existingList.FirstOrDefault(a => a.Variant == VariantThumb && a.SourceMovieCode == SourceMovieCodeRemote);
-            var remoteFull = existingList.FirstOrDefault(a => a.Variant == VariantFull && a.SourceMovieCode == SourceMovieCodeRemote);
-            if (remoteThumb is not null)
+            if (await FindOrRestoreDownloadedAsync(db, actorId, existingList, ct) is { } downloaded)
             {
-                var thumbPath = imageCache.GetStoragePath(remoteThumb.StorageId);
-                var fullPath = remoteFull is not null ? imageCache.GetStoragePath(remoteFull.StorageId) : thumbPath;
-                if (File.Exists(thumbPath) && (File.Exists(fullPath) || ThumbnailsOnly))
-                {
-                    return (thumbPath, File.Exists(fullPath) ? fullPath : thumbPath);
-                }
-
-                if (remoteThumb.SourceStorageId is { } remoteSourceStorageId)
-                {
-                    var sourceBytes = await dataStore.ReadAsync(remoteSourceStorageId, remoteThumb.SourceExtension, ct);
-                    if (sourceBytes is not null)
-                    {
-                        var (restoredThumbBytes, restoredFullBytes) = await ImageConversionGate.RunAsync(() => ImageConverter.ConvertBytesToBothWebP(
-                            sourceBytes, fullMaxEdge: FullVariantMaxEdge, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
-                        if (ThumbnailsOnly)
-                        {
-                            return await TryWriteRestoredAsync(db, remoteThumb, async () =>
-                            {
-                                Directory.CreateDirectory(Path.GetDirectoryName(thumbPath)!);
-                                await ILocalImageCache.WriteFileAtomicallyAsync(thumbPath, restoredThumbBytes, ct);
-                                cacheMaintenance.ReportWritten(restoredThumbBytes.Length);
-                            }, ct)
-                                ? (thumbPath, thumbPath)
-                                : await FindStoredPairAsync(db, actorId, ct);
-                        }
-
-                        var restoredFullStorageId = remoteFull?.StorageId ?? remoteThumb.StorageId;
-                        return await TryWriteRestoredAsync(db, remoteThumb, () => WriteCacheVariantsAsync(remoteThumb.StorageId, restoredFullStorageId, restoredThumbBytes, restoredFullBytes, ct), ct)
-                            ? (imageCache.GetStoragePath(remoteThumb.StorageId), imageCache.GetStoragePath(restoredFullStorageId))
-                            : await FindStoredPairAsync(db, actorId, ct);
-                    }
-                }
+                WarnAboutUnusable(actorId, unusable);
+                return downloaded;
             }
-            return (null, null);
+        }
+        catch (UnconvertibleImageException ex)
+        {
+            unusable.Add(("the stored original of the downloaded portrait", ex));
         }
 
+        if (unusable.Count == 0) return (null, null);
+
+        WarnAboutUnusable(actorId, unusable);
+        // The newest movie's: the one the headshot import names.
+        throw unusable[0].Reason;
+    }
+
+    private bool IsCachedFrom(List<ActorImage> existingList, string code) =>
+        existingList.Any(a => string.Equals(a.SourceMovieCode, code, StringComparison.OrdinalIgnoreCase) && File.Exists(imageCache.GetStoragePath(a.StorageId)));
+
+    private void WarnAboutUnusable(int actorId, IEnumerable<(string Path, UnconvertibleImageException Reason)> unusable)
+    {
+        foreach (var (path, reason) in unusable)
+        {
+            logger.LogWarning("Skipped a portrait of actor {ActorId} that can't be converted, {ImagePath}: {Reason}", actorId, path, reason.Message);
+        }
+    }
+
+    /// <summary>The portrait downloaded for the actor, converted again from its stored original when its cached files are
+    /// gone. Null when there is none, or nothing is left of it.</summary>
+    private async Task<(string? ThumbPath, string? FullPath)?> FindOrRestoreDownloadedAsync(
+        AppDbContext db, int actorId, List<ActorImage> existingList, CancellationToken ct)
+    {
+        var remoteThumb = existingList.FirstOrDefault(a => a.Variant == VariantThumb && a.SourceMovieCode == SourceMovieCodeRemote);
+        var remoteFull = existingList.FirstOrDefault(a => a.Variant == VariantFull && a.SourceMovieCode == SourceMovieCodeRemote);
+        if (remoteThumb is null) return null;
+
+        var thumbPath = imageCache.GetStoragePath(remoteThumb.StorageId);
+        var fullPath = remoteFull is not null ? imageCache.GetStoragePath(remoteFull.StorageId) : thumbPath;
+        if (File.Exists(thumbPath) && (File.Exists(fullPath) || ThumbnailsOnly))
+        {
+            return (thumbPath, File.Exists(fullPath) ? fullPath : thumbPath);
+        }
+
+        if (remoteThumb.SourceStorageId is { } remoteSourceStorageId)
+        {
+            var sourceBytes = await dataStore.ReadAsync(remoteSourceStorageId, remoteThumb.SourceExtension, ct);
+            if (sourceBytes is not null)
+            {
+                var (restoredThumbBytes, restoredFullBytes) = await ImageConversionGate.RunAsync(() => ImageConverter.ConvertBytesToBothWebP(
+                    sourceBytes, fullMaxEdge: FullVariantMaxEdge, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
+                if (ThumbnailsOnly)
+                {
+                    return await TryWriteRestoredAsync(db, remoteThumb, async () =>
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(thumbPath)!);
+                        await ILocalImageCache.WriteFileAtomicallyAsync(thumbPath, restoredThumbBytes, ct);
+                        cacheMaintenance.ReportWritten(restoredThumbBytes.Length);
+                    }, ct)
+                        ? (thumbPath, thumbPath)
+                        : await FindStoredPairAsync(db, actorId, ct);
+                }
+
+                var restoredFullStorageId = remoteFull?.StorageId ?? remoteThumb.StorageId;
+                return await TryWriteRestoredAsync(db, remoteThumb, () => WriteCacheVariantsAsync(remoteThumb.StorageId, restoredFullStorageId, restoredThumbBytes, restoredFullBytes, ct), ct)
+                    ? (imageCache.GetStoragePath(remoteThumb.StorageId), imageCache.GetStoragePath(restoredFullStorageId))
+                    : await FindStoredPairAsync(db, actorId, ct);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The cached files of a portrait found in the library, converted first unless they are up to date. Null when the
+    /// file is gone again.</summary>
+    private async Task<(string? ThumbPath, string? FullPath)?> CacheLibraryPortraitAsync(
+        AppDbContext db, int actorId, List<ActorImage> existingList, string srcPath, string sourceCode, CancellationToken ct)
+    {
         var srcInfo = new FileInfo(srcPath);
-        if (!srcInfo.Exists) return (null, null);
+        if (!srcInfo.Exists) return null;
         if (imageCache.Settings.Mode == ImageCacheMode.Disabled) return (srcPath, srcPath);
 
         var thumbExisting = existingList.FirstOrDefault(a => a.Variant == VariantThumb);

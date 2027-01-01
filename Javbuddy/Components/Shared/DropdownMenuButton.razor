@@ -27,7 +27,7 @@ else
 }
 @if (ShowMenu)
 {
-    <div class="sort-dropdown-menu" @ref="menuRef" style="@(MenuMinWidth is not null ? $"min-width:{MenuMinWidth}" : null)">
+    <div class="sort-dropdown-menu" @ref="menuRef" data-escape-menu="@OnClose.HasDelegate" style="@(MenuMinWidth is not null ? $"min-width:{MenuMinWidth}" : null)">
         @ChildContent
     </div>
 }
@@ -67,7 +67,8 @@ else
     /// <summary>Puts the focus on the toggle, for a caller that removes the element that had it.</summary>
     public ValueTask FocusToggleAsync() => toggleButton.FocusAsync();
 
-    // The menu element is rendered fresh each time it opens, so it's bound each time. In a dialog, its Escape closes only the menu.
+    // The menu element is rendered fresh each time it opens, so it's bound each time; data-escape-menu keeps an
+    // Escape pressed before that. In a dialog, its Escape closes only the menu.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!ShowMenu)
