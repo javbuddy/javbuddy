@@ -58,6 +58,13 @@
 .actor-photos-timeline.no-headings { padding-top: 0; }
 .no-headings .actor-photos-timeline-section { margin-bottom: 0; }
 
+.actor-photos-timeline { position: relative; }
+
+.actor-photos-top-rows {
+    position: absolute;
+    inset: 0 0 auto;
+}
+
 /* A collapsed grid (MaxRows): also cut by the CSS, for the prerender, which doesn't know where the rows break. Its
    rows don't change while the user scrolls, so scroll anchoring can stay on. */
 .actor-photos-timeline.is-limited { overflow-anchor: auto; }

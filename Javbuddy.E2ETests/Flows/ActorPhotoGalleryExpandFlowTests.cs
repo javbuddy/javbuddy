@@ -46,12 +46,6 @@ public class ActorPhotoGalleryExpandFlowTests(E2EFixture fixture)
     [InlineData(40)] // the filmography restores the page's scroll position
     public Task Reload_KeepsTheGalleryExpanded_AndThePlace(int movies) => WithGalleryAsync(async page =>
     {
-        const string topPhoto = """
-            () => {
-                const tile = [...document.querySelectorAll('.actor-photo-gallery .actor-photo-tile')].find(t => t.getBoundingClientRect().top >= 0);
-                return `${tile.querySelector('img').dataset.src} at ${Math.round(tile.getBoundingClientRect().top)}`;
-            }
-            """;
         await ExpandAsync(page);
         var expanded = await GridHeightAsync(page);
         foreach (var position in new[] { 0.6, 0.2 })
@@ -59,14 +53,14 @@ public class ActorPhotoGalleryExpandFlowTests(E2EFixture fixture)
             await ScrollInGalleryAsync(page, position);
             await WaitForTilesOnScreenAsync(page);
             await page.WaitForTimeoutAsync(600); // The place is saved every 250 ms.
-            var left = await page.EvaluateAsync<string>(topPhoto);
+            var left = await page.EvaluateAsync<string>(TopPhoto);
 
             await page.ReloadAsync();
             await page.Locator(".actor-photos-timeline[data-grid-running]").WaitForAsync();
             await page.WaitForTimeoutAsync(300);
 
             Assert.Equal(expanded, await GridHeightAsync(page), 1.0);
-            Assert.Equal(left, await page.EvaluateAsync<string>(topPhoto));
+            Assert.Equal(left, await page.EvaluateAsync<string>(TopPhoto));
         }
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Show fewer photos" }).ClickAsync();
@@ -76,6 +70,40 @@ public class ActorPhotoGalleryExpandFlowTests(E2EFixture fixture)
         await page.Locator(".actor-photos-timeline[data-grid-running]").WaitForAsync();
         await Expect(page.Locator(".actor-photo-gallery .is-limited")).ToHaveCountAsync(1);
     }, movies: movies);
+
+    // From one actor's page to another the circuit stays, unlike on the way to any other page.
+    [Fact]
+    public async Task GoingBackFromAnotherActor_KeepsTheGalleryExpanded_AndThePlace()
+    {
+        var other = await DbSeeding.SeedActorAsync(fixture.DbFactory, "GalleryOther");
+        await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, other.Id, 60, [(Guid.NewGuid(), 1)]);
+        try
+        {
+            await WithGalleryAsync(async page =>
+            {
+                await ExpandAsync(page);
+                await ScrollInGalleryAsync(page, 0.6);
+                await WaitForTilesOnScreenAsync(page);
+                await page.WaitForTimeoutAsync(600); // The place is saved every 250 ms.
+                var left = await page.EvaluateAsync<string>(TopPhoto);
+
+                await page.EvaluateAsync("Blazor.navigateTo('/actors/GalleryOther')");
+                await Expect(page.Locator(".actor-photo-count")).ToHaveTextAsync("(60)");
+                await page.Locator(".actor-photo-gallery .is-limited[data-grid-running]").WaitForAsync();
+                await page.WaitForTimeoutAsync(600);
+                await page.GoBackAsync();
+
+                await Expect(page.Locator(".actor-photo-count")).ToHaveTextAsync($"({PhotoCount})");
+                await Expect(page.Locator(".actor-photo-gallery .actor-photos-timeline:not(.is-limited)")).ToHaveCountAsync(1);
+                await page.WaitForFunctionAsync($"left => ({TopPhoto})() === left", left, new() { Timeout = 5000 });
+            }, movies: 40);
+        }
+        finally
+        {
+            await using var db = await fixture.DbFactory.CreateDbContextAsync();
+            await db.Actors.Where(a => a.Id == other.Id).ExecuteDeleteAsync();
+        }
+    }
 
     // Creating an album selects it, and an empty selection removes the grid. Back in All there is a new one.
     [Fact]
@@ -187,6 +215,13 @@ public class ActorPhotoGalleryExpandFlowTests(E2EFixture fixture)
             await db.Actors.Where(a => a.Id == actor.Id).ExecuteDeleteAsync();
         }
     }
+
+    private const string TopPhoto = """
+        () => {
+            const tile = [...document.querySelectorAll('.actor-photo-gallery .actor-photo-tile')].find(t => t.getBoundingClientRect().top >= 0);
+            return tile && `${tile.querySelector('img').dataset.src} at ${Math.round(tile.getBoundingClientRect().top)}`;
+        }
+        """;
 
     private static Task WaitUntilMeasuredAsync(IPage page) =>
         page.Locator(".actor-photo-gallery .actor-photos-timeline[data-window-top]").WaitForAsync();

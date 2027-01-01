@@ -155,6 +155,8 @@ else
     // Every photo there is, unfiltered (the header count and the empty state); the filtered list is queried from the service.
     private int? totalPhotoCount;
     private int queryVersion;
+    // Only the prerender's first photos are shown, until the list has loaded.
+    private bool listIsPartial;
     private List<ActorWithPhotoCountSummary>? actorsWithPhotos;
     private string textFilter = "";
     private Debouncer? textFilterDebouncer;
@@ -198,6 +200,7 @@ else
             ApplyPhotos(first.Photos);
             photoGroups = [.. photoGroups.Zip(first.GroupCounts, (group, count) => group with { Count = count })];
             totalPhotoCount = first.Total;
+            listIsPartial = true;
         }
 
         await LoadDataAsync();
@@ -324,13 +327,21 @@ else
         ApplyPhotos(sort == "random"
             ? [.. photos.OrderBy(p => HashCode.Combine(p.Id, randomSeed))]
             : [.. photos], resetPosition);
+        listIsPartial = false;
         StateHasChanged();
         return true;
     }
 
     private void ApplyPhotos(List<GlobalActorPhotoItem> photos, bool resetPosition = true)
     {
+        var shownPhotoId = ActiveLightboxPhoto?.Id;
         FilteredPhotos = photos;
+        if (!resetPosition && shownPhotoId is not null)
+        {
+            // The viewer stays on its photo. If that is gone, the one that took its place is shown, or the last one.
+            var index = photos.FindIndex(photo => photo.Id == shownPhotoId);
+            activeLightboxIndex = index >= 0 ? index : Math.Min(activeLightboxIndex, photos.Count - 1);
+        }
         if (resetPosition)
         {
             // A new query result can reorder or drop the open photo, so the lightbox closes with it, and so does the
@@ -425,6 +436,14 @@ else
                 activeLightboxIndex = Math.Clamp(activeLightboxIndex, 0, photos.Count - 1);
             }
         }, Logger, e => error = e, "Could not delete the photo");
+        if (deleted && listIsPartial)
+        {
+            // The delete dropped the query for the rest of the list.
+            await UiGuard.RunAsync(async () =>
+            {
+                if (await RebuildPhotosAsync(resetPosition: false) && !HasActiveFilters) totalPhotoCount = FilteredPhotos.Count;
+            }, Logger, e => error = e, "The photo was deleted, but the list of photos could not be reloaded");
+        }
         if (deleted)
         {
             // The photo is gone by now, so a filter list that fails to reload gets a message of its own.

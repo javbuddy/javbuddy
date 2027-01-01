@@ -1,6 +1,6 @@
 @using System.Globalization
-@using System.Text.Json
 @using Javbuddy.Models
+@using Javbuddy.Services.Infrastructure
 @inject IActorPhotoService PhotoService
 @inject ILogger<ActorPhotoGallery> Logger
 @inject IServiceProvider ServiceProvider
@@ -75,11 +75,11 @@
         }
         else
         {
-            <ActorPhotoGrid @key="@($"photos-{ActorId}")"
+            <ActorPhotoGrid @key="@($"photos-{gridVersion}")"
                             Groups="photoGroups"
                             InitialView="savedView?.View"
-                            ViewCookie="@ViewCookieName"
-                            ViewScope="@ActorId.ToString(CultureInfo.InvariantCulture)"
+                            ViewCookie="@(IsLinkedAlbum ? null : ViewCookieName)"
+                            ViewScope="@ViewScope(ActorId, activeAlbumId, showUncategorized)"
                             ListKey="(ActorId, activeAlbumId, showUncategorized)"
                             MaxRows="@(isGalleryExpanded ? null : CollapsedRows)"
                             InitialPhotoCount="@(isGalleryExpanded && activeAlbumId is not null ? filteredPhotos.Count : InitialPhotoCount)"
@@ -191,30 +191,45 @@
             activeAlbumId = null;
             pendingAlbumId = InitialAlbumId;
             showUncategorized = false;
-            savedView = ReadSavedView();
-            isGalleryExpanded = savedView is not null;
+            savedView = null;
+            isGalleryExpanded = false;
+            gridVersion++;
+            TakeSavedView();
             pendingDelete = null;
             CloseLightbox();
-            if (!handoverTaken && PrerenderedGallery is { } handed && handed.ActorId == ActorId)
-            {
-                handoverTaken = true;
-                reloadVersion++;
-                gallery = handed.Gallery;
-                galleryLoadedFor = ActorId;
-                OpenPendingAlbum();
-                ApplyFilter();
-                return;
-            }
+            if (TakeHandedOverGallery()) return;
             await ReloadAsync();
             if (!RendererInfo.IsInteractive && galleryLoadedFor == ActorId)
             {
-                var handover = new PhotoGalleryHandover(ActorId, gallery);
-                PrerenderedGallery = JsonSerializer.SerializeToUtf8Bytes(handover, JsonSerializerOptions.Web).Length <= HandoverBudgetBytes
-                    ? handover
-                    : null;
+                PrerenderedGallery = PersistedPhotoGallery.From(ActorId, gallery).ToBytes();
                 PrerenderedView = new(ActorId, savedView is null ? null : savedView with { GridHeight = GridHeight(savedView.View.Metrics) });
             }
+            return;
         }
+
+        // Going from one actor's page to another keeps the circuit, and the prerender's state can then arrive one
+        // parameter update after the actor.
+        if (!RendererInfo.IsInteractive) return;
+        if (GalleryLoading) TakeHandedOverGallery();
+        if (!savedViewSettled && TakeSavedView() && !GalleryLoading)
+        {
+            OpenFirstSelection();
+            ApplyFilter();
+        }
+    }
+
+    // Shows the gallery the prerender handed over, if it is this actor's.
+    private bool TakeHandedOverGallery()
+    {
+        if (handoverTaken || CompressedJson.FromHandoverBytes<PersistedPhotoGallery>(PrerenderedGallery, Logger) is not { } handed
+            || handed.ActorId != ActorId) return false;
+        handoverTaken = true;
+        reloadVersion++;
+        gallery = handed.ToGallery();
+        galleryLoadedFor = ActorId;
+        OpenFirstSelection();
+        ApplyFilter();
+        return true;
     }
 
     // One cookie for every actor: it holds the last gallery left expanded.
@@ -231,17 +246,51 @@
     public sealed record PhotoGalleryViewHandover(int ActorId, SavedGalleryView? Saved);
 
     /// <param name="View">The part of the grid on screen.</param>
+    /// <param name="AlbumId">The album that was shown.</param>
+    /// <param name="Uncategorized">Whether the photos without an album were.</param>
     /// <param name="GridHeight">The grid's whole height, for while its photos load again.</param>
-    public sealed record SavedGalleryView(ActorPhotoGridView View, double GridHeight);
+    public sealed record SavedGalleryView(ActorPhotoGridView View, int? AlbumId, bool Uncategorized, double GridHeight);
 
-    private SavedGalleryView? ReadSavedView()
+    // Whether this actor's saved view is known, or too late because the user has changed what is shown.
+    private bool savedViewSettled;
+
+    // A new one makes a new grid, which starts at savedView.
+    private int gridVersion;
+
+    // Opened by a link, so it isn't what a later visit without the link should show.
+    private bool IsLinkedAlbum => activeAlbumId is not null && activeAlbumId == InitialAlbumId;
+
+    private static string ViewScope(int actorId, int? albumId, bool uncategorized) => string.Create(CultureInfo.InvariantCulture,
+        $"{actorId}{(uncategorized ? ".uncategorized" : albumId is { } id ? $".{id}" : "")}");
+
+    // Expands the gallery when this actor's was left expanded. Returns whether it was.
+    private bool TakeSavedView()
     {
         // An album opened by a link has its own start.
-        if (InitialAlbumId is not null) return null;
-        if (RendererInfo.IsInteractive) return PrerenderedView is { } handed && handed.ActorId == ActorId ? handed.Saved : null;
-        var view = ActorPhotoGridView.Read(
-            ServiceProvider.GetService<IHttpContextAccessor>(), ViewCookieName, ActorId.ToString(CultureInfo.InvariantCulture));
-        return view is null ? null : new SavedGalleryView(view, 0);
+        var view = InitialAlbumId is not null ? null
+            : !RendererInfo.IsInteractive ? ReadViewCookie()
+            : PrerenderedView is { } handed && handed.ActorId == ActorId ? handed.Saved
+            : null;
+        savedViewSettled = InitialAlbumId is not null || !RendererInfo.IsInteractive || PrerenderedView?.ActorId == ActorId;
+        if (view is null) return false;
+        savedView = view;
+        isGalleryExpanded = true;
+        gridVersion++;
+        return true;
+    }
+
+    private SavedGalleryView? ReadViewCookie()
+    {
+        if (ActorPhotoGridView.Read(ServiceProvider.GetService<IHttpContextAccessor>(), ViewCookieName) is not var (scope, view)) return null;
+        var parts = scope.Split('.');
+        if (parts[0] != ActorId.ToString(CultureInfo.InvariantCulture)) return null;
+        return parts switch
+        {
+            [_] => new(view, null, false, 0),
+            [_, "uncategorized"] => new(view, null, true, 0),
+            [_, var album] when int.TryParse(album, NumberStyles.None, CultureInfo.InvariantCulture, out var albumId) => new(view, albumId, false, 0),
+            _ => null
+        };
     }
 
     protected override void OnAfterRender(bool firstRender)
@@ -254,15 +303,10 @@
     // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
     private bool handoverTaken;
 
-    /// <summary>The prerender's albums and photo list, handed to the interactive render so it doesn't query them again.</summary>
+    /// <summary>The prerender's albums and photos (a <see cref="PersistedPhotoGallery"/>), so the interactive render doesn't
+    /// query them again.</summary>
     [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
-    public PhotoGalleryHandover? PrerenderedGallery { get; set; }
-
-    // Shares the page's persisted-state blob (and the circuit's 128 KB start message, see Program.cs) with Actor
-    // Detail's header: a gallery of more than about 240 photos is loaded again behind the section's frame instead.
-    private const int HandoverBudgetBytes = 32 * 1024;
-
-    public sealed record PhotoGalleryHandover(int ActorId, ActorPhotoGalleryData Gallery);
+    public byte[]? PrerenderedGallery { get; set; }
 
     // Bumped by every reload, so one that was overtaken (another actor, a newer reload) is dropped when it lands.
     private int reloadVersion;
@@ -277,7 +321,7 @@
         var shownPhotoId = ActiveLightboxPhoto?.Id;
         gallery = loaded;
         galleryLoadedFor = actorId;
-        OpenPendingAlbum();
+        OpenFirstSelection();
         if (SelectionIsGone)
         {
             // Also closes the viewer, which has no photo of the selection left to show.
@@ -301,8 +345,25 @@
         ? new JustifiedGridLayout([filteredPhotos.Select(photo => photo.AspectRatio)], metrics).TotalHeight
         : 0;
 
-    private void OpenPendingAlbum()
+    // What a gallery that has just loaded shows first: the album of the link, or what was shown when the user left it.
+    private void OpenFirstSelection()
     {
+        if (savedView is { } saved)
+        {
+            var savedAlbum = gallery.Albums.FirstOrDefault(candidate => candidate.Id == saved.AlbumId);
+            if (saved.Uncategorized ? UncategorizedCount == 0 : saved.AlbumId is not null && savedAlbum is null)
+            {
+                // It's gone by now.
+                savedView = null;
+                isGalleryExpanded = false;
+                return;
+            }
+            activeAlbumId = savedAlbum?.Id;
+            renameAlbumName = savedAlbum?.Name ?? string.Empty;
+            showUncategorized = saved.Uncategorized;
+            return;
+        }
+
         var album = gallery.Albums.FirstOrDefault(candidate => candidate.Id == pendingAlbumId);
         pendingAlbumId = null;
         if (album is null) return;
@@ -327,6 +388,7 @@
 
     private void ShowAll()
     {
+        savedViewSettled = true;
         activeAlbumId = null;
         showUncategorized = false;
         renameAlbumName = string.Empty;
@@ -336,6 +398,7 @@
 
     private void ShowUncategorized()
     {
+        savedViewSettled = true;
         activeAlbumId = null;
         showUncategorized = true;
         renameAlbumName = string.Empty;
@@ -345,6 +408,7 @@
 
     private void SelectAlbum(ActorPhotoAlbumSummary album)
     {
+        savedViewSettled = true;
         if (activeAlbumId == album.Id)
         {
             ShowAll();
@@ -369,15 +433,19 @@
     {
         var photos = gallery.Photos.Where(photo =>
             showUncategorized ? photo.AlbumId is null : activeAlbumId is null || photo.AlbumId == activeAlbumId);
-        // An album is viewed like a photobook, page 1 first, so it keeps upload order; the
-        // All/Uncategorized views stay newest first, as the service returns them.
+        // An album is viewed like a photobook, page 1 first, so it is in upload order; the service returns the photos
+        // newest first, as the All/Uncategorized views show them.
         filteredPhotos = activeAlbumId is null
             ? photos.ToList()
-            : photos.OrderBy(photo => photo.UploadedAt).ThenBy(photo => photo.Id).ToList();
+            : photos.Reverse().ToList();
         photoGroups = [new ActorPhotoGroup(null, filteredPhotos)];
     }
 
-    private void ToggleGalleryExpansion() => isGalleryExpanded = !isGalleryExpanded;
+    private void ToggleGalleryExpansion()
+    {
+        savedViewSettled = true;
+        isGalleryExpanded = !isGalleryExpanded;
+    }
 
     private void ToggleAlbumEditor() => showAlbumEditor = !showAlbumEditor;
 

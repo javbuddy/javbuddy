@@ -12,7 +12,7 @@ public sealed record PersistedFilmography(
     string RouteName, List<MoviesPersistedState.PersistedMovie> Movies, int Start, MovieStatusCounts Counts, List<string> DownloadingCodes)
 {
     /// <summary>What <see cref="ToBytes"/> may come to. It shares the circuit's 128 KB start message (Program.cs) with
-    /// the page's header and the photo gallery's 32 KB of JSON, and base64 encoding along the way more than doubles it.</summary>
+    /// the page's header and the photo gallery's 24 KB, and base64 encoding along the way more than doubles it.</summary>
     public const int BudgetBytes = 20 * 1024;
 
     public static PersistedFilmography From(string routeName, ActorFilmographyWindow window, IReadOnlySet<string> downloadingCodes) => new(

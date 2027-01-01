@@ -5,6 +5,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -872,5 +873,30 @@ public class ActorPhotosTests : InteractiveBunitContext
         pending.SetResult(new List<ActorWithPhotoCountSummary>());
 
         cut.WaitForAssertion(() => Assert.EndsWith("/ 300", cut.Find(".gallery-index").TextContent.Trim()));
+    }
+
+    // The delete drops the query for the rest of the list, so it has to be asked for again.
+    [Fact]
+    public async Task ADeleteWhileTheListLoads_StillLoadsTheWholeList()
+    {
+        var photos = Enumerable.Range(1, 300)
+            .Select(id => new GlobalActorPhotoItem(id, 1, "Actor", null, null, 1, new DateTime(2026, 12, 1).AddMinutes(-id))).ToList();
+        var loading = new TaskCompletionSource<IReadOnlyList<GlobalActorPhotoItem>>();
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>()).Returns(new List<ActorWithPhotoCountSummary>());
+        photoService.GetGlobalPhotosAsync(Arg.Any<GlobalPhotoFilter>(), Arg.Any<CancellationToken>())
+            .Returns(loading.Task, Task.FromResult<IReadOnlyList<GlobalActorPhotoItem>>([.. photos.Where(p => p.Id != 4)]));
+        photoService.DeletePhotoAsync(1, 4, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        var first = CompressedJson.ToHandoverBytes(new ActorPhotos.ActorPhotosFirstScreen([.. photos.Take(120)], [300], 300));
+        ComponentFactories.Add(() => new ActorPhotos { PrerenderedFirstScreen = first });
+        var cut = Render<ActorPhotos>();
+
+        cut.FindAll(".actor-photo-tile")[3].Click();
+        cut.Find(".gallery-topbar-actions button.btn-outline-danger").Click();
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+        loading.SetResult(photos);
+
+        cut.WaitForAssertion(() => Assert.Equal("4 / 299", cut.Find(".gallery-index").TextContent.Trim()));
+        Assert.Equal("Photos (299)", cut.Find("h1").TextContent.Trim());
+        Assert.Equal("(299)", cut.Find(".actor-photos-timeline-count").TextContent);
     }
 }

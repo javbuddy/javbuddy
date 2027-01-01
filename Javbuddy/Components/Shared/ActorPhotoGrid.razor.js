@@ -56,6 +56,7 @@ export function init(id, container, dotNetRef) {
         path: location.pathname,
         // The cookie to write for the view last seen, and the timer that does.
         view: null,
+        wasWhole: false,
         viewTimer: 0,
         onPageHide: null,
     };
@@ -167,14 +168,16 @@ async function sync(current) {
 }
 
 // Keeps where the user is in the cookie the server reads on the next page load (ActorPhotoGridView.Read), at most every
-// SAVE_INTERVAL_MS. A grid cut to its first rows only takes its own view back out of it.
+// SAVE_INTERVAL_MS. A grid the user cuts to its first rows takes its own view back out of it; one that starts that way may
+// only be waiting for that view.
 function rememberView(current) {
     const { viewCookie, viewScope, windowTop } = current.container.dataset;
     if (!viewCookie || location.pathname !== current.path) return;
     if (current.container.classList.contains('is-limited')) {
-        if (!document.cookie.split('; ').some(c => c.startsWith(`${viewCookie}=${viewScope}:`))) return;
+        if (!current.wasWhole || !document.cookie.split('; ').some(c => c.startsWith(`${viewCookie}=${viewScope}:`))) return;
         current.view = `${viewCookie}=;path=/;max-age=0;samesite=lax`;
     } else {
+        current.wasWhole = true;
         if (windowTop === undefined || !current.confirmedMetrics) return;
         const numbers = [...current.confirmedMetrics, viewportTop(current), window.innerHeight];
         current.view = `${viewCookie}=${viewScope}:${numbers.map(n => Number(n.toFixed(3))).join(':')};path=/;samesite=lax`;

@@ -100,9 +100,17 @@ public class ActorPhotoGridTests : BunitContext
             .Add(x => x.Alt, (_, index) => $"Photo {index + 1}"));
 
         Assert.Equal(1000 * Row, TotalHeight(cut), 3);
-        Assert.InRange(FirstId(cut), 1900, 2000);
-        Assert.InRange(cut.FindAll(".actor-photo-tile").Count, 10, 200);
+        // A page opened at its top has photos there too, until the browser has said where it is.
+        Assert.Equal(20, cut.FindAll(".actor-photos-top-rows .actor-photo-tile").Count);
+        Assert.Equal(1, FirstId(cut));
+        var rows = cut.FindAll(".actor-photos-timeline-section .actor-photo-tile-img");
+        Assert.InRange(rows.Count, 10, 200);
+        Assert.Contains(rows, img => img.GetAttribute("data-src") == "/actor-photo/2001/thumb");
         Assert.Equal("900:0:0:220", cut.Find(".actor-photos-timeline").GetAttribute("data-metrics"));
+
+        cut.InvokeAsync(() => cut.Instance.SetViewport(1, 0, 900));
+        Assert.Empty(cut.FindAll(".actor-photos-top-rows"));
+        Assert.Equal(1, FirstId(cut));
     }
 
     [Fact]
@@ -119,19 +127,20 @@ public class ActorPhotoGridTests : BunitContext
 
     [Theory]
     [InlineData("7:900:0:0.5:220:-12.25:800", true)]
-    [InlineData("8:900:0:0.5:220:-12.25:800", false)] // another actor's
+    [InlineData("7:900:0:0.5:0:-12.25:800", false)]
+    [InlineData("7:900:0:0.5:220:1e308:800", false)]
     [InlineData("7:900:0:0.5:220:-12.25", false)]
     [InlineData("7:900:0:0.5:220:NaN:800", false)]
     [InlineData("7:900:0:0.5:220:x:800", false)]
     [InlineData("7", false)]
     [InlineData("", false)]
-    public void TheSavedView_IsReadForItsOwnGridOnly(string cookie, bool isRead)
+    public void TheSavedView_IsReadUnlessItCantBeOne(string cookie, bool isRead)
     {
         var http = new DefaultHttpContext();
         http.Request.Headers.Cookie = $"view={cookie}";
 
-        var view = ActorPhotoGridView.Read(new HttpContextAccessor { HttpContext = http }, "view", "7");
+        var view = ActorPhotoGridView.Read(new HttpContextAccessor { HttpContext = http }, "view");
 
-        Assert.Equal(isRead ? new ActorPhotoGridView(new(900, 0, 0.5, 220), -12.25, 800) : null, view);
+        Assert.Equal(isRead ? ("7", new ActorPhotoGridView(new(900, 0, 0.5, 220), -12.25, 800)) : null, view);
     }
 }

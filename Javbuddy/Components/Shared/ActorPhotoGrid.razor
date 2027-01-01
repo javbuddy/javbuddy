@@ -29,6 +29,13 @@ else
          data-window-bottom="@(window is null ? null : Px(window.Bottom))"
          data-total-height="@(layout is null ? null : Px(ShownHeight(layout)))">
         <div class="actor-photos-spacer" style="height: @Px(window?.SpaceAbove ?? 0)px;" aria-hidden="true"></div>
+        @if (topRows is not null)
+        {
+            @* Over the space reserved for the rows left out. *@
+            <div class="actor-photos-justified-grid actor-photos-top-rows is-cut">
+                @Tiles(topRows)
+            </div>
+        }
         @foreach (var section in renderedSections)
         {
             <section class="actor-photos-timeline-section" @key="@(section.Group.Heading ?? "")">
@@ -41,21 +48,7 @@ else
                 }
                 <div class="actor-photos-justified-grid @(section.IsCut ? "is-cut" : "")"
                      style="padding-top: @Px(section.SpaceAbove)px; padding-bottom: @Px(section.SpaceBelow)px;">
-                    @for (var i = 0; i < section.Count; i++)
-                    {
-                        var index = section.Start + i;
-                        var photo = section.Group.Photos[index];
-                        <button type="button" class="actor-photo-tile"
-                             @key="photo.Id"
-                             style="--ar: @(photo.AspectRatio.ToString("0.####", CultureInfo.InvariantCulture)); @(section.Tiles is null ? null : FlexBasis(section.Tiles[i]))"
-                             @onclick="() => OnPhotoClick.InvokeAsync(photo)">
-                            <img class="actor-photo-tile-img"
-                                 data-src="@($"/actor-photo/{photo.Id}/thumb")"
-                                 alt="@Alt(photo, index)"
-                                 decoding="async" />
-                            <AnimatedPhotoOverlay Src="@($"/actor-photo/{photo.Id}/original")" Kind="photo.MediaKind" />
-                        </button>
-                    }
+                    @Tiles(section)
                 </div>
             </section>
         }
@@ -69,6 +62,27 @@ else
 }
 
 @code {
+    // One fragment for all of a section's tiles: the keys only match tiles within the same one, and a tile that is made
+    // anew when the window moves would lose its photo.
+    private RenderFragment Tiles(RenderedSection section) =>
+        @<text>
+            @for (var i = 0; i < section.Count; i++)
+            {
+                var index = section.Start + i;
+                var photo = section.Group.Photos[index];
+                <button type="button" class="actor-photo-tile"
+                     @key="photo.Id"
+                     style="--ar: @(photo.AspectRatio.ToString("0.####", CultureInfo.InvariantCulture)); @(section.Tiles is null ? null : FlexBasis(section.Tiles[i]))"
+                     @onclick="() => OnPhotoClick.InvokeAsync(photo)">
+                    <img class="actor-photo-tile-img"
+                         data-src="@($"/actor-photo/{photo.Id}/thumb")"
+                         alt="@Alt(photo, index)"
+                         decoding="async" />
+                    <AnimatedPhotoOverlay Src="@($"/actor-photo/{photo.Id}/original")" Kind="photo.MediaKind" />
+                </button>
+            }
+        </text>;
+
     /// <summary>The photos, group by group; null while they load, which shows an empty section. Laid out again only when
     /// this is another object, so keep the list until the photos change. Groups either all have a heading or none has,
     /// and no two have the same one.</summary>
@@ -125,6 +139,9 @@ else
     private JustifiedGridLayout? layout;
     private JustifiedGridWindow? window;
     private IReadOnlyList<RenderedSection> renderedSections = [];
+    // The first rows, when InitialView starts further down: a page opened at its top (a new tab) shows them until the
+    // browser has reported where it is.
+    private RenderedSection? topRows;
     // The part of the grid on screen, from its top, as the browser last reported it.
     private double viewportTop;
     private double viewportHeight;
@@ -172,6 +189,15 @@ else
         }
         shown = (Groups, MaxRows, InitialPhotoCount);
         RebuildWindow();
+        if (startsAtView) topRows = TopRows();
+    }
+
+    private RenderedSection? TopRows()
+    {
+        if (HasHeadings || layout is null || window is not { Sections: [{ Start: > 0 } first, ..] }) return null;
+        var rows = layout.Slice(0, viewportHeight).Sections[0];
+        if (rows.Count > first.Start) rows = rows with { Count = first.Start };
+        return new(Groups![0], 0, rows.Count, 0, 0, true, layout.TilesOf(rows));
     }
 
     private JustifiedGridLayout? CreateLayout() => metrics is { } measured && Groups is not null
@@ -182,6 +208,7 @@ else
 
     private void RebuildWindow()
     {
+        topRows = null;
         if (layout is null || Groups is null)
         {
             window = null;
