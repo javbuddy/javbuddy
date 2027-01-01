@@ -139,7 +139,7 @@ public sealed class ActorImageCacheService(
         }
         catch (UnconvertibleImageException ex)
         {
-            logger.LogWarning("No portrait of actor {ActorId} can be converted: {Reason}", actorId, ex.Message);
+            logger.LogWarning("Can't convert the portrait of actor {ActorId}: {Reason}", actorId, ex.Message);
             unconvertible = true;
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             (thumbPath, fullPath) = await FindStoredPairAsync(db, actorId, ct);
