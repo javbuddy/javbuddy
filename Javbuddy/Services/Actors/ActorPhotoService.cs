@@ -677,10 +677,9 @@ public sealed class ActorPhotoService(
                 : await dataStore.ReadAsync(sourceStorageId, photo.SourceExtension, ct);
             // What is stored can be a copy of the truncated file itself (StoredCacheCopy), which would only be converted into the
             // same broken picture.
-            if (sourceBytes is not null && !(truncated && WebPFile.IsTruncated(sourceBytes, sourceBytes.Length)))
+            if (sourceBytes is not null && !(truncated && WebPFile.IsTruncated(sourceBytes, sourceBytes.Length))
+                && await TryConvertOriginalAsync(photoId, sourceBytes, ct) is var (thumbBytes, fullBytes))
             {
-                var (thumbBytes, fullBytes) = await ImageConversionGate.RunAsync(() => ImageConverter.ConvertBytesToBothWebP(
-                    sourceBytes, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
                 await WriteAsync(photo.ThumbStorageId, thumbBytes, ct);
                 await WriteAsync(photo.FullStorageId, fullBytes, ct);
                 if (truncated) logger.LogInformation("The cached files of photo {PhotoId} were incomplete; converted them again from its original", photoId);
@@ -714,6 +713,22 @@ public sealed class ActorPhotoService(
         }
 
         return (thumbExists ? thumbPath : null, fullExists ? fullPath : null);
+    }
+
+    /// <summary>Null when a stored original can't be converted, so that the caller makes do with what is still cached: it was
+    /// damaged in the store, or has too many pixels and was added by a version that didn't check uploads for that.</summary>
+    private async Task<(byte[] ThumbBytes, byte[] FullBytes)?> TryConvertOriginalAsync(int photoId, byte[] sourceBytes, CancellationToken ct)
+    {
+        try
+        {
+            return await ImageConversionGate.RunAsync(() => ImageConverter.ConvertBytesToBothWebP(
+                sourceBytes, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
+        }
+        catch (InvalidOperationException ex)
+        {
+            logger.LogWarning("Can't convert the original of photo {PhotoId}: {Reason}", photoId, ex.Message);
+            return null;
+        }
     }
 
     public async Task<IReadOnlyList<ActorPhoto>> ListForDeletionAsync(AppDbContext db, int actorId, CancellationToken ct = default) =>

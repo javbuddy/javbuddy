@@ -364,7 +364,7 @@ public static class ApiActorPhotoOperations
         {
             if (await photos.GetPhotoBytesAsync(actorId, id, ct) is not { } photoBytes)
             {
-                return ApiError.Unprocessable("The photo's image file is missing.");
+                return ApiError.Unprocessable("The photo's image file is missing or can't be read.");
             }
             imageBytes = photoBytes;
         }
