@@ -25,12 +25,14 @@ public static class McpToolResults
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    /// <summary>The value, and <paramref name="summary"/> as one line, whatever names are in it: a title with a line break can't
+    /// add a line of its own. The names are also cut, with <see cref="McpSummary.Name"/>, where the summary is built.</summary>
     public static CallToolResult Ok<T>(T value, string summary)
     {
         var structured = JsonSerializer.SerializeToElement(value, TextOptions);
         return new()
         {
-            Content = [new TextContentBlock { Text = summary }, new TextContentBlock { Text = structured.GetRawText() }],
+            Content = [new TextContentBlock { Text = McpSummary.OneLine(summary) }, new TextContentBlock { Text = structured.GetRawText() }],
             StructuredContent = structured,
         };
     }
@@ -61,7 +63,7 @@ public static class McpToolResults
         return new()
         {
             IsError = true,
-            Content = [new TextContentBlock { Text = OneLine(text) }],
+            Content = [new TextContentBlock { Text = McpSummary.OneLine(text) }],
         };
     }
 
@@ -69,22 +71,10 @@ public static class McpToolResults
     public static CallToolResult From<T>(ApiOutcome<T> outcome, Func<T, string> summary) =>
         !outcome.IsSuccess ? Error(outcome.Error) : Ok(outcome.Value, summary(outcome.Value));
 
-    /// <summary>A page as <see cref="Ok{T}"/>, summarized as "n of total <paramref name="what"/>".</summary>
+    /// <summary>A page as <see cref="Ok{T}"/>, summarized as "n of total movies"; <paramref name="what"/> is one item
+    /// ("movie").</summary>
     public static CallToolResult FromPage<T>(ApiOutcome<Page<T>> outcome, string what) =>
-        From(outcome, page => $"{page.Items.Count} of {page.Total} {what} (from {page.Skip}).");
-
-    /// <summary>The text with each control character, line break and invisible character that changes the reading
-    /// direction as a space: names and codes in an error are the caller's or a website's.</summary>
-    private static string OneLine(string text) => string.Create(text.Length, text, static (span, source) =>
-    {
-        for (var i = 0; i < source.Length; i++)
-        {
-            span[i] = IsUnwanted(source[i]) ? ' ' : source[i];
-        }
-    });
-
-    private static bool IsUnwanted(char c) =>
-        char.IsControl(c) || c is '\u2028' or '\u2029' or '\u061C' or '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
+        From(outcome, page => $"{page.Items.Count} of {McpSummary.Count(page.Total, what)} (from {page.Skip}).");
 
     public static string Label(ApiErrorKind kind) => kind switch
     {

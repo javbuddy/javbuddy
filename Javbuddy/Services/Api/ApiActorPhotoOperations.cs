@@ -398,7 +398,8 @@ public static class ApiActorPhotoOperations
         {
             return ApiError.ActorNotFound(actorId);
         }
-        await images.DeleteCustomImageAsync(actorId, ct);
-        return await ApiActorOperations.GetDetailAsync(actorId, actors, ct);
+        var changed = await images.DeleteCustomImageAsync(actorId, ct);
+        var actor = await ApiActorOperations.GetDetailAsync(actorId, actors, ct);
+        return actor.IsSuccess ? ApiOutcome.Ok(actor.Value with { Changed = changed }) : actor.Error;
     }
 }

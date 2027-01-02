@@ -20,7 +20,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPost("", AddAsync)
             .WithSummary("Add a movie by code as wanted, looking up its metadata (local library, then javinizer-go)")
-            .WithDescription("A code the library already tracks, matched as in /movies/status, is a 409 whose movieId and matchedCode name the movie. The movie gets the code in its standard form (hrbp511 becomes HRBP-511), so read it from the answer. Other text that isn't a release code is a 400. A movie added without metadata is still added.")
+            .WithDescription("A code the library already tracks, matched as in /movies/status, is a 409 whose movieId and matchedCode name the movie. The movie gets the code in its standard form (hrbp511 becomes HRBP-511), so read it from the answer. Other text that isn't a release code is a 400. A movie added without metadata is still added; metadataFound, metadataSource and metadataError say what was found.")
             .Produces<MovieDetail>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -210,8 +210,11 @@ public static class MovieWriteApiEndpoints
         }
         var id = outcome.Added!.Movie.Id;
         var location = $"{ApiEndpoints.Root}/movies/{id}";
+        var metadata = ApiMappers.ToAddedMetadata(outcome.Added);
         return await ApiMovieOperations.GetDetailAsync(id, details, ct)
-            .ToResultAsync(movie => TypedResults.Created(location, movie));
+            .ToResultAsync(movie => TypedResults.Created(
+                location,
+                movie with { MetadataFound = metadata.Found, MetadataSource = metadata.Source, MetadataError = metadata.Error }));
     }
 
     public static Task<IResult> BulkEditAsync(MovieBulkEditRequest? request, IMovieBulkEditService bulk, ITagService tags, CancellationToken ct) =>
@@ -290,7 +293,7 @@ public static class MovieWriteApiEndpoints
 
     public static Task<IResult> ApplyJavinizerAsync(int id, JavinizerApplyRequest? request, IMovieService movies, IMovieDetailQueryService details, ApiHandoffCache handoffs, CancellationToken ct) =>
         ApiMovieWriteOperations.ApplyJavinizerAsync(id, request?.FetchId, request?.Fields, movies, details, handoffs, ct)
-            .ToResultAsync(TypedResults.Ok);
+            .ToResultAsync(applied => TypedResults.Ok(applied.Movie));
 
     public static Task<IResult> CheckNfoAsync(int id, INfoSyncService nfo, CancellationToken ct) =>
         ApiMovieOperations.GetNfoStatusAsync(id, record: true, nfo, ct).ToResultAsync(TypedResults.Ok);

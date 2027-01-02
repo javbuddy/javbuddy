@@ -57,8 +57,12 @@ public sealed class MovieBulkEditServiceTests : IDisposable
 
         Assert.Null(outcome.ErrorMessage);
         Assert.Equal([second.Id, first.Id, 999], outcome.Results.Select(r => r.MovieId));
-        Assert.True(outcome.Results[0].Success);
-        Assert.True(outcome.Results[1].Success);
+        Assert.All(outcome.Results.Take(2), r =>
+        {
+            Assert.Equal((true, true), (r.Success, r.Changed));
+            Assert.Equal([drama.Id], r.AddedTagIds);
+            Assert.Empty(r.RemovedTagIds);
+        });
         Assert.Equal(new MovieBulkEditResult(999, false, "Movie not found."), outcome.Results[2]);
         Assert.All(await ReadMoviesAsync(), movie =>
         {
@@ -83,7 +87,10 @@ public sealed class MovieBulkEditServiceTests : IDisposable
             [movie.Id],
             new MovieBulkEdit(Status: MovieStatus.Got, IsFavorite: true, AddTagIds: [drama.Id], RemoveTagIds: [comedy.Id]));
 
-        Assert.Equal([new MovieBulkEditResult(movie.Id, true)], outcome.Results);
+        var result = Assert.Single(outcome.Results);
+        Assert.Equal((movie.Id, true, false), (result.MovieId, result.Success, result.Changed));
+        Assert.Empty(result.AddedTagIds);
+        Assert.Empty(result.RemovedTagIds);
         var stored = Assert.Single(await ReadMoviesAsync());
         Assert.Equal(favoritedAt, stored.FavoritedAt);
         Assert.Single(stored.MovieTags);
@@ -99,9 +106,67 @@ public sealed class MovieBulkEditServiceTests : IDisposable
 
         var outcome = await Service().ApplyAsync([movie.Id], new MovieBulkEdit(RemoveTagIds: [drama.Id]));
 
-        Assert.True(Assert.Single(outcome.Results).Success);
+        var result = Assert.Single(outcome.Results);
+        Assert.Equal((true, true), (result.Success, result.Changed));
+        Assert.Equal([drama.Id], result.RemovedTagIds);
+        Assert.Empty(result.AddedTagIds);
         Assert.Empty(Assert.Single(await ReadMoviesAsync()).MovieTags);
         Assert.Equal(1, notifications);
+    }
+
+    /// <summary>Another save gets in first with the same values for one of the movies: that isn't this edit's change.</summary>
+    [Fact]
+    public async Task ApplyAsync_DoesNotCountWhatAnotherSaveChangedFirst()
+    {
+        var first = await SeedAsync(new Movie { Code = "ABC-1" });
+        var second = await SeedAsync(new Movie { Code = "ABC-2" });
+        otherWriter.Do(async () =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            (await db.Movies.SingleAsync(m => m.Id == first.Id)).Status = MovieStatus.Got;
+            await db.SaveChangesAsync();
+        });
+
+        var outcome = await Service().ApplyAsync([first.Id, second.Id], new MovieBulkEdit(Status: MovieStatus.Got));
+
+        Assert.Equal([(first.Id, true, false), (second.Id, true, true)], outcome.Results.Select(r => (r.MovieId, r.Success, r.Changed)));
+        Assert.All(await ReadMoviesAsync(), m => Assert.Equal(MovieStatus.Got, m.Status));
+    }
+
+    /// <summary>A tag a movie only has through its clips, one it has itself, one it had taken off before, a subtag next to its
+    /// parent: adding and then removing what was added, or the other way round, leaves each movie as it was.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplyAsync_UndoneWithTheReturnedIds_RestoresTheMovies(bool removes)
+    {
+        var (own, fromClips, both, other) = (await SeedAsync(new Tag { Name = "Own" }), await SeedAsync(new Tag { Name = "Clips" }), await SeedAsync(new Tag { Name = "Both" }), await SeedAsync(new Tag { Name = "Other" }));
+        var parent = await SeedAsync(new Tag { Name = "Parent" });
+        var subtag = await SeedAsync(new Tag { Name = "Sub", ParentTagId = parent.Id });
+        var tagged = await SeedAsync(new Movie { Code = "ABC-1", MetaGenres = "Both, Own, Parent" });
+        var plain = await SeedAsync(new Movie { Code = "ABC-2" });
+        foreach (var (tag, isOwn, isFromClips) in new[] { (own, true, false), (fromClips, false, true), (both, true, true), (parent, true, false) })
+        {
+            await SeedAsync(new MovieTag { MovieId = tagged.Id, TagId = tag.Id, IsExplicit = isOwn, FromClips = isFromClips });
+        }
+        async Task<List<string>> StateAsync() =>
+            [.. (await ReadMoviesAsync()).SelectMany(m => m.MovieTags.OrderBy(t => t.TagId).Select(t => $"{m.Code} {t.TagId} {t.IsExplicit} {t.FromClips}"))];
+        var before = await StateAsync();
+        int[] tagIds = [own.Id, fromClips.Id, both.Id, other.Id, parent.Id, subtag.Id];
+        var service = Service();
+
+        var outcome = await service.ApplyAsync([tagged.Id, plain.Id], removes ? new MovieBulkEdit(RemoveTagIds: tagIds) : new MovieBulkEdit(AddTagIds: tagIds));
+
+        Assert.NotEqual(before, await StateAsync());
+        Assert.Equal(removes ? [own.Id, both.Id, parent.Id] : [fromClips.Id, other.Id, subtag.Id], outcome.Results[0].AddedTagIds.Concat(outcome.Results[0].RemovedTagIds));
+        Assert.Equal(removes ? [] : tagIds, outcome.Results[1].AddedTagIds);
+        Assert.Equal(!removes, outcome.Results[1].Changed);
+        foreach (var result in outcome.Results.Where(r => r.Changed))
+        {
+            var undone = await service.ApplyAsync([result.MovieId], new MovieBulkEdit(AddTagIds: result.RemovedTagIds, RemoveTagIds: result.AddedTagIds));
+            Assert.True(Assert.Single(undone.Results).Success);
+        }
+        Assert.Equal(before, await StateAsync());
     }
 
     [Fact]
@@ -232,7 +297,7 @@ public sealed class MovieBulkEditServiceTests : IDisposable
         var outcome = await Service().ApplyAsync(ids, new MovieBulkEdit(AddTagIds: [drama.Id]));
 
         Assert.True(otherWriter.Ran);
-        Assert.Equal([new(ids[0], true), delete ? new(ids[1], false, "Movie not found.") : new(ids[1], true), new(ids[2], true)], outcome.Results);
+        AssertTagged(ids, drama.Id, delete ? "Movie not found." : null, outcome.Results);
         var movies = await ReadMoviesAsync();
         Assert.All(movies, m => Assert.Equal("Drama", m.MetaGenres));
         if (!delete) Assert.Equal("Mine", movies[1].MetaTitle);
@@ -251,8 +316,17 @@ public sealed class MovieBulkEditServiceTests : IDisposable
 
         var outcome = await Service().ApplyAsync(ids, new MovieBulkEdit(AddTagIds: [drama.Id]));
 
-        Assert.Equal([new(ids[0], true), new(ids[1], false, OperationResult.ChangedElsewhereMessage), new(ids[2], true)], outcome.Results);
+        AssertTagged(ids, drama.Id, OperationResult.ChangedElsewhereMessage, outcome.Results);
         Assert.Equal(["Drama", null, "Drama"], (await ReadMoviesAsync()).Select(m => m.MetaGenres));
+    }
+
+    /// <summary>Each of the three movies got the tag, except the second when it has an <paramref name="error"/>: what was tried
+    /// on it isn't reported as done.</summary>
+    private static void AssertTagged(int[] ids, int tagId, string? error, IReadOnlyList<MovieBulkEditResult> results)
+    {
+        Assert.Equal([(ids[0], true, null, true), (ids[1], error is null, error, error is null), (ids[2], true, null, true)], results.Select(r => (r.MovieId, r.Success, r.ErrorMessage, r.Changed)));
+        Assert.All(results, r => Assert.Equal(r.Success ? [tagId] : [], r.AddedTagIds));
+        Assert.All(results, r => Assert.Empty(r.RemovedTagIds));
     }
 
     /// <summary>Runs something before every save that changes a movie's tags.</summary>

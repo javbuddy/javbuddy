@@ -30,6 +30,10 @@ public sealed record TagOperationResult(bool Success, string? ErrorMessage = nul
     /// <summary>Set when the tag was created but metadata still won't add it: why.</summary>
     public string? Warning { get; init; }
 
+    /// <summary>Whether <see cref="ITagService.AddTagToMovieAsync"/> gave the movie the tag. False: refused because the
+    /// movie already has it as its own. Null for any other refusal, and for anything but that call.</summary>
+    public bool? Changed { get; init; }
+
     /// <summary><see cref="IgnoreLifted"/> and <see cref="Warning"/> as sentences to put after "Tag created.", with a space
     /// before each; empty when there's nothing to add.</summary>
     public static string CreatedNotes(bool ignoreLifted, string? warning) =>
@@ -40,8 +44,26 @@ public sealed record TagOperationResult(bool Success, string? ErrorMessage = nul
     public static TagOperationResult Duplicate(int existingTagId, string error) => new(false, error, null) { DuplicateOfId = existingTagId };
 }
 
+/// <summary>What <see cref="ITagService.RemoveTagFromMovieAsync"/> did. <paramref name="Changed"/>: this call took the movie's
+/// own tag off it. False for a tag the movie doesn't have, which is refused, and for one it only has through its
+/// clips, which isn't.</summary>
+public sealed record MovieTagRemoval(bool Success, bool Changed, string? ErrorMessage = null) : OperationResult(Success, ErrorMessage);
+
 /// <summary>What an edit of a movie's own tags did: whether it changed the movie, and what of it couldn't be applied.</summary>
-public sealed record MovieTagsEditResult(bool Changed, string? ErrorMessage = null);
+public sealed record MovieTagsEditResult(bool Changed, string? ErrorMessage = null)
+{
+    /// <summary>The tags this edit made the movie's own. One it only had through its clips is among them: taking it off again
+    /// leaves it to the clips.</summary>
+    public IReadOnlyList<int> AddedTagIds { get; init; } = [];
+
+    /// <summary>The movie's own tags this edit took off it, also one the movie keeps through its clips.</summary>
+    public IReadOnlyList<int> RemovedTagIds { get; init; } = [];
+}
+
+/// <summary>What ignoring several tags did: how many were ignored, and each of the others with the reason.</summary>
+public sealed record TagsIgnoredResult(int Ignored, IReadOnlyList<SkippedTag> Skipped);
+
+public sealed record SkippedTag(int Id, string Reason);
 
 public sealed record TagListItem(
     int Id,
@@ -108,9 +130,17 @@ public interface ITagService
     /// <summary>Approves the tags awaiting review among <paramref name="tagIds"/>: how many changed (one already
     /// approved, or an id that names no tag, isn't counted).</summary>
     Task<int> ApproveManyAsync(IReadOnlyList<int> tagIds, CancellationToken ct = default);
-    Task<int> IgnoreManyAsync(IReadOnlyList<int> tagIds, CancellationToken ct = default);
+
+    /// <summary>Ignores the tags, except those with subtags.</summary>
+    Task<TagsIgnoredResult> IgnoreManyAsync(IReadOnlyList<int> tagIds, CancellationToken ct = default);
     Task<TagOperationResult> MergeManyAsync(IReadOnlyList<int> sourceTagIds, int targetTagId, bool createReplacementRule = false, CancellationToken ct = default);
+
+    /// <summary>Makes the tag the movie's own. <see cref="TagOperationResult.Changed"/> tells a movie that already has it from
+    /// any other refusal.</summary>
     Task<TagOperationResult> AddTagToMovieAsync(int movieId, int tagId, CancellationToken ct = default);
+
+    /// <summary>Takes the movie's own tag off it; its clips keep theirs. The answer is a <see cref="MovieTagRemoval"/>, unless
+    /// every try lost to another change.</summary>
     Task<OperationResult> RemoveTagFromMovieAsync(int movieId, int tagId, CancellationToken ct = default);
 
     /// <summary>Adds and removes tags on many movies, with a result per distinct movie id. A tag a movie already has as
@@ -598,16 +628,24 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             .ExecuteUpdateAsync(set => set.SetProperty(t => t.NeedsReview, false), ct);
     }
 
-    public async Task<int> IgnoreManyAsync(IReadOnlyList<int> tagIds, CancellationToken ct = default)
+    public const string SkippedForSubtags = "It has subtags.";
+    public const string SkippedAsGone = "It no longer exists.";
+
+    public async Task<TagsIgnoredResult> IgnoreManyAsync(IReadOnlyList<int> tagIds, CancellationToken ct = default)
     {
-        if (tagIds.Count == 0) return 0;
+        if (tagIds.Count == 0) return new TagsIgnoredResult(0, []);
 
         using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tags = await db.Tags.Include(t => t.Subtags).Where(t => tagIds.Contains(t.Id)).ToListAsync(ct);
         // Do not delete categories that currently have subtags
         var tagsToIgnore = tags.Where(t => t.Subtags.Count == 0).ToList();
-        if (tagsToIgnore.Count == 0) return 0;
+        var found = tags.Select(t => t.Id).ToHashSet();
+        var skipped = tagIds.Distinct()
+            .Except(tagsToIgnore.Select(t => t.Id))
+            .Select(id => new SkippedTag(id, found.Contains(id) ? SkippedForSubtags : SkippedAsGone))
+            .ToList();
+        if (tagsToIgnore.Count == 0) return new TagsIgnoredResult(0, skipped);
 
         // Exact entries don't count, as in IgnoreAsync.
         // In memory, where IgnoreAsync asks the database: names that differ only in the case of a non-ASCII letter are the
@@ -620,7 +658,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
 
         await RemoveTagsAsync(db, tagsToIgnore, ct);
 
-        return tagsToIgnore.Count;
+        return new TagsIgnoredResult(tagsToIgnore.Count, skipped);
     }
 
     private static void AddToIgnoreList(AppDbContext db, Tag tag) =>
@@ -787,7 +825,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         var existing = await db.MovieTags.FirstOrDefaultAsync(mt => mt.MovieId == movieId && mt.TagId == tagId, ct);
         if (existing is { IsExplicit: true })
         {
-            return TagOperationResult.Fail($"\"{tag.Name}\" is already on this movie.");
+            return TagOperationResult.Fail($"\"{tag.Name}\" is already on this movie.") with { Changed = false };
         }
 
         AddOwnTag(db, movieId, tag, existing);
@@ -800,7 +838,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         // tag edit hours/days later).
         await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
-        return TagOperationResult.Ok(tag);
+        return TagOperationResult.Ok(tag) with { Changed = true };
     }
 
     public Task<OperationResult> RemoveTagFromMovieAsync(int movieId, int tagId, CancellationToken ct = default) =>
@@ -817,10 +855,11 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         var link = await db.MovieTags.Include(mt => mt.Tag).FirstOrDefaultAsync(mt => mt.MovieId == movieId && mt.TagId == tagId, ct);
         if (link is null)
         {
-            return OperationResult.Fail("Tag is not on this movie.");
+            return new MovieTagRemoval(false, Changed: false, "Tag is not on this movie.");
         }
 
-        RemoveOwnTag(db, link);
+        var wasOwn = link.IsExplicit;
+        var changed = RemoveOwnTag(db, link) || wasOwn;
         await db.SaveChangesAsync(CancellationToken.None); // see SyncGenresAsync
         await TagNormalization.SyncMetaGenresAsync(db, [movieId]);
         catalog.Dispose();
@@ -829,7 +868,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         // only on the next scheduled Library Rescan.
         await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
-        return OperationResult.Ok();
+        return new MovieTagRemoval(true, changed);
     }
 
     private static string IsAnActorTag(Tag tag) => $"\"{tag.Name}\" is an actor tag: add it to an actor in the movie, not to the movie.";
@@ -928,7 +967,8 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
 
             var links = linksByMovie[movieId].ToDictionary(mt => mt.TagId);
             var errors = new List<string>();
-            var changed = false;
+            var added = new List<int>();
+            var removed = new List<int>();
             foreach (var tagId in addTagIds)
             {
                 var link = links.GetValueOrDefault(tagId);
@@ -938,17 +978,18 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
                 else
                 {
                     links[tagId] = AddOwnTag(db, movieId, tag, link);
-                    changed = true;
+                    added.Add(tagId);
                 }
             }
             foreach (var tagId in removeTagIds)
             {
                 if (links.GetValueOrDefault(tagId) is not { IsExplicit: true } link) continue;
                 if (RemoveOwnTag(db, link)) links.Remove(tagId);
-                changed = true;
+                removed.Add(tagId);
             }
+            var changed = added.Count > 0 || removed.Count > 0;
             if (changed) movie.MetaGenres = TagNormalization.FormatGenres(links.Values.Select(l => l.Tag));
-            results[movieId] = new MovieTagsEditResult(changed, errors.Count > 0 ? string.Join(" ", errors) : null);
+            results[movieId] = new MovieTagsEditResult(changed, errors.Count > 0 ? string.Join(" ", errors) : null) { AddedTagIds = added, RemovedTagIds = removed };
         }
         return results;
     }

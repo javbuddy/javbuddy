@@ -15,7 +15,17 @@ public sealed record MovieBulkEdit(
 /// <summary>Whether every part of the edit holds for the movie now. A failed movie may still have had some parts
 /// applied (its status and favorite flag are saved before its tags change); <see cref="ErrorMessage"/> says what
 /// didn't apply.</summary>
-public sealed record MovieBulkEditResult(int MovieId, bool Success, string? ErrorMessage = null);
+public sealed record MovieBulkEditResult(int MovieId, bool Success, string? ErrorMessage = null)
+{
+    /// <summary>Whether this edit changed the movie at all, also when another part of it failed.</summary>
+    public bool Changed { get; init; }
+
+    /// <inheritdoc cref="MovieTagsEditResult.AddedTagIds"/>
+    public IReadOnlyList<int> AddedTagIds { get; init; } = [];
+
+    /// <inheritdoc cref="MovieTagsEditResult.RemovedTagIds"/>
+    public IReadOnlyList<int> RemovedTagIds { get; init; } = [];
+}
 
 /// <summary><see cref="ErrorMessage"/> is set when the edit itself was refused (an unknown tag, say), in which case
 /// nothing was applied and <see cref="Results"/> is empty; otherwise there's one result per distinct movie id, in
@@ -64,8 +74,9 @@ public sealed class MovieBulkEditService(
         }
 
         var now = time.GetUtcNow().UtcDateTime;
+        using var saved = new MovieSaveLog(db);
         // Both are set to a value, not flipped, so losing to another save just means setting them again.
-        var (movies, changed) = await MovieConcurrency.RetryAsync(async () =>
+        var movies = await MovieConcurrency.RetryAsync(async () =>
         {
             db.ChangeTracker.Clear();
             var loaded = await db.Movies.Where(m => ids.Contains(m.Id)).ToDictionaryAsync(m => m.Id, ct);
@@ -79,21 +90,26 @@ public sealed class MovieBulkEditService(
             {
                 await db.SaveChangesAsync(ct);
             }
-            return (loaded, anySet);
+            return loaded;
         });
 
         var tagEdits = tagIds.Count == 0
             ? new Dictionary<int, MovieTagsEditResult>()
             : await tags.EditMovieTagsAsync([.. movies.Keys], addTagIds, removeTagIds, ct);
-        changed |= tagEdits.Values.Any(r => r.Changed);
 
         var results = ids.Select(id =>
         {
-            var error = movies.ContainsKey(id) ? tagEdits.GetValueOrDefault(id)?.ErrorMessage : "Movie not found.";
-            return new MovieBulkEditResult(id, error is null, error);
+            var tagEdit = tagEdits.GetValueOrDefault(id);
+            var error = movies.ContainsKey(id) ? tagEdit?.ErrorMessage : "Movie not found.";
+            return new MovieBulkEditResult(id, error is null, error)
+            {
+                Changed = saved.Changed(id, nameof(Movie.Status), nameof(Movie.IsFavorite)) || tagEdit is { Changed: true },
+                AddedTagIds = tagEdit?.AddedTagIds ?? [],
+                RemovedTagIds = tagEdit?.RemovedTagIds ?? [],
+            };
         }).ToList();
 
-        if (changed)
+        if (results.Any(r => r.Changed))
         {
             movieChangeNotifier.NotifyChanged();
         }

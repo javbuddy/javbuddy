@@ -179,7 +179,8 @@ public sealed record ActorCardModel(
     int CensoredCount = 0,
     int UncensoredCount = 0,
     int DecensoredCount = 0,
-    bool IsPlaceholder = false)
+    bool IsPlaceholder = false,
+    bool HasUploadedPortrait = false)
 {
     public int MissingCount => Math.Max(0, MovieCount - OwnedCount);
 
@@ -1110,6 +1111,7 @@ public sealed class ActorService(
                 DecensoredCount = counts == null ? 0 : counts.DecensoredCount,
                 ImageCount = photoCount == null ? 0 : photoCount.Count,
                 ImageUpdatedAt = thumbnail == null ? (DateTime?)null : thumbnail.UpdatedAt,
+                ImageSource = thumbnail == null ? null : thumbnail.SourceMovieCode,
                 a.CupSize,
                 a.BirthDate,
                 a.IsRetired,
@@ -1145,7 +1147,8 @@ public sealed class ActorService(
             a.CensoredCount,
             a.UncensoredCount,
             a.DecensoredCount,
-            a.PlaceholderMovieId != null
+            a.PlaceholderMovieId != null,
+            a.ImageSource == ActorImageCacheService.SourceMovieCodeCustom
         )).ToList();
     }
 

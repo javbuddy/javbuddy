@@ -44,7 +44,7 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
         var page = new Page<ActorPhotoItem>([.. all.Skip(skip ?? 0).Take(resolvedTake.Value)], all.Count, skip ?? 0, resolvedTake.Value);
         return McpToolResults.Ok(
             new McpActorGallery(actorId, albums, page),
-            $"{page.Items.Count} of {page.Total} photos (from {page.Skip}) in {albums.Count} albums for actor {actorId}.");
+            $"{page.Items.Count} of {McpSummary.Count(page.Total, "photo")} (from {page.Skip}) for actor {actorId}, who has {McpSummary.Count(albums.Count, "album")}.");
     }
 
     [McpServerTool(Name = "add_actor_photo", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true,
@@ -70,7 +70,7 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorPhotoOperations.SetPortraitAsync(actorId, url, photoId, actors, photos, images, ct),
-            a => $"Set the portrait of {a.Name} (id {a.Id}).");
+            a => $"Set the portrait of {McpSummary.Name(a.Name)} (id {a.Id}).");
 
     [McpServerTool(Name = "create_actor_album", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorAlbumItem))]
@@ -81,7 +81,7 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorPhotoOperations.CreateAlbumAsync(actorId, name, actors, photos, ct),
-            a => $"Created the album {a.Name} (id {a.Id}).");
+            a => $"Created the album {McpSummary.Name(a.Name)} (id {a.Id}).");
 
     [McpServerTool(Name = "rename_actor_album", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorAlbumItem))]
@@ -93,7 +93,7 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorPhotoOperations.RenameAlbumAsync(actorId, albumId, name, actors, photos, ct),
-            a => $"Renamed album {a.Id} to {a.Name}.");
+            a => $"Album {a.Id} is named {McpSummary.Name(a.Name)}.");
 
     // An argument the tool doesn't have is ignored, so an album id under a misspelled name looks left out: taking the photo
     // out of its album has to be asked for, never inferred from a missing albumId.
@@ -117,6 +117,6 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
         }
         return McpToolResults.From(
             await ApiActorPhotoOperations.MovePhotoAsync(actorId, photoId, albumId, actors, photos, ct),
-            p => p.AlbumId is { } album ? $"Moved photo {p.Id} into album {album}." : $"Moved photo {p.Id} out of its album.");
+            p => p.AlbumId is { } album ? $"Photo {p.Id} is in album {album}." : $"Photo {p.Id} isn't in an album.");
     }
 }

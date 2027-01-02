@@ -25,7 +25,7 @@ public sealed class McpActorPhotoDestructiveTools(IActorService actors, IActorPh
         var outcome = await ApiActorPhotoOperations.DeletePhotoAsync(actorId, photoId, actors, photos, ct);
         return !outcome.IsSuccess
             ? McpToolResults.Error(outcome.Error)
-            : McpToolResults.Ok(new McpDeleted("photo", photoId, outcome.Value), $"Deleted photo {photoId} of {outcome.Value} (actor {actorId}).");
+            : McpToolResults.Ok(new McpDeleted("photo", photoId, outcome.Value), $"Deleted photo {photoId} of {McpSummary.Name(outcome.Value)} (actor {actorId}).");
     }
 
     [McpServerTool(Name = "delete_actor_album", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
@@ -41,16 +41,18 @@ public sealed class McpActorPhotoDestructiveTools(IActorService actors, IActorPh
             ? McpToolResults.Error(outcome.Error)
             : McpToolResults.Ok(
                 new McpDeleted("album", albumId, outcome.Value.Name),
-                $"Deleted the album {outcome.Value.Name} (id {albumId}) and its {outcome.Value.PhotoCount} photos.");
+                $"Deleted the album {McpSummary.Name(outcome.Value.Name)} (id {albumId}) and its {McpSummary.Count(outcome.Value.PhotoCount, "photo")}.");
     }
 
     [McpServerTool(Name = "reset_actor_portrait", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Remove an actor's uploaded portrait, as the portrait dialog's Revert to Library Photo does, so the picture from their movies' library folders or their metadata shows again. Without an uploaded portrait, nothing changes. Returns the actor afterwards.")]
+    [Description("Remove an actor's uploaded portrait, as the portrait dialog's Revert to Library Photo does, so the picture from their movies' library folders or their metadata shows again. Without an uploaded portrait, nothing changes and changed is false. Returns the actor afterwards.")]
     public async Task<CallToolResult> ResetActorPortrait(
         [Description("The actor's id (id in actor results).")] int actorId,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorPhotoOperations.ResetPortraitAsync(actorId, actors, images, ct),
-            a => $"Reset the portrait of {a.Name} (id {a.Id}).");
+            a => a.Changed == true
+                ? $"Removed the uploaded portrait of {McpSummary.Name(a.Name)} (id {a.Id})."
+                : $"Changed nothing: {McpSummary.Name(a.Name)} (id {a.Id}) has no uploaded portrait.");
 }

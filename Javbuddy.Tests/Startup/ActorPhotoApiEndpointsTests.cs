@@ -466,11 +466,13 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var detail = await (await client.PutAsync($"/api/v1/actors/{actor.Id}/portrait", form)).JsonAsync();
 
         Assert.Equal($"/actor-image/{actor.Id}/thumb", detail.GetProperty("imageUrl").GetString());
+        Assert.True(detail.GetProperty("hasUploadedPortrait").GetBoolean());
         Assert.True(await HasCustomPortraitAsync(actor.Id));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/actor-image/{actor.Id}/thumb")).StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/actors/{actor.Id}/portrait")).StatusCode);
         Assert.False(await HasCustomPortraitAsync(actor.Id));
+        Assert.False((await (await client.GetAsync($"/api/v1/actors/{actor.Id}")).JsonAsync()).GetProperty("hasUploadedPortrait").GetBoolean());
         // Without an uploaded portrait it's still a 204.
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/actors/{actor.Id}/portrait")).StatusCode);
     }

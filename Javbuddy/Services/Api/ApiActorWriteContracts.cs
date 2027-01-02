@@ -80,8 +80,13 @@ public sealed record TagBulkRequest([ApiNotNull, ApiLimits(Min = 1, Max = ApiTag
 
 /// <summary>POST /tags/bulk. <c>updated</c> counts the tags this call changed: for <c>approve</c>, one already approved
 /// isn't counted; for <c>ignore</c>, a tag with subtags is skipped and isn't counted; for <c>merge</c>, it's the tags
-/// merged into <c>targetTagId</c>, which only a merge answers.</summary>
+/// merged into <c>targetTagId</c>, which only a merge answers. <c>skipped</c>, which only an ignore answers, lists the
+/// tags it left alone (empty when there were none).</summary>
 public sealed record TagBulkResult(
     TagBulkAction Action,
     int Updated,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TargetTagId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TargetTagId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TagBulkSkipped>? Skipped = null);
+
+/// <summary>A tag a bulk action left alone, and why.</summary>
+public sealed record TagBulkSkipped(int Id, string Reason);

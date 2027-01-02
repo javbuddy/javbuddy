@@ -213,9 +213,15 @@ public sealed class TagEditInterleavingTests
         var results = await library.Tags.EditMovieTagsAsync(library.MovieIds, [library.Comedy], [library.Drama]);
         await deleting!;
 
-        Assert.All(library.MovieIds.Take(50), id => Assert.Equal(new MovieTagsEditResult(true), results[id]));
+        Assert.All(library.MovieIds.Take(50), id => AssertEdit([library.Comedy], null, results[id]));
         // Each part that still can be applied is.
-        Assert.All(library.MovieIds.Skip(50), id => Assert.Equal(new MovieTagsEditResult(true, "Tag not found."), results[id]));
+        Assert.All(library.MovieIds.Skip(50), id => AssertEdit([], "Tag not found.", results[id]));
+        void AssertEdit(int[] added, string? error, MovieTagsEditResult result)
+        {
+            Assert.Equal((true, error), (result.Changed, result.ErrorMessage));
+            Assert.Equal(added, result.AddedTagIds);
+            Assert.Equal([library.Drama], result.RemovedTagIds);
+        }
         Assert.All(await library.TextsAsync(), t => Assert.Equal("Play##Solo", t));
         await library.AssertTextMatchesLinksAsync();
     }

@@ -16,16 +16,12 @@ namespace Javbuddy.Services.Mcp;
 [McpServerToolType]
 public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 {
-    private static string ActorSummary(ActorDetail actor) => $"{actor.Name} (id {actor.Id}).";
+    private static string ActorSummary(ActorDetail actor) => $"{McpSummary.Name(actor.Name)} (id {actor.Id}).";
 
-    private static string NewlyLinked(int movies) => movies switch
-    {
-        0 => "No movies were newly linked.",
-        1 => "1 movie was newly linked.",
-        _ => $"{movies} movies were newly linked.",
-    };
+    private static string NewlyLinked(int movies) =>
+        movies == 0 ? "No movies were newly linked." : $"{McpSummary.Count(movies, "movie")} {McpSummary.Noun(movies, "was", "were")} newly linked.";
 
-    private static string TagSummary(TagItem tag) => $"{tag.Label} (id {tag.Id}){(tag.NeedsReview ? ", awaiting review" : "")}.";
+    private static string TagSummary(TagItem tag) => $"{McpSummary.Name(tag.Label)} (id {tag.Id}){(tag.NeedsReview ? ", awaiting review" : "")}.";
 
     [McpServerTool(Name = "update_actor", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
@@ -68,7 +64,8 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
         if (isTransgender is { } transgender) body["isTransgender"] = transgender;
         return McpToolResults.From(
             await ApiActorOperations.PatchAsync(current, JsonSerializer.SerializeToElement(body), actors, ct),
-            a => $"Updated {ActorSummary(a)}");
+            a => $"Saved the profile of {McpSummary.Name(a.Name)} (id {a.Id}); the result has its values now."
+                + (lastName is not null && a.IsPlaceholder ? " An unidentified performer's last name stays their movie's code." : ""));
     }
 
     [McpServerTool(Name = "set_actor_favorite", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -80,7 +77,7 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorOperations.SetFavoriteAsync(actorId, isFavorite, actors, ct),
-            a => $"{a.Name} (id {a.Id}) is {(a.IsFavorite ? "" : "not ")}a favorite.");
+            a => $"{McpSummary.Name(a.Name)} (id {a.Id}) {(a.IsFavorite ? "is" : "isn't")} marked as a favorite.");
 
     [McpServerTool(Name = "add_actor_alias", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
@@ -149,6 +146,6 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
         if (topLevel == true) body["parentTagId"] = null;
         return McpToolResults.From(
             await ApiTagOperations.PatchAsync(current, JsonSerializer.SerializeToElement(body), tags, ct),
-            t => $"Updated {TagSummary(t)}");
+            t => $"The tag is now {TagSummary(t)}");
     }
 }

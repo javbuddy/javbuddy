@@ -118,19 +118,35 @@ public class ApiMovieWriteMappersTests
     {
         var response = ApiMappers.ToMovieBulkEditResponse(new MovieBulkEditOutcome(null,
         [
-            new MovieBulkEditResult(1, true),
+            new MovieBulkEditResult(1, true) { Changed = true, AddedTagIds = [3], RemovedTagIds = [4, 5] },
             new MovieBulkEditResult(2, false, "Couldn't read /media/library/ABC-123/ABC-123.nfo"),
         ]));
 
-        Assert.Equal([new MovieBulkEditItem(1, true, null), new MovieBulkEditItem(2, false, "Couldn't read …")], response.Items);
+        Assert.Equal([(1, true, null, true), (2, false, "Couldn't read …", false)], response.Items.Select(i => (i.MovieId, i.Success, i.Error, i.Changed)));
+        Assert.Equal([3], response.Items[0].AddedTagIds);
+        Assert.Equal([4, 5], response.Items[0].RemovedTagIds);
+        Assert.Empty(response.Items[1].AddedTagIds);
+        Assert.Empty(response.Items[1].RemovedTagIds);
     }
 
     [Fact]
     public void ToMovieRescan_CopiesTheFlags_AndRedactsTheMessage()
     {
-        var rescan = ApiMappers.ToMovieRescan(7, new MovieRescanResult(true, "Read /srv/media/ABC-123", LocalFound: true, TrickplayQueued: true, NfoUnreadable: true));
+        var rescan = ApiMappers.ToMovieRescan(7, new MovieRescanResult(true, "Read /srv/media/ABC-123", LocalFound: true, TrickplayQueued: true, NfoUnreadable: true, MetadataSkipped: "Not asked."));
 
-        Assert.Equal(new MovieRescan(7, true, false, false, true, false, false, false, true, "Read …"), rescan);
+        Assert.Equal(new MovieRescan(7, true, false, false, true, false, false, false, true, "Read …", "Not asked."), rescan);
+    }
+
+    [Fact]
+    public void ToAddedMetadata_SaysWhereItCameFrom_OrWhyThereIsNone_WithPathsRedacted()
+    {
+        var movie = new Movie { Code = "ABC-123" };
+
+        Assert.Equal(new AddedMetadata(true, AddedMetadataSource.Library, null), ApiMappers.ToAddedMetadata(new MovieAddResult(movie, true, null) { MetadataSource = MovieMetadataSource.Library }));
+        Assert.Equal(new AddedMetadata(true, AddedMetadataSource.Javinizer, null), ApiMappers.ToAddedMetadata(new MovieAddResult(movie, true, null) { MetadataSource = MovieMetadataSource.Javinizer }));
+        Assert.Equal(new AddedMetadata(false, null, ApiMappers.NoNfoInFolder), ApiMappers.ToAddedMetadata(new MovieAddResult(movie, true, null)));
+        Assert.Equal(new AddedMetadata(false, null, "Couldn't read …"), ApiMappers.ToAddedMetadata(new MovieAddResult(movie, false, "Couldn't read /media/library/ABC-123/ABC-123.nfo")));
+        Assert.Equal(new AddedMetadata(false, null, "javinizer-go returned no metadata."), ApiMappers.ToAddedMetadata(new MovieAddResult(movie, false, null)));
     }
 
     [Fact]

@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using Javbuddy.Services.Api;
-using Javbuddy.Services.Common;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Tasks;
 using ModelContextProtocol.Protocol;
@@ -25,7 +24,7 @@ public sealed class McpSystemTools(
     {
         var status = await ApiSystemOperations.GetStatusAsync(statusCache, ct);
         var unhealthy = status.Integrations.Count(i => i.Configured && !i.Healthy);
-        return McpToolResults.Ok(status, $"Javbuddy {status.Version}: {status.Integrations.Count(i => i.Configured)} integrations configured, {unhealthy} unhealthy, {status.Migrations.Pending.Count} migrations pending.");
+        return McpToolResults.Ok(status, $"Javbuddy {status.Version}: {McpSummary.Count(status.Integrations.Count(i => i.Configured), "integration")} configured, {unhealthy} unhealthy, {McpSummary.Count(status.Migrations.Pending.Count, "migration")} pending.");
     }
 
     [McpServerTool(Name = "list_tasks", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -35,7 +34,7 @@ public sealed class McpSystemTools(
     {
         var tasks = ApiMappers.ToTaskList(await overview.GetOverviewAsync(ct), slugs);
         var running = tasks.History.Count(r => r.Status is TaskRunStatus.Queued or TaskRunStatus.Running);
-        return McpToolResults.Ok(tasks, $"{tasks.Tasks.Count} tasks, {running} queued or running.");
+        return McpToolResults.Ok(tasks, $"{McpSummary.Count(tasks.Tasks.Count, "task")}, {McpSummary.Count(running, "run")} queued or running.");
     }
 
     [McpServerTool(Name = "run_task", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true,
@@ -46,7 +45,7 @@ public sealed class McpSystemTools(
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiSystemOperations.RunTaskAsync(slug, slugs, launcher, overview, ct),
-            task => $"{task.Name} queued.");
+            task => $"Queued {McpSummary.Name(task.Name)}.");
 
     [McpServerTool(Name = "get_disk_space", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ItemList<DiskSpaceItem>))]
@@ -56,7 +55,7 @@ public sealed class McpSystemTools(
         var items = (await diskSpace.GetDiskSpaceAsync(ct)).Select(ApiMappers.ToDiskSpaceItem).ToList();
         var lowest = items.Where(i => i.TotalBytes > 0).OrderBy(i => (double)i.FreeBytes / i.TotalBytes).FirstOrDefault();
         return McpToolResults.Ok(new ItemList<DiskSpaceItem>(items), lowest is null
-            ? $"{items.Count} locations."
-            : $"{items.Count} locations; the fullest is {lowest.Label} with {ByteSizeFormatter.Format(lowest.FreeBytes)} free of {ByteSizeFormatter.Format(lowest.TotalBytes)}.");
+            ? $"{McpSummary.Count(items.Count, "location")}."
+            : $"{McpSummary.Count(items.Count, "location")}; the fullest is {McpSummary.Name(lowest.Label)} with {McpSummary.Size(lowest.FreeBytes)} free of {McpSummary.Size(lowest.TotalBytes)}.");
     }
 }

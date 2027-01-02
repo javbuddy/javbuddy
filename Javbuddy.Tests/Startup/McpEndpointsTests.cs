@@ -9,11 +9,13 @@ using Javbuddy.Services.Api;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Mcp;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Settings;
+using Javbuddy.Services.Tags;
 using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Hosting;
@@ -476,7 +478,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal("MCPSRCH-1", movie.GetProperty("code").GetString());
         Assert.Equal("got", movie.GetProperty("status").GetString());
         Assert.Equal("/movies/MCPSRCH-1", movie.GetProperty("webUrl").GetString());
-        Assert.Equal("1 of 1 movies and 0 of 0 actors match \"MCPSRCH\".", Text(result));
+        Assert.Equal("1 of 1 movie and 0 of 0 actors match \"MCPSRCH\".", Text(result));
         foreach (var property in content.EnumerateObject())
         {
             Assert.True(schema.GetProperty("properties").TryGetProperty(property.Name, out _), $"{property.Name} isn't in the output schema");
@@ -564,6 +566,117 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task SetMovieStatus_WarnsAboutGotWithoutFiles_Only()
+    {
+        var bare = await SeedAsync(new Movie { Code = "MCPSTATUS-1" });
+        var withFile = await SeedAsync(new Movie { Code = "MCPSTATUS-2", MovieFiles = { new MovieFile { FileName = "MCPSTATUS-2.mp4", IsPrimary = true } } });
+        await using var client = await ConnectAsync(factory);
+        Task<CallToolResult> SetAsync(int id, string status) => CallAsync(client, "set_movie_status", new() { ["movieId"] = id, ["status"] = status });
+
+        var warned = await SetAsync(bare.Id, "got");
+        var wanted = await SetAsync(bare.Id, "wanted");
+        var got = await SetAsync(withFile.Id, "got");
+
+        Assert.Equal(McpMovieWriteTools.GotWithoutFiles, Structured(warned).GetProperty("warning").GetString());
+        Assert.Equal($"MCPSTATUS-1 (id {bare.Id}) is got. {McpMovieWriteTools.GotWithoutFiles}", Text(warned));
+        Assert.False(Structured(wanted).TryGetProperty("warning", out _));
+        Assert.Equal($"MCPSTATUS-1 (id {bare.Id}) is wanted.", Text(wanted));
+        Assert.False(Structured(got).TryGetProperty("warning", out _));
+        Assert.Equal($"MCPSTATUS-2 (id {withFile.Id}) is got.", Text(got));
+    }
+
+    [Fact]
+    public async Task UntagMovie_SaysWhenTheMoviesClipsStillCarryTheTag()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPUNTAG-2" });
+        var tag = await SeedAsync(new Tag { Name = "McpUntagClips" });
+        await SeedAsync(new MovieTag { MovieId = movie.Id, TagId = tag.Id, FromClips = true });
+        await using var client = await ConnectAsync(factory);
+        var args = new Dictionary<string, object?> { ["movieId"] = movie.Id, ["tagId"] = tag.Id };
+
+        var first = await CallAsync(client, "untag_movie", args);
+        var second = await CallAsync(client, "untag_movie", args);
+
+        Assert.All([first, second], r => Assert.True(Structured(r).GetProperty("stillFromClips").GetBoolean()));
+        Assert.Equal($"Took the tag McpUntagClips (id {tag.Id}) off MCPUNTAG-2 (id {movie.Id}) itself, but its clips still carry it, so the movie still shows it.", Text(first));
+        Assert.Equal($"Changed nothing: MCPUNTAG-2 (id {movie.Id}) has the tag McpUntagClips (id {tag.Id}) only from its clips, which still carry it.", Text(second));
+    }
+
+    [Fact]
+    public async Task BulkUpdateMovies_CountsTheRealChanges()
+    {
+        var tag = await SeedAsync(new Tag { Name = "McpBulkUndo" });
+        var fresh = await SeedAsync(new Movie { Code = "MCPBULKU-1" });
+        var tagged = await SeedAsync(new Movie { Code = "MCPBULKU-2" });
+        await SeedAsync(new MovieTag { MovieId = tagged.Id, TagId = tag.Id });
+        await using var client = await ConnectAsync(factory);
+        static int[] Ids(JsonElement item, string name) => [.. item.GetProperty(name).EnumerateArray().Select(i => i.GetInt32())];
+
+        var result = await CallAsync(client, "bulk_update_movies", new() { ["movieIds"] = new[] { fresh.Id, tagged.Id, 987654 }, ["addTagIds"] = new[] { tag.Id } });
+        var items = Structured(result).GetProperty("items").EnumerateArray().ToList();
+        var undo = await CallAsync(client, "bulk_update_movies", new() { ["movieIds"] = new[] { fresh.Id }, ["removeTagIds"] = Ids(items[0], "addedTagIds") });
+        var nothing = await CallAsync(client, "bulk_update_movies", new() { ["movieIds"] = new[] { tagged.Id }, ["addTagIds"] = new[] { tag.Id } });
+
+        Assert.Equal("1 of 3 movies changed, 1 already as asked, 1 with an error.", Text(result));
+        Assert.Equal([true, false, false], items.Select(i => i.GetProperty("changed").GetBoolean()));
+        Assert.Equal([[tag.Id], [], []], items.Select(i => Ids(i, "addedTagIds")));
+        Assert.All(items, i => Assert.Empty(Ids(i, "removedTagIds")));
+        Assert.Equal("1 of 1 movie changed.", Text(undo));
+        Assert.Equal([tag.Id], Ids(Structured(undo).GetProperty("items")[0], "removedTagIds"));
+        Assert.Equal("0 of 1 movie changed, 1 already as asked.", Text(nothing));
+        Assert.Equal([tagged.Id], await ReadAsync(db => db.MovieTags.Where(t => t.TagId == tag.Id).Select(t => t.MovieId).ToListAsync()));
+    }
+
+    /// <summary>What the tool's description promises about undoing: an added tag can be taken off again, and a removed one
+    /// only comes back once it's approved, without passing down to the clips.</summary>
+    [Fact]
+    public async Task BulkUpdateMovies_AddedTagsComeOffAgain_RemovedOnesComeBackOnlyApproved_AndNoLongerPassDown()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPBULKU-3" });
+        var added = await SeedAsync(new Tag { Name = "McpUndoAdded" });
+        var passing = await SeedAsync(new Tag { Name = "McpUndoPassing" });
+        var pending = await SeedAsync(new Tag { Name = "McpUndoPending", NeedsReview = true });
+        await SeedAsync(new MovieTag { MovieId = movie.Id, TagId = passing.Id, PropagatesDown = true });
+        await SeedAsync(new MovieTag { MovieId = movie.Id, TagId = pending.Id });
+        await using var client = await ConnectAsync(factory);
+        Task<CallToolResult> EditAsync(string list, int[] tagIds) => CallAsync(client, "bulk_update_movies", new() { ["movieIds"] = new[] { movie.Id }, [list] = tagIds });
+        static int[] Ids(CallToolResult result, string name) => [.. Structured(result).GetProperty("items")[0].GetProperty(name).EnumerateArray().Select(i => i.GetInt32())];
+        async Task<(int TagId, bool PassesDown)[]> TagsAsync() =>
+            [.. (await ReadAsync(db => db.MovieTags.AsNoTracking().Where(t => t.MovieId == movie.Id && t.IsExplicit).OrderBy(t => t.TagId).ToListAsync())).Select(t => (t.TagId, t.PropagatesDown))];
+
+        var gave = await EditAsync("addTagIds", [added.Id, passing.Id]);
+        Assert.Equal([added.Id], Ids(gave, "addedTagIds"));
+        await EditAsync("removeTagIds", Ids(gave, "addedTagIds"));
+        Assert.Equal([(passing.Id, true), (pending.Id, false)], await TagsAsync());
+
+        var took = await EditAsync("removeTagIds", [passing.Id, pending.Id]);
+        Assert.Equal([passing.Id, pending.Id], Ids(took, "removedTagIds").Order());
+        var refused = await EditAsync("addTagIds", Ids(took, "removedTagIds"));
+        Assert.True(refused.IsError);
+        Assert.Contains("McpUndoPending", Text(refused));
+        Assert.Empty(await TagsAsync());
+
+        Structured(await CallAsync(client, "approve_tags", new() { ["tagIds"] = new[] { pending.Id } }));
+        Assert.Equal(Ids(took, "removedTagIds").Order(), Ids(await EditAsync("addTagIds", Ids(took, "removedTagIds")), "addedTagIds").Order());
+        Assert.Equal([(passing.Id, false), (pending.Id, false)], await TagsAsync());
+    }
+
+    [Fact]
+    public async Task RescanMovie_SaysWhyJavinizerGoWasNotAsked()
+    {
+        var unconfigured = await SeedAsync(new Movie { Code = "MCPRSCN-1" });
+        var local = await SeedAsync(new Movie { Code = "MCPRSCN-2", MetaTitle = "From the folder", MetaSourceName = "Local" });
+        await using var client = await ConnectAsync(factory);
+
+        var first = await CallAsync(client, "rescan_movie", new() { ["movieId"] = unconfigured.Id });
+        var second = await CallAsync(client, "rescan_movie", new() { ["movieId"] = local.Id });
+
+        Assert.Equal(MovieRescanService.SkippedAsNotConfigured, Structured(first).GetProperty("metadataSkipped").GetString());
+        Assert.Equal(MovieRescanService.SkippedForLibraryMetadata, Structured(second).GetProperty("metadataSkipped").GetString());
+        Assert.Contains("javinizer-go not asked (see metadataSkipped)", Text(second));
+    }
+
+    [Fact]
     public async Task TagMovie_ByName_TakesOnlyAnApprovedExistingTag_AndNeverCreatesOne()
     {
         var movie = await SeedAsync(new Movie { Code = "MCPTAG-1" });
@@ -633,6 +746,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         Assert.Empty(removed.GetProperty("tags").EnumerateArray());
         Assert.Empty(again.GetProperty("tags").EnumerateArray());
+        Assert.All([removed, again], r => Assert.False(r.GetProperty("stillFromClips").GetBoolean()));
     }
 
     [Fact]
@@ -735,7 +849,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         var state = Structured(result);
         Assert.Equal(expected.Order(), state.EnumerateObject().Select(p => p.Name).Order());
-        Assert.Equal(expected.Order(), (await OutputPropertiesAsync(client, "set_movie_status")).Order());
+        // The schema also has what only one tool answers, and only when there is something to say.
+        Assert.Equal(expected.Append("stillFromClips").Append("warning").Order(), (await OutputPropertiesAsync(client, "set_movie_status")).Order());
         Assert.Equal("got", state.GetProperty("status").GetString());
         Assert.Equal("none", state.GetProperty("nfoDrift").GetString());
         Assert.Equal(30, state.GetProperty("tags").GetArrayLength());
@@ -1195,7 +1310,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Single(Structured(result).GetProperty("albums").EnumerateArray());
         Assert.Equal(McpPaging.DefaultTake, byDefault.GetProperty("photos").GetProperty("take").GetInt32());
         Assert.Equal(3, byDefault.GetProperty("photos").GetProperty("items").GetArrayLength());
-        Assert.Equal("2 of 3 photos (from 1) in 1 albums for actor " + actor.Id + ".", Text(result));
+        Assert.Equal($"2 of 3 photos (from 1) for actor {actor.Id}, who has 1 album.", Text(result));
         Assert.Equal("Invalid arguments: take must be between 1 and 100. (arguments: take)", Text(tooMany));
         Assert.Equal("Invalid arguments: skip must be 0 or more. (arguments: skip)", Text(negative));
     }
@@ -1311,6 +1426,12 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var takeover = await CallAsync(client, "take_over_torrent", new() { ["hash"] = "abc", ["code"] = "hello world" });
 
         Assert.StartsWith("Added MCPSTD-511 (id ", Text(added));
+        Assert.EndsWith(" as wanted. No metadata was found (see metadataError).", Text(added));
+        Assert.False(Structured(added).GetProperty("metadataFound").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, Structured(added).GetProperty("metadataSource").ValueKind);
+        Assert.False(string.IsNullOrWhiteSpace(Structured(added).GetProperty("metadataError").GetString()));
+        Assert.False(Structured(again).GetProperty("metadataFound").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, Structured(again).GetProperty("metadataError").ValueKind);
         Assert.StartsWith("Already in the library: MCPSTD-511 (id ", Text(again));
         Assert.True(refused.IsError);
         Assert.Contains("\"hello world\" isn't a release code. Send one like VLVO-135.", Text(refused));
@@ -1665,8 +1786,8 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
 
         Assert.Equal([own, takenOver], Structured(both).GetProperty("removed").EnumerateArray().Select(i => i.GetInt32()));
         Assert.Equal([takenOver], Structured(both).GetProperty("unfollowed").EnumerateArray().Select(i => i.GetInt32()));
-        Assert.StartsWith("Removed 1 downloads from the queue and qBittorrent; their files are kept. Stopped following 1 taken-over downloads; their torrents are still in qBittorrent.", Text(both));
-        Assert.StartsWith("Stopped following 1 taken-over downloads;", Text(one));
+        Assert.StartsWith("Removed 1 download from the queue and qBittorrent; its files are kept. Stopped following 1 taken-over download; its torrent is still in qBittorrent.", Text(both));
+        Assert.StartsWith("Stopped following 1 taken-over download;", Text(one));
     }
 
     [Fact]
@@ -1970,6 +2091,13 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         Assert.Equal($"Refused: {actorTag.Id} is an actor tag (Mcpignore Actor Tag); these tools only change movie tags.", Text(unknown));
         Assert.Equal(1, Structured(result).GetProperty("updated").GetInt32());
         Assert.Equal("ignore", Structured(result).GetProperty("action").GetString());
+        var skipped = Assert.Single(Structured(result).GetProperty("skipped").EnumerateArray());
+        Assert.Equal((parent.Id, TagService.SkippedForSubtags), (skipped.GetProperty("id").GetInt32(), skipped.GetProperty("reason").GetString()));
+        Assert.Equal("Ignored 1 tag, skipped 1 (see skipped).", Text(result));
+        var other = await SeedAsync(new Tag { Name = "Mcpignore Other" });
+        var all = await CallAsync(client, "ignore_tags", new() { ["tagIds"] = new[] { other.Id } });
+        Assert.Empty(Structured(all).GetProperty("skipped").EnumerateArray());
+        Assert.Equal("Ignored 1 tag.", Text(all));
         Assert.False(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == plain.Id)));
         Assert.True(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == parent.Id)));
         Assert.True(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == actorTag.Id)));
@@ -2066,7 +2194,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         Assert.Equal($"Not found: Actor {actor.Id} has no photo with the id {othersPhoto}.", Text(othersDelete));
         Assert.Equal("photo", photo.GetProperty("kind").GetString());
         Assert.Equal("album", Structured(deletedAlbum).GetProperty("kind").GetString());
-        Assert.Contains("and its 1 photos", Text(deletedAlbum), StringComparison.Ordinal);
+        Assert.Contains("and its 1 photo.", Text(deletedAlbum), StringComparison.Ordinal);
         Assert.False(await ReadAsync(db => db.ActorPhotos.AnyAsync(p => p.Id == inAlbum || p.Id == loose)));
         Assert.True(await ReadAsync(db => db.ActorPhotos.AnyAsync(p => p.Id == othersPhoto)));
     }
@@ -2081,10 +2209,19 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         }
         await using var client = await ConnectAsync();
 
-        var json = Structured(await CallAsync(client, "reset_actor_portrait", new() { ["actorId"] = actor.Id }));
+        var before = Structured(await CallAsync(client, "get_actor", new() { ["actorId"] = actor.Id }));
+        var reset = await CallAsync(client, "reset_actor_portrait", new() { ["actorId"] = actor.Id });
+        var again = await CallAsync(client, "reset_actor_portrait", new() { ["actorId"] = actor.Id });
+        var json = Structured(reset);
         var unknown = await CallAsync(client, "reset_actor_portrait", new() { ["actorId"] = 987654 });
 
         Assert.Equal(actor.Id, json.GetProperty("id").GetInt32());
+        Assert.True(before.GetProperty("hasUploadedPortrait").GetBoolean());
+        Assert.False(before.TryGetProperty("changed", out _));
+        Assert.Equal((true, false), (json.GetProperty("changed").GetBoolean(), json.GetProperty("hasUploadedPortrait").GetBoolean()));
+        Assert.False(Structured(again).GetProperty("changed").GetBoolean());
+        Assert.StartsWith("Removed the uploaded portrait of ", Text(reset));
+        Assert.StartsWith("Changed nothing: ", Text(again));
         Assert.False(await ReadAsync(db => db.ActorImages.AnyAsync(i => i.ActorId == actor.Id)));
         Assert.Equal("Not found: No actor has the id 987654.", Text(unknown));
     }

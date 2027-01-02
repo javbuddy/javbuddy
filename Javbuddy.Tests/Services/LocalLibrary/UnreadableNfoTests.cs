@@ -216,6 +216,7 @@ public sealed class UnreadableNfoTests : IDisposable
         Assert.True(result.Success);
         Assert.True(result.NfoUnreadable);
         Assert.False(result.NfoApplied);
+        Assert.Equal(MovieRescanService.SkippedForUnreadableNfo, result.MetadataSkipped);
         Assert.Contains("The .nfo of ABC-123 couldn't be read", result.Message);
         Assert.DoesNotContain(root, result.Message);
         var movie = await AssertStoredMetadataKeptAsync();
@@ -235,6 +236,7 @@ public sealed class UnreadableNfoTests : IDisposable
 
         Assert.True(result.NfoUnreadable);
         Assert.True(result.ExternalMetadataApplied);
+        Assert.Null(result.MetadataSkipped);
         Assert.Contains("The .nfo of ABC-123 couldn't be read", result.Message);
         Assert.DoesNotContain("metadata was kept", result.Message);
         var movie = await LoadAsync();

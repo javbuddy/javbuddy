@@ -53,6 +53,9 @@ public sealed class DiscoverWriteApiEndpointsTests(ApiAppFactory factory) : ICla
         Assert.Equal("DISCADD-101", json.RootElement.GetProperty("code").GetString());
         Assert.Equal("wanted", json.RootElement.GetProperty("status").GetString());
         Assert.Equal("DISCADD-101 studio title", json.RootElement.GetProperty("title").GetString());
+        // The studio site's details aren't metadata a source found.
+        Assert.False(json.RootElement.GetProperty("metadataFound").GetBoolean());
+        Assert.False(string.IsNullOrWhiteSpace(json.RootElement.GetProperty("metadataError").GetString()));
         Assert.Equal(DiscoveredMovieStatus.Added, await StatusOfAsync(candidate.Id));
     }
 

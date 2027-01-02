@@ -296,7 +296,7 @@
 
     private Task ConfirmBulkIgnoreAsync() => State.RunAsync(async () =>
     {
-        var count = await TagService.IgnoreManyAsync(selectedTagIds.ToList());
+        var count = (await TagService.IgnoreManyAsync(selectedTagIds.ToList())).Ignored;
         State.SetStatus($"Ignored {count} tag{(count == 1 ? "" : "s")}.", false);
         ClearSelection();
         await State.RefreshAllTagsAsync();

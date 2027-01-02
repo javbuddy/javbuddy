@@ -293,6 +293,28 @@
             ],
             "type": "string"
           },
+          "skipped": {
+            "default": null,
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "reason"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "targetTagId": {
             "default": null,
             "type": [
@@ -377,6 +399,13 @@
               "null"
             ]
           },
+          "changed": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "cupSize": {
             "type": [
               "null",
@@ -388,6 +417,9 @@
               "null",
               "string"
             ]
+          },
+          "hasUploadedPortrait": {
+            "type": "boolean"
           },
           "heightCm": {
             "type": [
@@ -480,6 +512,7 @@
           "bustCm",
           "cupSize",
           "firstName",
+          "hasUploadedPortrait",
           "heightCm",
           "hipsCm",
           "id",
@@ -545,6 +578,28 @@
               "merge"
             ],
             "type": "string"
+          },
+          "skipped": {
+            "default": null,
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "reason"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "targetTagId": {
             "default": null,
@@ -671,6 +726,13 @@
               "null"
             ]
           },
+          "changed": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "cupSize": {
             "type": [
               "null",
@@ -682,6 +744,9 @@
               "null",
               "string"
             ]
+          },
+          "hasUploadedPortrait": {
+            "type": "boolean"
           },
           "heightCm": {
             "type": [
@@ -774,6 +839,7 @@
           "bustCm",
           "cupSize",
           "firstName",
+          "hasUploadedPortrait",
           "heightCm",
           "hipsCm",
           "id",
@@ -864,6 +930,13 @@
               "null"
             ]
           },
+          "changed": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "cupSize": {
             "type": [
               "null",
@@ -875,6 +948,9 @@
               "null",
               "string"
             ]
+          },
+          "hasUploadedPortrait": {
+            "type": "boolean"
           },
           "heightCm": {
             "type": [
@@ -967,6 +1043,7 @@
           "bustCm",
           "cupSize",
           "firstName",
+          "hasUploadedPortrait",
           "heightCm",
           "hipsCm",
           "id",
@@ -1112,158 +1189,21 @@
               "string"
             ]
           },
-          "movie": {
-            "properties": {
-              "cast": {
-                "items": {
-                  "properties": {
-                    "actorId": {
-                      "type": [
-                        "integer",
-                        "null"
-                      ]
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "actorId",
-                    "name"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "code": {
-                "type": "string"
-              },
-              "id": {
-                "type": "integer"
-              },
-              "isFavorite": {
-                "type": "boolean"
-              },
-              "nfoDrift": {
-                "enum": [
-                  "bothChanged",
-                  "externalEdit",
-                  "javbuddyChanged",
-                  "none",
-                  "unreadable"
-                ],
-                "type": "string"
-              },
-              "review": {
-                "properties": {
-                  "blacklisted": {
-                    "type": "boolean"
-                  },
-                  "lastReviewedAt": {
-                    "format": "date-time",
-                    "type": [
-                      "null",
-                      "string"
-                    ]
-                  },
-                  "snoozedUntil": {
-                    "format": "date-time",
-                    "type": [
-                      "null",
-                      "string"
-                    ]
-                  }
-                },
-                "required": [
-                  "blacklisted",
-                  "lastReviewedAt",
-                  "snoozedUntil"
-                ],
-                "type": "object"
-              },
-              "status": {
-                "enum": [
-                  "got",
-                  "wanted"
-                ],
-                "type": "string"
-              },
-              "tags": {
-                "items": {
-                  "properties": {
-                    "id": {
-                      "type": "integer"
-                    },
-                    "label": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "label"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "title": {
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
-              "webUrl": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "cast",
-              "code",
-              "id",
-              "isFavorite",
-              "nfoDrift",
-              "review",
-              "status",
-              "tags",
-              "title",
-              "webUrl"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "added",
-          "matchedCode",
-          "movie"
-        ],
-        "type": "object"
-      }
-    },
-    "add_movie": {
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true,
-        "readOnlyHint": false
-      },
-      "inputSchema": {
-        "properties": {
-          "code": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "name": "add_movie",
-      "outputSchema": {
-        "properties": {
-          "added": {
+          "metadataError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "metadataFound": {
             "type": "boolean"
           },
-          "matchedCode": {
+          "metadataSource": {
+            "enum": [
+              "javinizer",
+              "library",
+              null
+            ],
             "type": [
               "null",
               "string"
@@ -1345,6 +1285,13 @@
                 ],
                 "type": "string"
               },
+              "stillFromClips": {
+                "default": null,
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "tags": {
                 "items": {
                   "properties": {
@@ -1364,6 +1311,13 @@
                 "type": "array"
               },
               "title": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "warning": {
+                "default": null,
                 "type": [
                   "null",
                   "string"
@@ -1391,6 +1345,203 @@
         "required": [
           "added",
           "matchedCode",
+          "metadataError",
+          "metadataFound",
+          "metadataSource",
+          "movie"
+        ],
+        "type": "object"
+      }
+    },
+    "add_movie": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "name": "add_movie",
+      "outputSchema": {
+        "properties": {
+          "added": {
+            "type": "boolean"
+          },
+          "matchedCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "metadataError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "metadataFound": {
+            "type": "boolean"
+          },
+          "metadataSource": {
+            "enum": [
+              "javinizer",
+              "library",
+              null
+            ],
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "movie": {
+            "properties": {
+              "cast": {
+                "items": {
+                  "properties": {
+                    "actorId": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "actorId",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "code": {
+                "type": "string"
+              },
+              "id": {
+                "type": "integer"
+              },
+              "isFavorite": {
+                "type": "boolean"
+              },
+              "nfoDrift": {
+                "enum": [
+                  "bothChanged",
+                  "externalEdit",
+                  "javbuddyChanged",
+                  "none",
+                  "unreadable"
+                ],
+                "type": "string"
+              },
+              "review": {
+                "properties": {
+                  "blacklisted": {
+                    "type": "boolean"
+                  },
+                  "lastReviewedAt": {
+                    "format": "date-time",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "snoozedUntil": {
+                    "format": "date-time",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                },
+                "required": [
+                  "blacklisted",
+                  "lastReviewedAt",
+                  "snoozedUntil"
+                ],
+                "type": "object"
+              },
+              "status": {
+                "enum": [
+                  "got",
+                  "wanted"
+                ],
+                "type": "string"
+              },
+              "stillFromClips": {
+                "default": null,
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "tags": {
+                "items": {
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "title": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "warning": {
+                "default": null,
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "webUrl": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cast",
+              "code",
+              "id",
+              "isFavorite",
+              "nfoDrift",
+              "review",
+              "status",
+              "tags",
+              "title",
+              "webUrl"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "added",
+          "matchedCode",
+          "metadataError",
+          "metadataFound",
+          "metadataSource",
           "movie"
         ],
         "type": "object"
@@ -1438,6 +1589,30 @@
       "name": "apply_movie_metadata",
       "outputSchema": {
         "properties": {
+          "applied": {
+            "default": null,
+            "items": {
+              "enum": [
+                "cast",
+                "cover",
+                "description",
+                "director",
+                "genres",
+                "label",
+                "originalTitle",
+                "releaseDate",
+                "runtime",
+                "series",
+                "studio",
+                "title"
+              ],
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "fields": {
             "additionalProperties": {
               "type": "string"
@@ -1520,6 +1695,13 @@
                 ],
                 "type": "string"
               },
+              "stillFromClips": {
+                "default": null,
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "tags": {
                 "items": {
                   "properties": {
@@ -1544,6 +1726,13 @@
                   "string"
                 ]
               },
+              "warning": {
+                "default": null,
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
               "webUrl": {
                 "type": "string"
               }
@@ -1561,6 +1750,30 @@
               "webUrl"
             ],
             "type": "object"
+          },
+          "unchanged": {
+            "default": null,
+            "items": {
+              "enum": [
+                "cast",
+                "cover",
+                "description",
+                "director",
+                "genres",
+                "label",
+                "originalTitle",
+                "releaseDate",
+                "runtime",
+                "series",
+                "studio",
+                "title"
+              ],
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "warning": {
             "type": [
@@ -1609,6 +1822,28 @@
               "merge"
             ],
             "type": "string"
+          },
+          "skipped": {
+            "default": null,
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "reason"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "targetTagId": {
             "default": null,
@@ -1910,6 +2145,15 @@
           "items": {
             "items": {
               "properties": {
+                "addedTagIds": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "changed": {
+                  "type": "boolean"
+                },
                 "error": {
                   "type": [
                     "null",
@@ -1919,13 +2163,22 @@
                 "movieId": {
                   "type": "integer"
                 },
+                "removedTagIds": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
                 "success": {
                   "type": "boolean"
                 }
               },
               "required": [
+                "addedTagIds",
+                "changed",
                 "error",
                 "movieId",
+                "removedTagIds",
                 "success"
               ],
               "type": "object"
@@ -2694,6 +2947,13 @@
               "null"
             ]
           },
+          "changed": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "cupSize": {
             "type": [
               "null",
@@ -2705,6 +2965,9 @@
               "null",
               "string"
             ]
+          },
+          "hasUploadedPortrait": {
+            "type": "boolean"
           },
           "heightCm": {
             "type": [
@@ -2797,6 +3060,7 @@
           "bustCm",
           "cupSize",
           "firstName",
+          "hasUploadedPortrait",
           "heightCm",
           "hipsCm",
           "id",
@@ -3952,6 +4216,32 @@
               "string"
             ]
           },
+          "metadataError": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "metadataFound": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "metadataSource": {
+            "default": null,
+            "enum": [
+              "javinizer",
+              "library",
+              null
+            ],
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "nfoDrift": {
             "enum": [
               "bothChanged",
@@ -4752,6 +5042,13 @@
             ],
             "type": "string"
           },
+          "stillFromClips": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "tags": {
             "items": {
               "properties": {
@@ -4771,6 +5068,13 @@
             "type": "array"
           },
           "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warning": {
+            "default": null,
             "type": [
               "null",
               "string"
@@ -6261,6 +6565,13 @@
               "null"
             ]
           },
+          "changed": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "cupSize": {
             "type": [
               "null",
@@ -6272,6 +6583,9 @@
               "null",
               "string"
             ]
+          },
+          "hasUploadedPortrait": {
+            "type": "boolean"
           },
           "heightCm": {
             "type": [
@@ -6364,6 +6678,7 @@
           "bustCm",
           "cupSize",
           "firstName",
+          "hasUploadedPortrait",
           "heightCm",
           "hipsCm",
           "id",
@@ -6475,6 +6790,12 @@
               "string"
             ]
           },
+          "metadataSkipped": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "movieId": {
             "type": "integer"
           },
@@ -6495,6 +6816,7 @@
           "localFound",
           "mediaInfoProbed",
           "message",
+          "metadataSkipped",
           "movieId",
           "nfoApplied",
           "nfoUnreadable",
@@ -6609,6 +6931,13 @@
             ],
             "type": "string"
           },
+          "stillFromClips": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "tags": {
             "items": {
               "properties": {
@@ -6628,6 +6957,13 @@
             "type": "array"
           },
           "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warning": {
+            "default": null,
             "type": [
               "null",
               "string"
@@ -7244,6 +7580,13 @@
               "null"
             ]
           },
+          "changed": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "cupSize": {
             "type": [
               "null",
@@ -7255,6 +7598,9 @@
               "null",
               "string"
             ]
+          },
+          "hasUploadedPortrait": {
+            "type": "boolean"
           },
           "heightCm": {
             "type": [
@@ -7347,6 +7693,7 @@
           "bustCm",
           "cupSize",
           "firstName",
+          "hasUploadedPortrait",
           "heightCm",
           "hipsCm",
           "id",
@@ -7445,6 +7792,13 @@
               "null"
             ]
           },
+          "changed": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "cupSize": {
             "type": [
               "null",
@@ -7456,6 +7810,9 @@
               "null",
               "string"
             ]
+          },
+          "hasUploadedPortrait": {
+            "type": "boolean"
           },
           "heightCm": {
             "type": [
@@ -7548,6 +7905,7 @@
           "bustCm",
           "cupSize",
           "firstName",
+          "hasUploadedPortrait",
           "heightCm",
           "hipsCm",
           "id",
@@ -7669,6 +8027,13 @@
             ],
             "type": "string"
           },
+          "stillFromClips": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "tags": {
             "items": {
               "properties": {
@@ -7688,6 +8053,13 @@
             "type": "array"
           },
           "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warning": {
+            "default": null,
             "type": [
               "null",
               "string"
@@ -7815,6 +8187,13 @@
             ],
             "type": "string"
           },
+          "stillFromClips": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "tags": {
             "items": {
               "properties": {
@@ -7834,6 +8213,13 @@
             "type": "array"
           },
           "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warning": {
+            "default": null,
             "type": [
               "null",
               "string"
@@ -8121,6 +8507,13 @@
             ],
             "type": "string"
           },
+          "stillFromClips": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "tags": {
             "items": {
               "properties": {
@@ -8140,6 +8533,13 @@
             "type": "array"
           },
           "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warning": {
+            "default": null,
             "type": [
               "null",
               "string"
@@ -8395,6 +8795,13 @@
             ],
             "type": "string"
           },
+          "stillFromClips": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "tags": {
             "items": {
               "properties": {
@@ -8414,6 +8821,13 @@
             "type": "array"
           },
           "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warning": {
+            "default": null,
             "type": [
               "null",
               "string"
@@ -8537,6 +8951,13 @@
             ],
             "type": "string"
           },
+          "stillFromClips": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "tags": {
             "items": {
               "properties": {
@@ -8556,6 +8977,13 @@
             "type": "array"
           },
           "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warning": {
+            "default": null,
             "type": [
               "null",
               "string"
@@ -8726,6 +9154,13 @@
               "null"
             ]
           },
+          "changed": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "cupSize": {
             "type": [
               "null",
@@ -8737,6 +9172,9 @@
               "null",
               "string"
             ]
+          },
+          "hasUploadedPortrait": {
+            "type": "boolean"
           },
           "heightCm": {
             "type": [
@@ -8829,6 +9267,7 @@
           "bustCm",
           "cupSize",
           "firstName",
+          "hasUploadedPortrait",
           "heightCm",
           "hipsCm",
           "id",
@@ -8948,6 +9387,30 @@
       "name": "update_movie_metadata",
       "outputSchema": {
         "properties": {
+          "applied": {
+            "default": null,
+            "items": {
+              "enum": [
+                "cast",
+                "cover",
+                "description",
+                "director",
+                "genres",
+                "label",
+                "originalTitle",
+                "releaseDate",
+                "runtime",
+                "series",
+                "studio",
+                "title"
+              ],
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "fields": {
             "additionalProperties": {
               "type": "string"
@@ -9030,6 +9493,13 @@
                 ],
                 "type": "string"
               },
+              "stillFromClips": {
+                "default": null,
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "tags": {
                 "items": {
                   "properties": {
@@ -9054,6 +9524,13 @@
                   "string"
                 ]
               },
+              "warning": {
+                "default": null,
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
               "webUrl": {
                 "type": "string"
               }
@@ -9071,6 +9548,30 @@
               "webUrl"
             ],
             "type": "object"
+          },
+          "unchanged": {
+            "default": null,
+            "items": {
+              "enum": [
+                "cast",
+                "cover",
+                "description",
+                "director",
+                "genres",
+                "label",
+                "originalTitle",
+                "releaseDate",
+                "runtime",
+                "series",
+                "studio",
+                "title"
+              ],
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "warning": {
             "type": [

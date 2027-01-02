@@ -264,6 +264,12 @@
               "null"
             ]
           },
+          "changed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "cupSize": {
             "type": [
               "null",
@@ -275,6 +281,9 @@
               "null",
               "string"
             ]
+          },
+          "hasUploadedPortrait": {
+            "type": "boolean"
           },
           "heightCm": {
             "format": "int32",
@@ -374,6 +383,7 @@
           "bustCm",
           "cupSize",
           "firstName",
+          "hasUploadedPortrait",
           "heightCm",
           "hipsCm",
           "id",
@@ -752,6 +762,13 @@
           "webUrl"
         ],
         "type": "object"
+      },
+      "AddedMetadataSource": {
+        "enum": [
+          "javinizer",
+          "library"
+        ],
+        "type": "string"
       },
       "ApiContentType": {
         "enum": [
@@ -2456,6 +2473,16 @@
       },
       "MovieBulkEditItem": {
         "properties": {
+          "addedTagIds": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "changed": {
+            "type": "boolean"
+          },
           "error": {
             "type": [
               "null",
@@ -2466,13 +2493,23 @@
             "format": "int32",
             "type": "integer"
           },
+          "removedTagIds": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "success": {
             "type": "boolean"
           }
         },
         "required": [
+          "addedTagIds",
+          "changed",
           "error",
           "movieId",
+          "removedTagIds",
           "success"
         ],
         "type": "object"
@@ -2706,6 +2743,32 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "metadataError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "metadataFound": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "metadataSource": {
+            "oneOf": [
+              {
+                "enum": [
+                  "javinizer",
+                  "library"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "nfoDrift": {
@@ -3589,6 +3652,12 @@
               "string"
             ]
           },
+          "metadataSkipped": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "movieId": {
             "format": "int32",
             "type": "integer"
@@ -3610,6 +3679,7 @@
           "localFound",
           "mediaInfoProbed",
           "message",
+          "metadataSkipped",
           "movieId",
           "nfoApplied",
           "nfoUnreadable",
@@ -5162,6 +5232,15 @@
           "action": {
             "$ref": "#/components/schemas/TagBulkAction"
           },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/TagBulkSkipped"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "targetTagId": {
             "format": "int32",
             "type": [
@@ -5177,6 +5256,22 @@
         "required": [
           "action",
           "updated"
+        ],
+        "type": "object"
+      },
+      "TagBulkSkipped": {
+        "properties": {
+          "id": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason"
         ],
         "type": "object"
       },

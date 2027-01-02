@@ -46,6 +46,7 @@ public static partial class ApiMappers
         card.MissingCount,
         Utc(actor.CreatedAt),
         card.HasImage ? ActorThumbUrl(actor.Id) : null,
+        card.HasUploadedPortrait,
         ActorWebUrl(actor.DisplayName),
         $"{ActorWebUrl(actor.DisplayName)}/missing");
 

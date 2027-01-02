@@ -652,7 +652,25 @@ public class MovieRescanServiceTests
 
         Assert.True(result.Success);
         Assert.False(result.ExternalMetadataApplied);
+        Assert.Equal(MovieRescanService.SkippedForLibraryMetadata, result.MetadataSkipped);
         await javinizerClient.DidNotReceive().ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(null, MovieRescanService.SkippedAsNotConfigured)]
+    [InlineData("http://javinizer:8080", null)] // asked, although it finds nothing
+    public async Task RescanAsync_SaysWhenJavinizerGoIsNotConfigured(string? baseUrl, string? skipped)
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing })).Id;
+        var javinizerClient = Substitute.For<IJavinizerClient>();
+        javinizerClient.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns(baseUrl);
+        javinizerClient.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(false, null, "Not found."));
+
+        var result = await CreateService(factory, javinizerClient: javinizerClient).RescanAsync(movieId);
+
+        Assert.Equal(skipped, result.MetadataSkipped);
+        Assert.False(result.ExternalMetadataApplied);
     }
 
     [Fact]
@@ -686,6 +704,7 @@ public class MovieRescanServiceTests
 
         Assert.True(result.Success);
         Assert.True(result.ExternalMetadataApplied);
+        Assert.Null(result.MetadataSkipped);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         var updated = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);

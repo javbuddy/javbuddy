@@ -151,11 +151,13 @@ public sealed class TagSingleAndBulkEditTests : IDisposable
         Assert.Equal("Tag not found.", (await service.IgnoreAsync(Missing)).ErrorMessage);
         Assert.Equal("Cannot ignore a category that has subtags. Reparent or delete the subtags first.", (await service.IgnoreAsync(parent)).ErrorMessage);
         Assert.Equal("Cannot delete a tag that has subtags. Reparent or delete the subtags first.", (await service.DeleteAsync(parent)).ErrorMessage);
-        Assert.Equal(0, await service.IgnoreManyAsync([]));
-        Assert.Equal(0, await service.IgnoreManyAsync([parent, Missing]));
+        Assert.Equal(0, (await service.IgnoreManyAsync([])).Ignored);
+        Assert.Equal(0, (await service.IgnoreManyAsync([parent, Missing])).Ignored);
         driftChecks.DidNotReceiveWithAnyArgs().Enqueue(default!);
 
-        Assert.Equal(1, await service.IgnoreManyAsync([parent, plain, plain, Missing]));
+        var several = await service.IgnoreManyAsync([parent, plain, plain, Missing]);
+        Assert.Equal(1, several.Ignored);
+        Assert.Equal([new SkippedTag(parent, TagService.SkippedForSubtags), new SkippedTag(Missing, TagService.SkippedAsGone)], several.Skipped);
 
         Assert.Equal(["Play", "Subtag"], await TagNamesAsync());
         Assert.Equal(["Junk"], await IgnoredAsync());
@@ -168,9 +170,11 @@ public sealed class TagSingleAndBulkEditTests : IDisposable
     {
         await factory.AddAsync(new IgnoredTag { Value = "é", MatchMode = TagMatchMode.CaseInsensitive });
 
-        Assert.Equal(1, await service.IgnoreManyAsync([await AddTagAsync("É")]));
+        var ignored = await service.IgnoreManyAsync([await AddTagAsync("É")]);
+        Assert.Equal(1, ignored.Ignored);
+        Assert.Empty(ignored.Skipped);
         Assert.Equal(["é"], await IgnoredAsync());
-        Assert.Equal(2, await service.IgnoreManyAsync([await AddTagAsync("Ō"), await AddTagAsync("ō")]));
+        Assert.Equal(2, (await service.IgnoreManyAsync([await AddTagAsync("Ō"), await AddTagAsync("ō")])).Ignored);
         Assert.Equal(["é", "Ō"], await IgnoredAsync());
 
         Assert.True((await service.IgnoreAsync(await AddTagAsync("É"))).Success);

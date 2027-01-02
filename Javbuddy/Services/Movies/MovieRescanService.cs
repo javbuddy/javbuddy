@@ -15,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Movies;
 
 /// <param name="ExternalMetadataApplied">javinizer-go filled in at least one field that was empty.</param>
+/// <param name="MetadataSkipped">Why javinizer-go wasn't asked, or null when it was.</param>
 public sealed record MovieRescanResult(
     bool Success,
     string? Message = null,
@@ -27,7 +28,8 @@ public sealed record MovieRescanResult(
     bool TrickplayQueued = false,
     bool JellyfinLinkCleared = false,
     bool LibraryUnreachable = false,
-    bool NfoUnreadable = false);
+    bool NfoUnreadable = false,
+    string? MetadataSkipped = null);
 
 public interface IMovieRescanService
 {
@@ -56,6 +58,13 @@ public sealed class MovieRescanService(
     TaskActivityTracker activities,
     TimeProvider timeProvider) : IMovieRescanService
 {
+    public const string SkippedForLibraryMetadata = "javinizer-go isn't asked for a movie whose metadata comes from its library folder.";
+    public const string SkippedForUnreadableNfo = "The movie's .nfo goes before javinizer-go, but couldn't be read.";
+    public const string SkippedAsNotConfigured = "javinizer-go isn't configured.";
+
+    /// <summary>Names a button of the movie's page; an MCP tool says it in its own terms.</summary>
+    public const string UseMarkAsWanted = "If you deleted the files, use Mark as Wanted.";
+
     public async Task<MovieRescanResult> RescanAsync(int movieId, CancellationToken ct = default)
     {
         string? code;
@@ -216,19 +225,33 @@ public sealed class MovieRescanService(
 
             // 2. Query external metadata providers (javinizer-go) if configured and applicable under unified precedence rules
             JavinizerScrapeResult? scraped = null;
+            string? metadataSkipped = null;
             await MovieConcurrency.RetryAsync(async () =>
             {
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
                 var movie = await db.Movies.FindAsync([movieId], ct);
+                metadataSkipped = null;
                 if (movie is not null)
                 {
                     // Unified precedence: Local .nfo metadata takes precedence over external scrapers.
                     // Only query javinizer-go if the movie's metadata is not sourced from Local, or would be now if its .nfo
                     // could be read. Any other movie is refreshed as with a readable .nfo, which it doesn't take either.
-                    if (!keptForUnreadableNfo && movie.MetaSourceName is not (LocalLibraryMetadataMapper.LocalSourceName or LocalLibraryMetadataMapper.GeneratedSourceName))
+                    if (keptForUnreadableNfo)
+                    {
+                        metadataSkipped = SkippedForUnreadableNfo;
+                    }
+                    else if (movie.MetaSourceName is LocalLibraryMetadataMapper.LocalSourceName or LocalLibraryMetadataMapper.GeneratedSourceName)
+                    {
+                        metadataSkipped = SkippedForLibraryMetadata;
+                    }
+                    else
                     {
                         var javinizerBaseUrl = await javinizerClient.GetBaseUrlAsync(ct);
-                        if (!string.IsNullOrWhiteSpace(javinizerBaseUrl))
+                        if (string.IsNullOrWhiteSpace(javinizerBaseUrl))
+                        {
+                            metadataSkipped = SkippedAsNotConfigured;
+                        }
+                        else
                         {
                             var scrapeResult = scraped ??= await javinizerClient.ScrapeAsync(code, ct);
                             if (scrapeResult.Success && scrapeResult.Movie is not null)
@@ -323,7 +346,7 @@ public sealed class MovieRescanService(
             {
                 // In quotes, so that the API can replace all of a path with spaces in it (RedactPaths).
                 var reason = unreadableFolder is null ? $"a library folder isn't reachable ({UnreachableFolders.Reason})" : $"the library folder \"{unreadableFolder}\" couldn't be read";
-                message += $" The movie stays Got, although its files weren't found: {reason}. If you deleted the files, use Mark as Wanted.";
+                message += $" The movie stays Got, although its files weren't found: {reason}. {UseMarkAsWanted}";
             }
             if (nfoReadError is not null)
             {
@@ -348,7 +371,9 @@ public sealed class MovieRescanService(
                 TrickplayQueued: trickplayQueued,
                 JellyfinLinkCleared: jellyfinLinkCleared,
                 LibraryUnreachable: libraryUnreachable || local.FolderUnreadable,
-                NfoUnreadable: nfoReadError is not null);
+                NfoUnreadable: nfoReadError is not null,
+                // A try that lost to another save may have asked it.
+                MetadataSkipped: scraped is null ? metadataSkipped : null);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

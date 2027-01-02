@@ -17,7 +17,7 @@ namespace Javbuddy.Tests.TestSupport;
 /// <summary><see cref="ApiAppFactory"/> with everything an MCP tool reaches outside the app replaced: javinizer-go,
 /// Prowlarr, qBittorrent, the r18.dev catalog and filmography, and the download of an image from a URL (which answers a
 /// PNG). The database, the .nfo service, rescan and the rest are real. The task scheduler is off.</summary>
-public sealed class McpToolsAppFactory : ApiAppFactory
+public class McpToolsAppFactory : ApiAppFactory
 {
     public IJavinizerClient Javinizer { get; } = Substitute.For<IJavinizerClient>();
 
@@ -51,5 +51,16 @@ public sealed class McpToolsAppFactory : ApiAppFactory
         var content = new ByteArrayContent(TestImages.Png());
         content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+    }
+}
+
+/// <summary><see cref="McpToolsAppFactory"/> with <c>Mcp__AllowDestructive=true</c>, so that every tool there is can be
+/// called.</summary>
+public sealed class McpAllToolsAppFactory : McpToolsAppFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Mcp:AllowDestructive", "true");
     }
 }

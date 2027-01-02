@@ -68,6 +68,10 @@ public sealed record MovieMetadataConflict : OperationResult
     public IReadOnlyList<NewerMovieField> Fields { get; }
 }
 
+/// <summary>Fetched metadata was applied: of the selected fields, those this changed and those it left as they were, because the
+/// scrape has the same value or none.</summary>
+public sealed record MovieMetadataApplied(IReadOnlyList<MovieMetadataField> Applied, IReadOnlyList<MovieMetadataField> Unchanged) : OperationResult(true);
+
 /// <summary>What the metadata editor's pickers say about one version. <paramref name="VrPinned"/> false is "Auto" (the
 /// VR format is detected, <paramref name="VrType"/> is null); true with a null <paramref name="VrType"/> is flat
 /// video. <paramref name="VersionLabel"/> is the version's name in the form, to say which one is gone.</summary>
@@ -220,7 +224,8 @@ public interface IMovieService
     /// Synchronizes actor associations and tag normalization only if cast or genres were among the
     /// selected fields, then flags .nfo drift
     /// (<see cref="INfoSyncService.CheckMovieNfoConflictAsync"/>) without modifying the on-disk
-    /// .nfo directly, mirroring <see cref="UpdateMetadataAsync"/>.</summary>
+    /// .nfo directly, mirroring <see cref="UpdateMetadataAsync"/>. A field the scrape has nothing for keeps its value.
+    /// A success is a <see cref="MovieMetadataApplied"/>, which says which of the selected fields changed.</summary>
     Task<OperationResult> ApplyJavinizerMetadataAsync(int movieId, MovieViewDto scraped, MovieMetadataImportOptions options, CancellationToken ct = default);
 
     /// <summary>Makes one of the movie's versions its primary, pinned so a library
@@ -754,37 +759,36 @@ public sealed class MovieService(
     private async Task<OperationResult> ApplyJavinizerMetadataCoreAsync(int movieId, MovieViewDto scraped, MovieMetadataImportOptions options, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        using var saved = new MovieSaveLog(db);
         var movie = await db.Movies.FindAsync([movieId], ct);
         if (movie is null)
         {
             return OperationResult.Fail("Movie not found.");
         }
 
-        if (options.ImportTitle)
-        {
-            var title = MovieMetadataMapper.ResolveTitle(scraped, movie.Code);
-            if (!string.IsNullOrWhiteSpace(title)) movie.MetaTitle = title;
-        }
-        if (options.ImportOriginalTitle && !string.IsNullOrWhiteSpace(scraped.OriginalTitle)) movie.MetaOriginalTitle = scraped.OriginalTitle;
-        if (options.ImportReleaseDate && scraped.ReleaseDate.HasValue) movie.MetaReleaseDate = scraped.ReleaseDate;
-        if (options.ImportStudio && !string.IsNullOrWhiteSpace(scraped.Maker)) movie.MetaStudio = scraped.Maker;
-        if (options.ImportLabel && !string.IsNullOrWhiteSpace(scraped.Label)) movie.MetaLabel = scraped.Label;
-        if (options.ImportSeries && !string.IsNullOrWhiteSpace(scraped.Series)) movie.MetaSeries = scraped.Series;
-        if (options.ImportDirector && !string.IsNullOrWhiteSpace(scraped.Director)) movie.MetaDirector = scraped.Director;
+        // Compared as the field picker's diff does, so a value it shows as the same isn't saved as a change.
+        if (options.ImportTitle) movie.MetaTitle = Newer(movie.MetaTitle, MovieMetadataMapper.ResolveTitle(scraped, movie.Code));
+        if (options.ImportOriginalTitle) movie.MetaOriginalTitle = Newer(movie.MetaOriginalTitle, scraped.OriginalTitle);
+        if (options.ImportReleaseDate && MovieMetadataFetchDiff.DiffersDate(movie.MetaReleaseDate, scraped.ReleaseDate)) movie.MetaReleaseDate = scraped.ReleaseDate;
+        if (options.ImportStudio) movie.MetaStudio = Newer(movie.MetaStudio, scraped.Maker);
+        if (options.ImportLabel) movie.MetaLabel = Newer(movie.MetaLabel, scraped.Label);
+        if (options.ImportSeries) movie.MetaSeries = Newer(movie.MetaSeries, scraped.Series);
+        if (options.ImportDirector) movie.MetaDirector = Newer(movie.MetaDirector, scraped.Director);
         if (options.ImportRuntime && MovieMetadataMapper.ResolveRuntime(scraped) is { } runtime) movie.MetaRuntimeMinutes = runtime;
-        if (options.ImportDescription && !string.IsNullOrWhiteSpace(scraped.Description)) movie.MetaDescription = scraped.Description;
+        if (options.ImportDescription) movie.MetaDescription = Newer(movie.MetaDescription, scraped.Description);
 
         var castOrGenresChanged = false;
 
-        if (options.ImportActresses && scraped.Actresses is { Count: > 0 })
+        // A scrape can list entries without a name, which say nothing and must not clear the field.
+        if (options.ImportActresses && MovieMetadataMapper.FormatActresses(scraped.Actresses) is { } cast)
         {
-            movie.MetaActresses = MovieMetadataMapper.FormatActresses(scraped.Actresses);
+            movie.MetaActresses = cast;
             castOrGenresChanged = true;
         }
 
-        if (options.ImportGenres && scraped.Genres is { Count: > 0 })
+        var genres = options.ImportGenres ? scraped.Genres?.Select(g => g.Name).Where(name => !string.IsNullOrWhiteSpace(name)).ToList() ?? [] : [];
+        if (genres.Count > 0)
         {
-            movie.MetaGenres = MovieMetadataMapper.FormatGenres(scraped.Genres);
             castOrGenresChanged = true;
         }
 
@@ -793,8 +797,8 @@ public sealed class MovieService(
             var coverUrl = MovieMetadataMapper.ResolveCoverUrl(scraped);
             if (!string.IsNullOrWhiteSpace(coverUrl))
             {
-                movie.MetaCoverUrl = coverUrl;
-                movie.MetaBackdropUrl = coverUrl;
+                movie.MetaCoverUrl = Newer(movie.MetaCoverUrl, coverUrl);
+                movie.MetaBackdropUrl = Newer(movie.MetaBackdropUrl, coverUrl);
             }
         }
 
@@ -806,9 +810,9 @@ public sealed class MovieService(
             // list, not movie.MetaGenres's already comma-joined value. Otherwise (only
             // actresses changed) there's no fresher genre data than what's already there, so just
             // reprocess it.
-            if (options.ImportGenres && scraped.Genres is { Count: > 0 })
+            if (genres.Count > 0)
             {
-                await TagNormalization.ApplyToMovieAsync(db, movie, scraped.Genres.Select(g => g.Name), ct);
+                await TagNormalization.ApplyToMovieAsync(db, movie, genres, ct);
             }
             else
             {
@@ -825,7 +829,28 @@ public sealed class MovieService(
         // cast editing, and tag editing.
         await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
-        return OperationResult.Ok();
+        var selected = MovieMetadataFetchDiff.FieldsOf(options).ToLookup(field => saved.Changed(movieId, SavedProperties(field)));
+        return new MovieMetadataApplied([.. selected[true]], [.. selected[false]]);
+
+        static string? Newer(string? current, string? incoming) => MovieMetadataFetchDiff.Differs(current, incoming) ? incoming : current;
     }
 
+    /// <summary>What applying the field saves (see <see cref="MovieSaveLog.Changed"/>). Not the genre text, which is worked out
+    /// from the movie's tags.</summary>
+    private static string[] SavedProperties(MovieMetadataField field) => field switch
+    {
+        MovieMetadataField.Title => [nameof(Movie.MetaTitle)],
+        MovieMetadataField.OriginalTitle => [nameof(Movie.MetaOriginalTitle)],
+        MovieMetadataField.ReleaseDate => [nameof(Movie.MetaReleaseDate)],
+        MovieMetadataField.Studio => [nameof(Movie.MetaStudio)],
+        MovieMetadataField.Label => [nameof(Movie.MetaLabel)],
+        MovieMetadataField.Series => [nameof(Movie.MetaSeries)],
+        MovieMetadataField.Director => [nameof(Movie.MetaDirector)],
+        MovieMetadataField.Runtime => [nameof(Movie.MetaRuntimeMinutes)],
+        MovieMetadataField.Description => [nameof(Movie.MetaDescription)],
+        MovieMetadataField.Cast => [nameof(Movie.MetaActresses), nameof(Movie.MovieActors)],
+        MovieMetadataField.Genres => [nameof(Movie.MovieTags)],
+        MovieMetadataField.Cover => [nameof(Movie.MetaCoverUrl), nameof(Movie.MetaBackdropUrl)],
+        _ => throw new ArgumentOutOfRangeException(nameof(field), field, null),
+    };
 }

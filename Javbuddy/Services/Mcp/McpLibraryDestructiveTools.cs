@@ -38,7 +38,7 @@ public sealed class McpLibraryDestructiveTools(
             await ApiMovieWriteOperations.DeleteAsync(movieId, deleteFiles: false, movies, details, ct),
             "movie",
             movieId,
-            code => $"Removed {code} (movie id {movieId}) from the library; its files are kept.");
+            code => $"Removed {McpSummary.Name(code)} (movie id {movieId}) from the library; its files are kept.");
 
     [McpServerTool(Name = "delete_actor", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
@@ -46,7 +46,7 @@ public sealed class McpLibraryDestructiveTools(
     public async Task<CallToolResult> DeleteActor(
         [Description("The actor's id (id in actor results).")] int actorId,
         CancellationToken ct = default) =>
-        Deleted(await ApiActorOperations.DeleteAsync(actorId, actors, ct), "actor", actorId, name => $"Deleted the actor {name} (id {actorId}).");
+        Deleted(await ApiActorOperations.DeleteAsync(actorId, actors, ct), "actor", actorId, name => $"Deleted the actor {McpSummary.Name(name)} (id {actorId}).");
 
     [McpServerTool(Name = "delete_tag", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
@@ -59,12 +59,12 @@ public sealed class McpLibraryDestructiveTools(
         {
             return McpToolResults.Error(actorTag);
         }
-        return Deleted(await ApiTagOperations.DeleteAsync(tagId, tags, ct), "tag", tagId, label => $"Deleted the tag {label} (id {tagId}).");
+        return Deleted(await ApiTagOperations.DeleteAsync(tagId, tags, ct), "tag", tagId, label => $"Deleted the tag {McpSummary.Name(label)} (id {tagId}).");
     }
 
     [McpServerTool(Name = "ignore_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
-    [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene (their genres are updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always), and metadata naming it no longer adds it. A tag with subtags is skipped and not counted, and every id must name a tag list_tags lists, or nothing is ignored. Returns how many were ignored.")]
+    [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene (their genres are updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always), and metadata naming it no longer adds it. A tag with subtags is skipped, and every id must name a tag list_tags lists, or nothing is ignored. Returns how many were ignored (updated), and the skipped ones with the reason.")]
     public async Task<CallToolResult> IgnoreTags(
         [Description("The tags' ids (1-500).")] int[] tagIds,
         CancellationToken ct = default)
@@ -76,7 +76,7 @@ public sealed class McpLibraryDestructiveTools(
         }
         return McpToolResults.From(
             await ApiTagOperations.IgnoreManyAsync(tagIds, McpLibraryTools.MaxBulkTags, tags, ct),
-            r => $"{r.Updated} tags ignored.");
+            r => $"Ignored {McpSummary.Count(r.Updated, "tag")}{(r.Skipped is { Count: > 0 } skipped ? $", skipped {skipped.Count} (see skipped)" : "")}.");
     }
 
     [McpServerTool(Name = "merge_actors", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
@@ -89,7 +89,7 @@ public sealed class McpLibraryDestructiveTools(
         // Never the .nfo files: rewriting them is REST-only (updateNfoOnDisk), for a person to decide on.
         McpToolResults.From(
             await ApiActorOperations.MergeAsync(sourceActorId, targetActorId, updateNfoOnDisk: false, actors, actorMerges, ct),
-            a => $"Merged actor {sourceActorId} into {a.Name} (id {a.Id}).");
+            a => $"Merged actor {sourceActorId} into {McpSummary.Name(a.Name)} (id {a.Id}).");
 
     [McpServerTool(Name = "merge_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
@@ -107,6 +107,6 @@ public sealed class McpLibraryDestructiveTools(
         }
         return McpToolResults.From(
             await ApiTagOperations.MergeManyAsync(sourceTagIds, targetTagId, createReplacementRule ?? ApiTagOperations.CreateReplacementRuleByDefault, MaxMergeTags, tags, ct),
-            r => $"Merged {r.Updated} tags into tag {targetTagId}.");
+            r => $"Merged {McpSummary.Count(r.Updated, "tag")} into tag {targetTagId}.");
     }
 }

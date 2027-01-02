@@ -7,6 +7,9 @@ using Javbuddy.Services.Nfo;
 
 namespace Javbuddy.Services.Api;
 
+/// <summary>The fields an add's answer has about the metadata it found (see <see cref="MovieDetail"/>).</summary>
+public sealed record AddedMetadata(bool Found, AddedMetadataSource? Source, string? Error);
+
 // Movie write mapping (ApiMovieWriteContracts.cs), and the PATCH bodies, read field by field so a field left out (keep
 // it) and a field sent as null (clear it) differ.
 public static partial class ApiMappers
@@ -18,7 +21,7 @@ public static partial class ApiMappers
     public static readonly string VrTypeInvalid = $"vrType must be null (flat video) or one of: {string.Join(", ", VrFormat.All)}.";
 
     public static MovieBulkEditResponse ToMovieBulkEditResponse(MovieBulkEditOutcome outcome) =>
-        new([.. outcome.Results.Select(r => new MovieBulkEditItem(r.MovieId, r.Success, RedactPaths(r.ErrorMessage)))]);
+        new([.. outcome.Results.Select(r => new MovieBulkEditItem(r.MovieId, r.Success, RedactPaths(r.ErrorMessage), r.Changed, r.AddedTagIds, r.RemovedTagIds))]);
 
     public static MovieRescan ToMovieRescan(int movieId, MovieRescanResult result) => new(
         movieId,
@@ -30,7 +33,19 @@ public static partial class ApiMappers
         result.ActorsSynchronized,
         result.JellyfinLinked,
         result.TrickplayQueued,
-        RedactPaths(result.Message));
+        RedactPaths(result.Message),
+        result.MetadataSkipped);
+
+    /// <summary>What an add found, for its answer. A movie that got no metadata always has a reason.</summary>
+    public static AddedMetadata ToAddedMetadata(MovieAddResult added) => added.MetadataSource switch
+    {
+        MovieMetadataSource.Library => new(true, AddedMetadataSource.Library, null),
+        MovieMetadataSource.Javinizer => new(true, AddedMetadataSource.Javinizer, null),
+        _ => new(false, null, added.MetadataFound ? NoNfoInFolder : RedactPaths(added.MetadataError) ?? NoMetadataReturned),
+    };
+
+    public const string NoNfoInFolder = "The movie's library folder has no .nfo, and javinizer-go isn't asked for a movie that has a folder.";
+    private const string NoMetadataReturned = "javinizer-go returned no metadata.";
 
     public static NfoPushJob ToNfoPushJob(NfoDriftPushJob job) => new(
         job.Id,

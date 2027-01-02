@@ -166,6 +166,7 @@ public class MovieAddServiceTests
         var result = (await CreateService(factory, localLibraryClient: localLibraryClient).AddIfNotTrackedAsync("ABC-123")).Added!;
 
         Assert.True(result.MetadataFound);
+        Assert.Equal(MovieMetadataSource.Library, result.MetadataSource);
 
         await using var db = await factory.CreateDbContextAsync();
         var movie = await db.Movies.SingleAsync();
@@ -189,8 +190,10 @@ public class MovieAddServiceTests
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new LocalLookupResult(true, "/media/ABC-123", metadata, null));
 
-        await CreateService(factory, localLibraryClient: localLibraryClient).AddIfNotTrackedAsync("ABC-123");
+        var result = (await CreateService(factory, localLibraryClient: localLibraryClient).AddIfNotTrackedAsync("ABC-123")).Added!;
 
+        // A folder without an .nfo gives no metadata.
+        Assert.Equal(isGenerated ? null : MovieMetadataSource.Library, result.MetadataSource);
         await using var db = await factory.CreateDbContextAsync();
         var movie = await db.Movies.SingleAsync();
         Assert.Equal(expectedRuntime, movie.MetaRuntimeMinutes);
@@ -212,6 +215,7 @@ public class MovieAddServiceTests
             .AddIfNotTrackedAsync("ABC-123")).Added!;
 
         Assert.True(result.MetadataFound);
+        Assert.Equal(MovieMetadataSource.Javinizer, result.MetadataSource);
 
         await using var db = await factory.CreateDbContextAsync();
         var movie = await db.Movies.SingleAsync();
@@ -236,6 +240,7 @@ public class MovieAddServiceTests
             .AddIfNotTrackedAsync("ABC-123")).Added!;
 
         Assert.False(result.MetadataFound);
+        Assert.Null(result.MetadataSource);
         Assert.Equal("javinizer-go is not configured.", result.MetadataError);
     }
 
