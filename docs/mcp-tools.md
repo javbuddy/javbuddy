@@ -13,6 +13,9 @@ Ask in your own words; the assistant picks the tools. For example:
 - **"Fetch the metadata of ABCD-123 and show me what differs. Then take only the release date and the cast."** Fetching changes nothing. Only the fields you choose are applied.
 - **"Do I have ABCD-123, ABCD-124 or ABCD-125?"** It can check up to 500 codes at once.
 - **"What is downloading, and how long will it take?"**
+- **"Which new tags are waiting for my review?"**
+- **"Rescan my library and tell me when it's done."** It starts the task and then looks at that task alone until the run has ended.
+- **"Which releases of Jane Example am I missing?"** This needs the r18.dev dump, as does looking up a release and the others of its series.
 
 Some things have no tool, so you do them in the web UI:
 
@@ -32,6 +35,8 @@ Some things have no tool, so you do them in the web UI:
   - Each release has the code found in its title (`parsedCode`), whether that is this movie's (`matchesMovie`) and its `resolution`: `2160p` (also for 4K and UHD), `1080p` (also for FHD), `720p` or `480p`. Each is empty (`null`) when the title doesn't say. When a title has several codes, the first one counts.
 - `list_movies` takes a studio or genre as `list_filter_options` lists it: a studio's whole name, in any case, or a genre's, which is `Parent##Name` for a subtag. One that no movie has is an error that names up to five similar ones. Each comes with the number of movies `list_movies` finds for it without another filter. `list_filter_options` lists the video codecs too, but no tool filters by them; in the JSON API, `codecs` in the filter of `POST /movies/query` takes them.
 - Each movie `list_movies` returns has its size, runtime, `.nfo` drift and whether it is downloading. A downloading movie's `status` is still `wanted`. The `.nfo` drift, also as the filter `nfoDrift`, is the one last recorded; `get_movie_nfo_status` looks at the file itself.
+- `list_tasks` with a task's `slug` returns only that task and its last two runs. Its JSON stays under 2 KB with a normal history. Without it, the answer has every task and the last 30 runs. A wrong slug, here and in `run_task`, is an error that lists the right ones.
+- `get_catalog_release` also lists the newest 10 other releases of the same series (`related`), each with its library status, and says how many there are in all (`relatedTotal`). A release without a series has none.
 - An argument with a fixed set of values (a movie's status, a sort, a clip kind, a content type, ...) lists them as an `enum` in the tool's input schema, spelled as in the JSON API (`wanted`, `got`, `mostUsed`). The server also takes them in another case.
 - A write says what it really changed:
   - `bulk_update_movies` gives `changed`, `addedTagIds` and `removedTagIds` for each movie. Sending the `addedTagIds` as `removeTagIds` undoes the adding. Tags taken off can only be added again once they are approved, and then no longer pass down to the movie's clips.
@@ -104,7 +109,7 @@ Some things have no tool, so you do them in the web UI:
 | `list_actor_tags` | The library's actor tags (tags on one actor within a movie or clip, like a hair colour) with how many movies carry each, one page at a time. | read |
 | `approve_tags` | Approve up to 500 tags at once, so they're no longer awaiting review. | write |
 | `browse_catalog` | Browse the imported r18.dev catalog, newest first, each release with its library status as check_codes gives it (got, wanted, downloading, deleted or untracked), one page at a time. | read |
-| `get_catalog_release` | Everything the imported r18.dev catalog has on one release, and its library status as check_codes gives it. | read |
+| `get_catalog_release` | Everything the imported r18.dev catalog has on one release, its library status as check_codes gives it, and the other releases of its series. | read |
 | `list_discovery_candidates` | New releases found on studio sites, awaiting a decision (Movies > Discover), newest first, one page at a time. | read |
 | `get_discovery_candidate` | Everything known about one discovered release, whatever its status (new, dismissed or added): its gallery, its actresses with their pages, when it was first seen. | read |
 | `add_discovery_candidate` | Add a discovered release to the library as wanted, and look up its metadata. | write |

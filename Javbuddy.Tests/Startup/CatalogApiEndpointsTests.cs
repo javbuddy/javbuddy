@@ -7,6 +7,7 @@ using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Protocol;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Startup;
@@ -187,6 +188,59 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
         Assert.Equal("wanted", Assert.Single(json.GetProperty("items").EnumerateArray()).GetProperty("status").GetString());
     }
 
+    private static JsonElement Structured(CallToolResult result)
+    {
+        Assert.True(result.IsError is not true, Text(result));
+        return Assert.IsType<JsonElement>(result.StructuredContent);
+    }
+
+    private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(result.Content[0]).Text;
+
+    /// <summary>The tool's answer is the one of GET /catalog/releases/{code}, which stays as it was, with what
+    /// …/related?take=10 lists.</summary>
+    [Fact]
+    public async Task GetCatalogRelease_AddsTheRelatedReleasesOfTheRestRoute()
+    {
+        factory.Browse.GetPreviewAsync("CATT-001", Arg.Any<CancellationToken>()).Returns(Detail("CATT-001"));
+        factory.Browse.GetRelatedAsync("CATT-001", 10, Arg.Any<CancellationToken>()).Returns(new R18DevRelatedReleases(
+            new R18DevCatalogRef(7, "Series A"), null,
+            [Row("CATT-009", "got", "/movies/CATT-009", new DateOnly(2024, 1, 1)), Row("CATT-008", "missing", "/movies/CATT-008", new DateOnly(2023, 1, 1)), Row("CATT-007", "wanted", "/movies/CATT-007")], 14));
+        var http = factory.CreateApiClient();
+        await using var client = await factory.ConnectMcpAsync();
+
+        var release = Structured(await client.CallToolAsync("get_catalog_release", new Dictionary<string, object?> { ["code"] = "CATT-001" }));
+
+        var rest = await (await http.GetAsync("/api/v1/catalog/releases/CATT-001")).JsonAsync();
+        var related = await (await http.GetAsync("/api/v1/catalog/releases/CATT-001/related?take=10")).JsonAsync();
+        string[] added = ["related", "relatedTotal"];
+        Assert.Equal([.. rest.EnumerateObject().Select(p => p.Name), .. added], release.EnumerateObject().Select(p => p.Name));
+        Assert.All(rest.EnumerateObject(), p => Assert.True(JsonElement.DeepEquals(p.Value, release.GetProperty(p.Name)), p.Name));
+        Assert.Equal(14, release.GetProperty("relatedTotal").GetInt32());
+        Assert.Equal(14, related.GetProperty("total").GetInt32());
+        string[] fields = ["code", "title", "releaseDate", "status"];
+        Assert.Equal(
+            related.GetProperty("items").EnumerateArray().Select(r => string.Join(" ", fields.Select(f => r.GetProperty(f).GetRawText()))),
+            release.GetProperty("related").EnumerateArray().Select(r => string.Join(" ", r.EnumerateObject().Select(p => p.Value.GetRawText()))));
+        Assert.Equal(["CATT-009 got", "CATT-008 untracked", "CATT-007 wanted"], release.GetProperty("related").EnumerateArray().Select(r => $"{r.GetProperty("code").GetString()} {r.GetProperty("status").GetString()}"));
+    }
+
+    [Fact]
+    public async Task GetCatalogRelease_WithoutASeries_HasNoRelated_AndAnUnknownCodeIsNotFound()
+    {
+        factory.Browse.GetPreviewAsync("CATN-001", Arg.Any<CancellationToken>()).Returns(Detail("CATN-001") with { SeriesRef = null });
+        factory.Browse.GetRelatedAsync("CATN-001", 10, Arg.Any<CancellationToken>()).Returns(new R18DevRelatedReleases(null, null, [], 0));
+        factory.Browse.GetPreviewAsync("CATX-404", Arg.Any<CancellationToken>()).Returns((R18DevMovieDetail?)null);
+        await using var client = await factory.ConnectMcpAsync();
+
+        var release = Structured(await client.CallToolAsync("get_catalog_release", new Dictionary<string, object?> { ["code"] = "CATN-001" }));
+        var unknown = await client.CallToolAsync("get_catalog_release", new Dictionary<string, object?> { ["code"] = "CATX-404" });
+
+        Assert.Empty(release.GetProperty("related").EnumerateArray());
+        Assert.Equal(0, release.GetProperty("relatedTotal").GetInt32());
+        Assert.True(unknown.IsError);
+        Assert.Equal("Not found: The r18.dev catalog has no release CATX-404.", Text(unknown));
+    }
+
     [Fact]
     public async Task Suggest_ListsMatchingReleases()
     {
@@ -226,6 +280,51 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
         Assert.Equal(["CATM-003", "CATM-002"], all.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("code").GetString()));
         Assert.All(all.GetProperty("items").EnumerateArray(), i => Assert.Equal("untracked", i.GetProperty("status").GetString()));
         Assert.Equal(["CATM-002"], second.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("code").GetString()));
+    }
+
+    [Fact]
+    public async Task GetActorMissingReleases_ByIdOrName_AnswersAsTheRestRoute_AndRefusesNamesAsListMoviesDoes()
+    {
+        int actorId = 0;
+        await CatalogApiTestHelpers.SeedAsync(factory, db =>
+        {
+            var actor = new Actor { FirstName = "Vantell", LastName = "Catalog", Aliases = { new ActorAlias { Name = "Catvan" } } };
+            db.Actors.AddRange(actor, new Actor { FirstName = "Twin One", LastName = "Cattwin" }, new Actor { FirstName = "Twin Two", LastName = "Cattwin" }, new Actor { FirstName = "Nothing", LastName = "Catempty" });
+            db.SaveChanges();
+            actorId = actor.Id;
+        });
+        factory.Filmography.GetFilmographyAsync(default, default!, default, default).ReturnsForAnyArgs(new ActorFilmographyResult(true, 0, []));
+        factory.Filmography.GetFilmographyAsync(actorId, "Catalog Vantell", null, Arg.Any<CancellationToken>()).Returns(new ActorFilmographyResult(true, 1,
+            [Row("CATV-001", "missing", "/movies/CATV-001", new DateOnly(2022, 1, 1)), Row("CATV-002", "missing", "/movies/CATV-002", new DateOnly(2023, 1, 1))]));
+        await using var client = await factory.ConnectMcpAsync();
+        async Task<CallToolResult> CallAsync(string tool, params (string Name, object? Value)[] args) => await client.CallToolAsync(tool, args.ToDictionary(a => a.Name, a => a.Value));
+        Task<CallToolResult> MissingAsync(params (string Name, object? Value)[] args) => CallAsync("get_actor_missing_releases", args);
+
+        var rest = await (await factory.CreateApiClient().GetAsync($"/api/v1/actors/{actorId}/missing-releases?take=25")).JsonAsync();
+
+        Assert.Equal(["CATV-002", "CATV-001"], rest.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("code").GetString()));
+        Assert.True(JsonElement.DeepEquals(rest, Structured(await MissingAsync(("actorId", actorId)))));
+        Assert.True(JsonElement.DeepEquals(rest, Structured(await MissingAsync(("actorId", actorId), ("actorName", " ")))));
+        foreach (var name in new[] { " catalog vantell ", "Catvan", "Vantell" })
+        {
+            Assert.True(JsonElement.DeepEquals(rest, Structured(await MissingAsync(("actorName", name)))), name);
+        }
+        var second = Structured(await MissingAsync(("actorName", "Catvan"), ("skip", 1), ("take", 1)));
+        Assert.Equal("CATV-001", Assert.Single(second.GetProperty("items").EnumerateArray()).GetProperty("code").GetString());
+        Assert.Equal("0 of 0 missing releases (from 0).", Text(await MissingAsync(("actorName", "Catempty Nothing"))));
+
+        foreach (var name in new[] { "Cattwin", "Catnobody" })
+        {
+            var refused = await MissingAsync(("actorName", name));
+            Assert.True(refused.IsError);
+            Assert.Equal(Text(await CallAsync("list_movies", ("actorName", name))), Text(refused));
+        }
+        Assert.Contains("matches several actors", Text(await MissingAsync(("actorName", "Cattwin"))), StringComparison.Ordinal);
+        Assert.Equal(Text(await CallAsync("list_movies", ("actorId", actorId), ("actorName", "Catvan"))), Text(await MissingAsync(("actorId", actorId), ("actorName", "Catvan"))));
+        Assert.Equal("Invalid arguments: Send either actorId or actorName, not both.", Text(await MissingAsync(("actorId", actorId), ("actorName", "Catvan"))));
+        Assert.Equal("Invalid arguments: Send actorId or actorName.", Text(await MissingAsync()));
+        Assert.Equal("Invalid arguments: Send actorId or actorName.", Text(await MissingAsync(("actorName", ""))));
+        Assert.Equal("Not found: No actor has the id 987654.", Text(await MissingAsync(("actorId", 987654))));
     }
 }
 

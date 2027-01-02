@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tasks;
@@ -31,13 +32,35 @@ public static class ApiSystemOperations
         return ApiMappers.ToSystemStatus(Version, StartedAt, report, integrations);
     }
 
-    public static ApiError TaskNotFound(string slug) => ApiError.NotFound($"No task has the slug \"{slug}\".");
+    /// <summary>How many runs the answer about one task has: the one to follow and the one before. With more, the long
+    /// summaries of a Library Rescan would take the answer over 2 KB, and it is read again and again while a task
+    /// runs.</summary>
+    public const int RunsOfOneTask = 2;
+
+    public static ApiError TaskNotFound(string slug, ApiTaskSlugs slugs) =>
+        ApiError.NotFound($"No task has the slug \"{slug}\". The slugs are {string.Join(", ", slugs.All)}.");
+
+    /// <summary>The tasks System &gt; Tasks shows and their most recent runs; with <paramref name="slug"/>, that task alone
+    /// and its last <see cref="RunsOfOneTask"/> runs. An unknown slug is not found, a blank one counts as left
+    /// out.</summary>
+    public static async Task<ApiOutcome<TaskList>> ListTasksAsync(string? slug, ApiTaskSlugs slugs, IScheduledTaskOverviewService overview, CancellationToken ct)
+    {
+        if (slug.TrimToNull() is not { } trimmed)
+        {
+            return ApiOutcome.Ok(ApiMappers.ToTaskList(await overview.GetOverviewAsync(ct), slugs));
+        }
+        if (slugs.FindName(trimmed) is not { } name)
+        {
+            return TaskNotFound(trimmed, slugs);
+        }
+        return ApiOutcome.Ok(ApiMappers.ToTaskList(await overview.GetTaskOverviewAsync(name, RunsOfOneTask, ct), slugs));
+    }
 
     public static async Task<ApiOutcome<TaskDetail>> GetTaskAsync(string slug, ApiTaskSlugs slugs, IScheduledTaskOverviewService overview, CancellationToken ct)
     {
         if (slugs.FindName(slug) is not { } name)
         {
-            return TaskNotFound(slug);
+            return TaskNotFound(slug, slugs);
         }
         return ApiOutcome.Ok(ApiMappers.ToTaskDetail(slug, name, await overview.GetRunStateAsync(name, ct)));
     }
@@ -50,7 +73,7 @@ public static class ApiSystemOperations
         var trimmed = slug?.Trim() ?? "";
         if (slugs.FindName(trimmed) is not { } name)
         {
-            return TaskNotFound(slug ?? "");
+            return TaskNotFound(trimmed, slugs);
         }
         if (!await launcher.QueueAndWaitUntilRecordedAsync(name))
         {

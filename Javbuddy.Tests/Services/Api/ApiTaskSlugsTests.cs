@@ -45,6 +45,14 @@ public class ApiTaskSlugsTests
     }
 
     [Fact]
+    public void All_AreTheSlugsOfTheTasksShown_InOrder()
+    {
+        var slugs = new ApiTaskSlugs([new FakeTask("Library Rescan", "library-rescan"), new FakeTask("qBittorrent Sync", "qbittorrent-sync", showInTasksUi: false), new FakeTask("Image Cache", "image-cache")]);
+
+        Assert.Equal(["image-cache", "library-rescan"], slugs.All);
+    }
+
+    [Fact]
     public void FindName_LeavesOutTasksHiddenFromSystemTasks()
     {
         var slugs = new ApiTaskSlugs([new FakeTask("qBittorrent Sync", "qbittorrent-sync", showInTasksUi: false)]);

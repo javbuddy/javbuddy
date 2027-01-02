@@ -117,6 +117,32 @@ public class ScheduledTaskOverviewServiceTests
     }
 
     [Fact]
+    public async Task GetTaskOverviewAsync_IsTheOneTasksRowAsInTheOverview_WithItsNewestRuns()
+    {
+        using var factory = new TestDbContextFactory();
+        var t0 = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (var day = 0; day < 4; day++)
+        {
+            await AddRunAsync(factory, "sync", t0.AddDays(day), t0.AddDays(day), t0.AddDays(day).AddMinutes(5));
+        }
+        await AddRunAsync(factory, "sync", t0.AddDays(4), t0.AddDays(4));
+        await AddRunAsync(factory, "other", t0.AddDays(5), t0.AddDays(5), t0.AddDays(5).AddMinutes(1));
+        // Finished while the clock was ahead: it would hide the run to follow.
+        var ahead = DateTime.UtcNow.AddYears(1);
+        await AddRunAsync(factory, "sync", ahead, ahead, ahead.AddMinutes(5));
+        var service = new ScheduledTaskOverviewService(
+            factory, [Task("sync", TimeSpan.FromHours(6)), Task("other", TimeSpan.FromHours(1)), Task("new", TimeSpan.FromHours(1))], new ScheduledTaskRunTracker(TimeProvider.System), TimeProvider.System);
+
+        var overview = await service.GetTaskOverviewAsync("sync", 2);
+        var neverRun = await service.GetTaskOverviewAsync("new", 2);
+
+        Assert.Equal((await service.GetOverviewAsync()).Rows.Single(r => r.Name == "sync"), Assert.Single(overview.Rows));
+        Assert.Equal([(t0.AddDays(4), null), (t0.AddDays(3), t0.AddDays(3).AddMinutes(5))], overview.History.Select(r => (r.QueuedAt, r.EndedAt)));
+        Assert.Null(Assert.Single(neverRun.Rows).LastExecution);
+        Assert.Empty(neverRun.History);
+    }
+
+    [Fact]
     public async Task GetActiveRunsAsync_ReturnsTheUnfinishedRunsOfVisibleTasks_FirstQueuedFirst()
     {
         using var factory = new TestDbContextFactory();

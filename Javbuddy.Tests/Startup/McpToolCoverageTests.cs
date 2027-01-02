@@ -679,6 +679,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
             new R18DevReleaseBrowseResult(true, R18DevCatalogAvailability.Ready, [row]));
         factory.Browse.GetPreviewAsync(code, Arg.Any<CancellationToken>()).Returns(new R18DevMovieDetail(
             code, $"Catalog title{ending}", null, null, null, 120, new DateOnly(2021, 5, 1), null, "Prestige", null, null, null, ["Actress One"], ["Genre"], null, []));
+        factory.Browse.GetRelatedAsync(code, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new R18DevRelatedReleases(new R18DevCatalogRef(1, $"Series{ending}"), null, [row], 1));
         factory.Filmography.GetFilmographyAsync(default, default!, default, default).ReturnsForAnyArgs(new ActorFilmographyResult(true, 1, [row]));
     }
 

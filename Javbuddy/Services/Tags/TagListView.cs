@@ -1,7 +1,7 @@
 namespace Javbuddy.Services.Tags;
 
 /// <summary>The Tags page's search, review filter and sort over the tag catalog it already holds, so
-/// typing or changing the order never goes back to the database. <see cref="ITagService.GetTagsAsync"/>
+/// typing or changing the order never goes back to the database. <see cref="ITagService.GetTagsAsync(string?, TagSortOrder, CancellationToken)"/>
 /// sorts through the same <see cref="Sort"/>, so the two orders can't drift apart.</summary>
 public static class TagListView
 {

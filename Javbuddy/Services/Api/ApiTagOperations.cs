@@ -25,9 +25,10 @@ public static class ApiTagOperations
     };
 
     /// <summary>One page of the tags (not actor tags) whose name or parent's holds <paramref name="q"/>, in the given
-    /// sort (default name).</summary>
-    public static Task<ApiOutcome<Page<TagItem>>> ListAsync(string? q, string? sort, int? skip, int? take, ITagService tags, CancellationToken ct) =>
-        PageAsync(sort, skip, take, order => tags.GetTagsAsync(Search(q), order, ct), ApiMappers.ToTagItem);
+    /// sort (default name): only those awaiting review (<paramref name="needsReview"/> true), only the others (false), or
+    /// all (null).</summary>
+    public static Task<ApiOutcome<Page<TagItem>>> ListAsync(string? q, bool? needsReview, string? sort, int? skip, int? take, ITagService tags, CancellationToken ct) =>
+        PageAsync(sort, skip, take, order => tags.GetTagsAsync(Search(q), order, needsReview, ct), ApiMappers.ToTagItem);
 
     /// <summary>One page of the actor tags, searched and sorted as <see cref="ListAsync"/> does the others.</summary>
     public static Task<ApiOutcome<Page<ActorTagItem>>> ListActorTagsAsync(string? q, string? sort, int? skip, int? take, IActorTagService actorTags, CancellationToken ct) =>

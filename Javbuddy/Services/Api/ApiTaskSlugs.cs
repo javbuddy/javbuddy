@@ -22,6 +22,9 @@ public sealed class ApiTaskSlugs
         }
     }
 
+    /// <summary>Every slug, in alphabetical order.</summary>
+    public IReadOnlyList<string> All => [.. nameBySlug.Keys.Order(StringComparer.Ordinal)];
+
     /// <summary>The task's name for <paramref name="slug"/>, or null when no task shown in System &gt; Tasks has it.</summary>
     public string? FindName(string slug) => nameBySlug.GetValueOrDefault(slug);
 

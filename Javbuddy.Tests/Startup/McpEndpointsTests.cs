@@ -18,6 +18,7 @@ using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Settings;
 using Javbuddy.Services.Tags;
+using Javbuddy.Services.Tasks;
 using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Hosting;
@@ -463,6 +464,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("list_movies")]
     [InlineData("list_filter_options", "kind")]
     [InlineData("list_tasks")]
+    [InlineData("list_tags")]
+    [InlineData("get_actor_missing_releases")]
     [InlineData("tag_movie", "movieId")]
     [InlineData("set_movie_favorite", "movieId", "isFavorite")]
     [InlineData("set_actor_favorite", "actorId", "isFavorite")]
@@ -896,15 +899,104 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.StartsWith("Not available:", Text(result));
     }
 
-    [Fact]
-    public async Task RunTask_UnknownSlug_IsNotFound()
+    [Theory]
+    [InlineData("run_task")]
+    [InlineData("list_tasks")]
+    public async Task AnUnknownTaskSlug_IsNotFound_NamingTheSlugsThereAre(string tool)
     {
         await using var client = await ConnectAsync(factory);
+        var slugs = Structured(await CallAsync(client, "list_tasks", [])).GetProperty("tasks").EnumerateArray().Select(t => t.GetProperty("slug").GetString()!).Order(StringComparer.Ordinal).ToList();
 
-        var result = await CallAsync(client, "run_task", new() { ["slug"] = "no-such-task" });
+        var result = await CallAsync(client, tool, new() { ["slug"] = " no-such-task " });
+        var otherCase = await CallAsync(client, tool, new() { ["slug"] = "Library-Rescan" });
 
         Assert.True(result.IsError);
-        Assert.Equal("Not found: No task has the slug \"no-such-task\".", Text(result));
+        Assert.Contains("library-rescan", slugs);
+        Assert.Equal($"Not found: No task has the slug \"no-such-task\". The slugs are {string.Join(", ", slugs)}.", Text(result));
+        Assert.StartsWith("Not found: No task has the slug \"Library-Rescan\".", Text(otherCase));
+    }
+
+    /// <summary>A month of daily runs of every task, each with the longest summary a healthy run has, a Library Rescan's.</summary>
+    private static async Task SeedTaskHistoryAsync(ApiAppFactory app, DateTime now)
+    {
+        using var scope = app.Services.CreateScope();
+        var names = scope.ServiceProvider.GetRequiredService<IEnumerable<IScheduledTask>>().Where(t => t.ShowInTasksUi).Select(t => t.Name).ToList();
+        await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().AddRangeAsync(
+            Enumerable.Range(1, 30).Reverse().SelectMany(day => names.Select(name => new ScheduledTaskRun
+            {
+                TaskName = name,
+                QueuedAt = now.AddDays(-day),
+                StartedAt = now.AddDays(-day).AddMilliseconds(37),
+                EndedAt = now.AddDays(-day).AddMinutes(12.3456),
+                ProgressCurrent = 12345,
+                ProgressTotal = 12345,
+                ProgressStage = "Syncing subtitles, trailers, .nfo files and images",
+                Success = true,
+                Outcome = ScheduledTaskOutcome.Succeeded,
+                ResultSummary = "12345 folders scanned, 12 Wanted movie(s) found and marked Got, 12 new movie(s) imported, 12 movie(s) reverted to Wanted (file no longer found), "
+                    + "probed MediaInfo for 12345/12345 Got movies, checked folder contents for 12345/12345 Got movies, 12 .nfo conflict(s) detected",
+            })));
+    }
+
+    /// <summary>What a client hands its model is either the JSON text or the structured content, so each has to stay
+    /// small.</summary>
+    [Fact]
+    public async Task ListTasks_OfOneTask_IsUnder2KB_ForEveryTaskWithANormalHistory()
+    {
+        using var app = new ApiAppFactory();
+        await SeedTaskHistoryAsync(app, DateTime.UtcNow);
+        await using var client = await ConnectAsync(app);
+        var all = Structured(await CallAsync(client, "list_tasks", []));
+
+        foreach (var task in all.GetProperty("tasks").EnumerateArray())
+        {
+            var slug = task.GetProperty("slug").GetString();
+            var one = await CallAsync(client, "list_tasks", new() { ["slug"] = slug });
+
+            var text = string.Concat(one.Content.Select(c => Assert.IsType<TextContentBlock>(c).Text));
+            Assert.True(Encoding.UTF8.GetByteCount(text) < 2000, $"{slug}'s text has {Encoding.UTF8.GetByteCount(text)} bytes.");
+            Assert.True(Encoding.UTF8.GetByteCount(Structured(one).GetRawText()) < 2000);
+            Assert.Equal(task.GetRawText(), Assert.Single(Structured(one).GetProperty("tasks").EnumerateArray()).GetRawText());
+            Assert.Equal(ApiSystemOperations.RunsOfOneTask, Structured(one).GetProperty("history").GetArrayLength());
+            Assert.All(Structured(one).GetProperty("history").EnumerateArray(), r => Assert.Equal(slug, r.GetProperty("slug").GetString()));
+        }
+    }
+
+    [Fact]
+    public async Task ListTasks_WithASlug_FollowsARunOfThatTask()
+    {
+        using var app = new ApiAppFactory();
+        var now = DateTime.UtcNow;
+        await using var client = await ConnectAsync(app);
+
+        var never = await CallAsync(client, "list_tasks", new() { ["slug"] = "library-rescan" });
+        var name = Structured(never).GetProperty("tasks")[0].GetProperty("name").GetString()!;
+        await SeedTaskHistoryAsync(app, now);
+        await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().AddAsync(
+            new ScheduledTaskRun { TaskName = name, QueuedAt = now, StartedAt = now, ProgressCurrent = 3, ProgressTotal = 9, ProgressStage = "Importing new movies" });
+        var running = await CallAsync(client, "list_tasks", new() { ["slug"] = " library-rescan " });
+        var blank = await CallAsync(client, "list_tasks", new() { ["slug"] = " " });
+
+        Assert.Equal("1 task, 0 runs queued or running.", Text(never));
+        Assert.Empty(Structured(never).GetProperty("history").EnumerateArray());
+        Assert.Equal("1 task, 1 run queued or running.", Text(running));
+        var runs = Structured(running).GetProperty("history").EnumerateArray().ToList();
+        Assert.Equal(["running", "succeeded"], runs.Select(r => r.GetProperty("status").GetString()));
+        Assert.Equal((3, 9, "Importing new movies"), (runs[0].GetProperty("progressCurrent").GetInt32(), runs[0].GetProperty("progressTotal").GetInt32(), runs[0].GetProperty("progressStage").GetString()));
+        // As every optional text, a blank one counts as left out.
+        Assert.Equal(30, Structured(blank).GetProperty("history").GetArrayLength());
+        Assert.True(Structured(blank).GetProperty("tasks").GetArrayLength() > 1);
+    }
+
+    [Fact]
+    public async Task TheTaskTools_PointToFollowingARunWithItsSlug()
+    {
+        await using var client = await ConnectAsync(factory);
+        var tools = await client.ListToolsAsync(cancellationToken: CancellationToken.None);
+
+        Assert.Contains("follow the run with list_tasks and the same slug", tools.Single(t => t.Name == "run_task").Description, StringComparison.Ordinal);
+        Assert.Contains($"its last {ApiSystemOperations.RunsOfOneTask} runs", tools.Single(t => t.Name == "list_tasks").Description, StringComparison.Ordinal);
+        Assert.Contains($"the newest {McpLibraryTools.MaxRelated} of them", tools.Single(t => t.Name == "get_catalog_release").Description, StringComparison.Ordinal);
     }
 
     // ---- compact results ----
@@ -1068,6 +1160,37 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal(3, page.GetProperty("total").GetInt32());
         Assert.Equal("1 of 3 tags (from 1).", Text(result));
         Assert.Equal("Invalid arguments: take must be between 1 and 100. (arguments: take)", Text(tooMany));
+    }
+
+    [Fact]
+    public async Task ListTags_NeedsReview_FiltersAndCounts_AsTheRestRoute()
+    {
+        var parent = await SeedAsync(new Tag { Name = "Mcpreview" });
+        await SeedAsync(new Tag { Name = "Mcpreview B", NeedsReview = true });
+        await SeedAsync(new Tag { Name = "Sub", ParentTagId = parent.Id, NeedsReview = true });
+        await SeedAsync(new Tag { Name = "Mcpreview Actor", IsActorTag = true });
+        var http = factory.CreateApiClient();
+        await using var client = await ConnectAsync(factory);
+
+        foreach (var (needsReview, skip, names, summary) in new (bool?, int, string, string)[]
+        {
+            (true, 0, "Mcpreview B,Sub", "2 of 2 tags (from 0)."),
+            (true, 1, "Sub", "1 of 2 tags (from 1)."),
+            (false, 0, "Mcpreview", "1 of 1 tag (from 0)."),
+            (null, 0, "Mcpreview,Mcpreview B,Sub", "3 of 3 tags (from 0)."),
+        })
+        {
+            var result = await CallAsync(client, "list_tags", new() { ["query"] = "mcpreview", ["needsReview"] = needsReview, ["skip"] = skip });
+            using var rest = JsonDocument.Parse(await http.GetStringAsync($"/api/v1/tags?q=mcpreview&skip={skip}&take=25{(needsReview is { } value ? $"&needsReview={(value ? "true" : "false")}" : "")}"));
+
+            Assert.Equal(summary, Text(result));
+            Assert.Equal(names, string.Join(",", Structured(result).GetProperty("items").EnumerateArray().Select(t => t.GetProperty("name").GetString())));
+            Assert.True(JsonElement.DeepEquals(rest.RootElement, Structured(result)), names);
+        }
+        Assert.Equal("0 of 0 tags (from 0).", Text(await CallAsync(client, "list_tags", new() { ["query"] = "mcpreview-nothing", ["needsReview"] = true })));
+        var bad = await CallAsync(client, "list_tags", new() { ["needsReview"] = "maybe" });
+        Assert.True(bad.IsError);
+        Assert.Contains("needsReview must be true or false", Text(bad), StringComparison.Ordinal);
     }
 
     /// <summary>Each usage sort reaches the REST sort of the same name, and the old hyphenated one is refused.</summary>

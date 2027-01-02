@@ -1235,6 +1235,29 @@ public class TagServiceTests
     }
 
     [Fact]
+    public async Task GetTagsAsync_NeedsReview_KeepsOnlyThoseTags_NeverActorTags_WithSearchSortAndCounts()
+    {
+        using var factory = new TestDbContextFactory();
+        var hair = new Tag { Name = "Hair", NeedsReview = true };
+        var bob = new Tag { Name = "Bob", ParentTag = hair };
+        var curls = new Tag { Name = "Curls", ParentTag = hair, NeedsReview = true };
+        await factory.AddRangeAsync(
+            hair, bob, curls, new Tag { Name = "Drama" }, new Tag { Name = "Rooftop", NeedsReview = true }, new Tag { Name = "Hair colour", IsActorTag = true, NeedsReview = true },
+            new Movie { Code = "ABC-001", MovieTags = { new MovieTag { Tag = curls }, new MovieTag { Tag = bob } } });
+        var service = CreateService(factory);
+        async Task<string> NamesAsync(string? search, TagSortOrder sort, bool? needsReview) =>
+            string.Join(",", (await service.GetTagsAsync(search, sort, needsReview)).Select(t => t.Name));
+
+        Assert.Equal("Curls,Hair,Rooftop", await NamesAsync(null, TagSortOrder.NameAsc, true));
+        Assert.Equal("Bob,Drama", await NamesAsync(null, TagSortOrder.NameAsc, false));
+        Assert.Equal("Bob,Curls,Drama,Hair,Rooftop", await NamesAsync(null, TagSortOrder.NameAsc, null));
+        Assert.Equal("Curls,Hair", await NamesAsync("hair", TagSortOrder.UsageDesc, true));
+        Assert.Equal("Bob", await NamesAsync("hair", TagSortOrder.NameAsc, false));
+        Assert.Equal("", await NamesAsync("drama", TagSortOrder.NameAsc, true));
+        Assert.Equal(1, (await service.GetTagsAsync("curls", TagSortOrder.NameAsc, true)).Single().MovieCount);
+    }
+
+    [Fact]
     public async Task SetParentAsync_SelfParent_Fails()
     {
         using var factory = new TestDbContextFactory();

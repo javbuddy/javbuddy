@@ -33,6 +33,10 @@ Conventions:
 - **API and MCP: a release can be checked before it is grabbed.** The release search (`POST /movies/{id}/releases/search` and the MCP tool `search_releases`) gives each release the code in its title (`parsedCode`), whether that is this movie's (`matchesMovie`) and its `resolution`. It also says once whether the movie is already owned (`movieStatus`) and which of its downloads are active (`activeDownloadIds`). (#817)
 - **API and MCP: a grab returns the download's id, and warns when something looks wrong.** `POST /movies/{id}/grab` and the MCP tool `grab_release` return `downloadId`, the id the download has in the queue. They add a `warning` when the title names another movie, or when the movie was already owned or downloading. The release is sent all the same. (#817)
 - **API and MCP: taking a torrent over says more.** `POST /torrents/{hash}/takeover` and the MCP tool `take_over_torrent` return `added`, whether the movie was newly added to the library. When the torrent already follows a download of another movie than the one you named, a `warning` names that movie. (#817)
+- **API and MCP: the tags awaiting review can be listed by themselves.** `GET /tags` and the MCP tool `list_tags` take `needsReview`: `true` for the tags you haven't approved yet, `false` for the others. (#818)
+- **MCP: an assistant can follow a single task.** `list_tasks` takes a `slug` and then returns only that task and its last two runs, instead of every task and the last 30 runs. (#818)
+- **MCP: a release of the r18.dev catalog comes with the others of its series.** `get_catalog_release` returns the newest 10 as `related`, each with its library status, and their number in all as `relatedTotal`. In the API, `GET /catalog/releases/{code}/related` already lists them. (#818)
+- **MCP: an actor's missing releases can be looked up by name.** `get_actor_missing_releases` takes `actorName` instead of `actorId`, as `list_movies` does. (#818)
 
 ### Changed
 
@@ -44,6 +48,7 @@ Conventions:
 - **MCP: the summary lines are clearer.** They say what was done ("Gave ABP-123 (id 5) the tag Drama (id 7).") or what now holds ("ABP-123 (id 5) is got."), use the right singular and plural, and show sizes in decimal GB and TB, which match the byte counts in the JSON. A name is shown on one line and cut to 100 characters, so a title with a line break can't add a line of its own. The JSON keeps the whole name. (#812)
 - **The studio filter ignores case.** Movies with the studios `Velvet Orbit` and `VELVET ORBIT` are now found together, on the **Movies** and **Scenes** pages, over the API and with MCP. It still takes the whole name. The Filter menus, `GET /movies/options`, `list_filter_options` and **System > Statistics** show such a studio once, spelled as most of your movies have it. With SQLite this goes for the letters A to Z only; with PostgreSQL for all letters. (#816)
 - **MCP: a studio or genre that no movie has is an error.** `list_movies` answered with an empty list, which looked as if you had none of its movies. The error now names up to five studios or genres with a similar name. The API still answers with an empty list. (#816)
+- **API and MCP: the error for an unknown task slug lists the slugs there are.** This is in `GET /system/tasks/{slug}`, `POST /system/tasks/{slug}/run` and the MCP tool `run_task`. (#818)
 
 ### Fixed
 
