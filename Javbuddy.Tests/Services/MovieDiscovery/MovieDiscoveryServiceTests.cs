@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.MovieDiscovery;
 using Javbuddy.Services.Movies;
+using Javbuddy.Tests.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -467,6 +468,24 @@ public class MovieDiscoveryServiceTests
         await using var db2 = await factory.CreateDbContextAsync();
         var updated = await db2.DiscoveredMovieCandidates.SingleAsync(c => c.Id == candidateId);
         Assert.Equal(DiscoveredMovieStatus.Dismissed, updated.Status);
+    }
+
+    [Fact]
+    public async Task AddCandidateAsync_FilesInTheLibrary_AddsItAsGot()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder("SIVR-501"), "SIVR-501.mp4"), "video");
+        var candidate = new DiscoveredMovieCandidate { Code = "SIVR-501", Title = "Studio title", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New };
+        await factory.AddAsync(candidate);
+        var adds = MovieAddServiceTests.CreateService(factory, localLibraryClient: TestLocalLibrary.Over(factory, root.Path));
+
+        var outcome = await TestServices.MovieDiscoveryService([], factory, adds, TimeProvider.System).AddCandidateAsync(candidate.Id);
+
+        Assert.Equal(MovieStatus.Got, outcome.Added!.Movie.Status);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(MovieStatus.Got, (await db.Movies.SingleAsync()).Status);
+        Assert.Equal(DiscoveredMovieStatus.Added, (await db.DiscoveredMovieCandidates.SingleAsync()).Status);
     }
 
     private static MovieAddOutcome Added(Movie movie, bool metadataFound, string? metadataError) =>

@@ -113,6 +113,16 @@ public static class MovieFlags
         return true;
     }
 
+    /// <summary>Marks the movie Got when the last sync of its files found a video: the one rule of a movie's rescan and of
+    /// adding a movie. Library Rescan decides the same from a folder's video files, before it has synced them.</summary>
+    public static void MarkGotWithVideo(Movie movie)
+    {
+        if (movie.LocalFileSizeBytes > 0 || movie.MediaVideoFileName is not null)
+        {
+            movie.Status = MovieStatus.Got;
+        }
+    }
+
     /// <summary>Returns whether anything changed. Stamps <c>FavoritedAt</c> when the movie becomes a favorite and clears it
     /// when it stops being one; an unchanged flag keeps its stamp.</summary>
     public static bool SetFavorite(Movie movie, bool isFavorite, DateTime utcNow)

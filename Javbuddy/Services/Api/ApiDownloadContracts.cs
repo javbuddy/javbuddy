@@ -240,8 +240,8 @@ public sealed record ClientTorrentItem(
     string? TrackedMovieCode,
     string? SuggestedCode);
 
-/// <summary>POST /torrents/{hash}/takeover: the code of the movie the torrent is (added as wanted when the library
-/// doesn't track it, matched as in /movies/status).</summary>
+/// <summary>POST /torrents/{hash}/takeover: the code of the movie the torrent is (added when the library
+/// doesn't track it, as POST /movies does, and matched as in /movies/status).</summary>
 public sealed record TorrentTakeoverRequest([ApiNotNull, ApiLimits(Max = ApiMovieWriteOperations.MaxCodeLength)] string? Code);
 
 /// <summary>The download that follows the torrent: the new one, or the one that already did. Its fields are those of a download in

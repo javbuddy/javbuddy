@@ -120,6 +120,29 @@ public class ProwlarrSearchModalTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void AddAndDownload_AMovieWhoseFilesAreThere_SaysThatItIsGot()
+    {
+        var release = new ReleaseResourceDto { Title = "ABC-123 release", Guid = "release-1", MagnetUrl = "magnet:?xt=urn:btih:abc" };
+        var prowlarr = Substitute.For<IProwlarrClient>();
+        prowlarr.SearchAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [release], null));
+        Services.AddSingleton(prowlarr);
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
+        var adds = Substitute.For<IMovieAddService>();
+        adds.AddIfNotTrackedAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(new MovieAddResult(new Movie { Id = 42, Code = "ABC-123", Status = MovieStatus.Got }, true, null), null));
+        Services.AddSingleton(adds);
+        var grabs = Substitute.For<ITorrentGrabService>();
+        grabs.GrabAsync(Arg.Any<Movie>(), release, Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
+        Services.AddSingleton(grabs);
+        var cut = Render<ProwlarrSearchModal>(parameters => parameters.Add(x => x.Code, "ABC-123").Add(x => x.Show, true));
+        cut.WaitForAssertion(() => Assert.Contains("ABC-123 release", cut.Markup));
+
+        cut.Find("button.btn-primary").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("The movie is Got, because its files are already in the library.", cut.Markup));
+    }
+
+    [Fact]
     public async Task AfterAddAndDownload_ReusedForDifferentCode_SearchesNewCodeInsteadOfStaleMovie()
     {
         var releaseA = new ReleaseResourceDto { Title = "ABC-123 release", Guid = "release-a", MagnetUrl = "magnet:?xt=urn:btih:a" };

@@ -259,10 +259,29 @@ public class TorrentTakeoverServiceTests
         var result = await f.Service.TakeOverAsync("abc", "ABP-123");
 
         Assert.True(result.Success);
-        Assert.Equal((true, false), (result.MovieAdded, result.AlreadyFollowed));
+        Assert.Equal((true, false, false), (result.MovieAdded, result.AddedAsGot, result.AlreadyFollowed));
         await using var db = await f.Factory.CreateDbContextAsync();
         var row = await db.TorrentDownloads.Include(d => d.Movie).SingleAsync();
         Assert.Equal("ABP-123", row.Movie!.Code);
+    }
+
+    /// <summary>Its library folder is there, so it is taken over like a torrent of a movie that was owned before.</summary>
+    [Fact]
+    public async Task TakeOverAsync_UntrackedMovieWithFilesInTheLibrary_IsAddedAsGot()
+    {
+        using var f = new Fixture();
+        using var root = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder("ABP-123"), "ABP-123.mp4"), "video");
+        f.Live(Finished("abc", "ABP-123"));
+        var adds = MovieAddServiceTests.CreateService(f.Factory, localLibraryClient: TestLocalLibrary.Over(f.Factory, root.Path));
+
+        var result = await new TorrentTakeoverService(f.Client, f.Factory, adds, f.Notifier).TakeOverAsync("abc", "ABP-123");
+
+        Assert.Equal((true, true, true, false), (result.Success, result.MovieAdded, result.AddedAsGot, result.AlreadyFollowed));
+        await using var db = await f.Factory.CreateDbContextAsync();
+        var row = await db.TorrentDownloads.Include(d => d.Movie).SingleAsync();
+        Assert.Equal((MovieStatus.Got, result.Download!.Status), (row.Movie!.Status, row.Status));
+        Assert.Null(row.SortedAt);
     }
 
     private sealed class AfterDownloadSaved(Action action) : SaveChangesInterceptor

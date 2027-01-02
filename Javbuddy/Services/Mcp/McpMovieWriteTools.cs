@@ -64,7 +64,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "add_movie", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieAdd))]
-    [Description("Add a movie to the library by release code, as wanted, and look up its metadata. That asks the local library, then javinizer-go, but not the r18.dev dump, which lookup_movie asks first, so the two can differ. metadataFound, metadataSource and metadataError say what it found. A code the library already tracks (matched ignoring case, hyphens, zero-padding and distributor prefixes) isn't added again: the existing movie comes back with added false. A new movie gets the code in its standard form (hrbp511 becomes HRBP-511).")]
+    [Description("Add a movie to the library by release code and look up its metadata. It is added as wanted, or as got when its library folder already has a video of it. The metadata lookup asks the local library, then javinizer-go, but not the r18.dev dump, which lookup_movie asks first, so the two can differ. metadataFound, metadataSource and metadataError say what it found. A code the library already tracks (matched ignoring case, hyphens, zero-padding and distributor prefixes) isn't added again: the existing movie comes back with added false. A new movie gets the code in its standard form (hrbp511 becomes HRBP-511).")]
     public async Task<CallToolResult> AddMovie(
         [Description("The release code, e.g. VLVO-135.")] string code,
         CancellationToken ct = default)
@@ -102,8 +102,11 @@ public sealed class McpMovieWriteTools(
         };
         return McpToolResults.Ok(
             new McpMovieAdd(true, null, movie, metadata.Found, metadata.Source, metadata.Error),
-            $"Added {NameOf(movie)} as {ApiEnum.Name(movie.Status)}. {found}");
+            $"Added {NameOf(movie)} {AddedAs(movie.Status == ApiMovieStatus.Got)} {found}");
     }
+
+    /// <summary>The end of a sentence about a movie just added.</summary>
+    internal static string AddedAs(bool got) => got ? "as got: its files are in the library." : "as wanted.";
 
     public const string GotWithoutFiles = "Javbuddy has no file of this movie, so a library rescan sets it back to wanted, unless it finds the movie's folder or can't read the library.";
 

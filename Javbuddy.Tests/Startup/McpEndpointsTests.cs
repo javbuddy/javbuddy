@@ -17,6 +17,7 @@ using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Settings;
+using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Startup;
@@ -2551,6 +2552,61 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         {
             await SaveLibraryRootsAsync("");
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>A movie deleted without its files, added again: every way of adding it finds them, and every read says so.</summary>
+    [Fact]
+    public async Task AddingAMovieWhoseFilesAreInTheLibrary_MakesItGot_ByEveryRoute_AndTheReadsAgree()
+    {
+        using var root = new TempDirectory();
+        foreach (var code in new[] { "MCPGOT-101", "MCPGOT-102", "MCPGOT-103", "MCPGOT-104" })
+        {
+            await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder(code), $"{code}.mp4"), "video");
+        }
+        root.AddMovieFolder("MCPGOT-105");
+        await SaveLibraryRootsAsync(root.Path);
+        try
+        {
+            var deleted = await SeedAsync(new Movie { Code = "MCPGOT-101", Status = MovieStatus.Got });
+            var candidate = await SeedAsync(new DiscoveredMovieCandidate { Code = "MCPGOT-102", Title = "Found", Studio = "Studio", SourceName = "Source" });
+            factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+            factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true,
+                [new QBittorrentTorrentDto { Hash = "mcpgothash", Name = "A video", Progress = 1, State = "stalledUP", Size = 100, AddedOn = 1 }]));
+            await using var client = await ConnectAsync();
+            async Task<(int Got, int Wanted)> CountAsync()
+            {
+                // The statistics may be five minutes old otherwise.
+                await factory.Services.GetRequiredService<LibraryStatisticsCache>().Overview.ResetAsync(CancellationToken.None);
+                var overview = Structured(await CallAsync(client, "get_library_statistics", new() { ["area"] = "overview" })).GetProperty("overview");
+                return (overview.GetProperty("moviesGot").GetInt32(), overview.GetProperty("moviesWanted").GetInt32());
+            }
+            Structured(await CallAsync(client, "delete_movie", new() { ["movieId"] = deleted.Id }));
+            var before = await CountAsync();
+
+            var added = await CallAsync(client, "add_movie", new() { ["code"] = "mcpgot101" });
+            var discovered = await CallAsync(client, "add_discovery_candidate", new() { ["candidateId"] = candidate.Id });
+            var takenOver = await CallAsync(client, "take_over_torrent", new() { ["hash"] = "mcpgothash", ["code"] = "MCPGOT-103" });
+            var posted = await (await factory.CreateApiClient().PostAsJsonAsync("/api/v1/movies", new { code = "MCPGOT-104" })).JsonAsync(HttpStatusCode.Created);
+            var empty = await CallAsync(client, "add_movie", new() { ["code"] = "MCPGOT-105" });
+
+            var id = Structured(added).GetProperty("movie").GetProperty("id").GetInt32();
+            Assert.StartsWith($"Added MCPGOT-101 (id {id}) as got: its files are in the library.", Text(added));
+            Assert.Contains(" as got: its files are in the library.", Text(discovered));
+            Assert.EndsWith(" The movie was added as got: its files are in the library.", Text(takenOver));
+            Assert.Equal("got", posted.GetProperty("status").GetString());
+            Assert.Contains(" as wanted.", Text(empty));
+            Assert.Equal((before.Got + 4, before.Wanted + 1), await CountAsync());
+            var movie = Structured(await CallAsync(client, "get_movie", new() { ["movieId"] = id }));
+            Assert.Equal(("got", 1), (movie.GetProperty("status").GetString(), movie.GetProperty("versions").GetArrayLength()));
+            var check = Structured(await CallAsync(client, "check_codes", new() { ["codes"] = new[] { "MCPGOT-101", "MCPGOT-102", "MCPGOT-103", "MCPGOT-104", "MCPGOT-105" } }));
+            Assert.Equal(
+                ["got 1", "got 1", "got 1", "got 1", "wanted 0"],
+                check.GetProperty("items").EnumerateArray().Select(c => $"{c.GetProperty("status").GetString()} {c.GetProperty("versionCount").GetInt32()}"));
+        }
+        finally
+        {
+            await SaveLibraryRootsAsync("");
         }
     }
 

@@ -116,7 +116,7 @@ public sealed class McpDownloadTools(
 
     [McpServerTool(Name = "take_over_torrent", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(TorrentTakeover))]
-    [Description("Take a finished qBittorrent torrent over for a movie, so it shows in the queue and can be sorted. The code is matched like add_movie's; one the library doesn't track is added as wanted. Only reads qBittorrent. A torrent already followed returns its existing download and changes nothing: sortedAt is set when it was already sorted, and a warning says so when the download isn't of the movie (a pack is also of its other movies). added says whether the movie was newly added.")]
+    [Description("Take a finished qBittorrent torrent over for a movie, so it shows in the queue and can be sorted. The code is matched like add_movie's; one the library doesn't track is added, as add_movie does. Only reads qBittorrent. A torrent already followed returns its existing download and changes nothing: sortedAt is set when it was already sorted, and a warning says so when the download isn't of the movie (a pack is also of its other movies). added says whether the movie was newly added.")]
     public async Task<CallToolResult> TakeOverTorrent(
         [Description("The torrent's hash, as list_client_torrents shows it.")] string hash,
         [Description("The movie's release code, e.g. VLVO-135 (list_client_torrents' suggestedCode).")] string code,
@@ -133,6 +133,6 @@ public sealed class McpDownloadTools(
         var what = item.SortedAt is null || (movies.PackCode is not null && !movies.PackSorted) ? $"Download {item.Id} follows the torrent for {movie}, {ApiEnum.Name(item.Status)}."
             : movies.PackCode is null && !movies.HasOwn ? $"Already sorted, but not for {own}."
             : $"Already sorted for {movie}.";
-        return $"{what}{(item.Added ? " The movie was added as wanted." : "")}{McpSummary.Warning(item.Warning, item.MovieCode)}";
+        return $"{what}{(item.Added ? $" The movie was added {McpMovieWriteTools.AddedAs(movies.AddedAsGot)}" : "")}{McpSummary.Warning(item.Warning, item.MovieCode)}";
     }
 }

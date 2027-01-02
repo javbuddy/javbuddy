@@ -34,8 +34,11 @@ public sealed record TorrentTakeoverResult(bool Success, string? ErrorMessage, T
     /// by a version that didn't keep them.</summary>
     public IReadOnlyList<TorrentDownloadMovie> Movies { get; init; } = [];
 
-    /// <summary>The library didn't track the movie, so it was added as wanted.</summary>
+    /// <summary>The library didn't track the movie, so it was added.</summary>
     public bool MovieAdded { get; init; }
+
+    /// <summary>The movie was added as Got, because its files are in the library already.</summary>
+    public bool AddedAsGot { get; init; }
 
     public static TorrentTakeoverResult Failure(string message, TorrentTakeoverFailure kind = TorrentTakeoverFailure.Invalid) => new(false, message, null, kind);
 }
@@ -176,6 +179,6 @@ public sealed partial class TorrentTakeoverService(
         }
 
         changeNotifier.NotifyChanged();
-        return new TorrentTakeoverResult(true, null, row) { MovieAdded = outcome.Existing is null };
+        return new TorrentTakeoverResult(true, null, row) { MovieAdded = outcome.Existing is null, AddedAsGot = outcome.Added?.Movie.Status == MovieStatus.Got };
     }
 }
