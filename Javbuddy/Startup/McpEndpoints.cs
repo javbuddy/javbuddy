@@ -72,13 +72,14 @@ public static class McpEndpoints
             // Stateless: every request stands alone, so nothing is kept between calls and any instance can answer.
             .WithHttpTransport(options => options.Stateless = true)
             .AddAuthorizationFilters()
-            // A missing required argument is refused by name (McpRequiredArgumentFilter).
-            // Closed-set arguments are checked against their schema's enum before a tool runs (McpEnumArgumentFilter).
+            // The first one added is the outermost. Arguments the tool doesn't have are named at the end of the answer,
+            // whichever filter or tool gives it (McpUnknownArgumentFilter).
             // A save refused because database maintenance is running says so (McpMaintenanceFilter).
+            // Missing and wrong arguments are refused by name, all at once, before the tool runs (McpArgumentFilter).
             .WithRequestFilters(filters => filters
+                .AddCallToolFilter(McpUnknownArgumentFilter.Apply)
                 .AddCallToolFilter(McpMaintenanceFilter.Apply)
-                .AddCallToolFilter(McpRequiredArgumentFilter.Apply)
-                .AddCallToolFilter(McpEnumArgumentFilter.Apply))
+                .AddCallToolFilter(McpArgumentFilter.Apply))
             // Named, so it binds to the overload taking tool types, not WithTools<T>(T target) with the list as T.
             .WithTools(toolTypes: ToolTypes);
 

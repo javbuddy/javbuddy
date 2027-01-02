@@ -1,10 +1,9 @@
 using System.Text.Json;
-using Javbuddy.Services.Api;
 using Javbuddy.Services.Mcp;
 
 namespace Javbuddy.Tests.Services.Mcp;
 
-public sealed class McpEnumArgumentFilterTests
+public sealed class McpEnumArgumentsTests
 {
     private static readonly JsonElement Schema = JsonDocument.Parse("""
         {
@@ -13,7 +12,7 @@ public sealed class McpEnumArgumentFilterTests
             "id": { "type": "integer" },
             "status": { "type": "string", "enum": ["wanted", "got"] },
             "sort": { "type": ["string", "null"], "enum": ["name", "mostUsed", null] },
-            "fields": { "type": "array", "items": { "type": "string", "enum": ["title", "releaseDate"] } },
+            "fields": { "type": ["array", "null"], "items": { "type": "string", "enum": ["title", "releaseDate"] } },
             "text": { "type": "string" }
           }
         }
@@ -22,12 +21,18 @@ public sealed class McpEnumArgumentFilterTests
     private static Dictionary<string, JsonElement> Args(string json) =>
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 
+    private static Dictionary<string, JsonElement> Normalized(string json)
+    {
+        var args = Args(json);
+        Assert.Empty(McpEnumArguments.Normalize(Schema, args));
+        return args;
+    }
+
     [Fact]
     public void ExactNames_AndNonEnumArguments_PassUnchanged()
     {
-        var outcome = McpEnumArgumentFilter.Check(Schema, Args("""{"id": 3, "status": "got", "sort": "mostUsed", "fields": ["title"], "text": "GOT", "extra": 1}"""));
+        var args = Normalized("""{"id": 3, "status": "got", "sort": "mostUsed", "fields": ["title"], "text": "GOT", "extra": 1}""");
 
-        var args = outcome.Value!;
         Assert.Equal(3, args["id"].GetInt32());
         Assert.Equal("got", args["status"].GetString());
         Assert.Equal("mostUsed", args["sort"].GetString());
@@ -38,7 +43,7 @@ public sealed class McpEnumArgumentFilterTests
     [Fact]
     public void AnotherCaseOrSpaces_AreSpelledAsTheSchemaListsThem()
     {
-        var args = McpEnumArgumentFilter.Check(Schema, Args("""{"status": " GOT ", "sort": "MostUsed", "fields": ["ReleaseDate", "title"]}""")).Value!;
+        var args = Normalized("""{"status": " GOT ", "sort": "MostUsed", "fields": ["ReleaseDate", "title"]}""");
 
         Assert.Equal("got", args["status"].GetString());
         Assert.Equal("mostUsed", args["sort"].GetString());
@@ -48,8 +53,9 @@ public sealed class McpEnumArgumentFilterTests
     [Fact]
     public void Null_IsTakenOnlyWhereTheEnumListsIt()
     {
-        Assert.Equal(JsonValueKind.Null, McpEnumArgumentFilter.Check(Schema, Args("""{"sort": null}""")).Value!["sort"].ValueKind);
-        Assert.Equal(ApiErrorKind.Invalid, McpEnumArgumentFilter.Check(Schema, Args("""{"status": null}""")).Error!.Kind);
+        Assert.Equal(JsonValueKind.Null, Normalized("""{"sort": null}""")["sort"].ValueKind);
+        Assert.Equal(JsonValueKind.Null, Normalized("""{"fields": null}""")["fields"].ValueKind);
+        Assert.Equal(["status"], McpEnumArguments.Normalize(Schema, Args("""{"status": null}""")).Keys);
     }
 
     [Theory]
@@ -57,14 +63,20 @@ public sealed class McpEnumArgumentFilterTests
     [InlineData("""{"status": "1"}""", "status must be one of wanted, got.")]
     [InlineData("""{"status": "missing"}""", "status must be one of wanted, got.")]
     [InlineData("""{"status": "wanted,got"}""", "status must be one of wanted, got.")]
+    [InlineData("""{"status": "\ud800"}""", "status must be one of wanted, got.")]
     [InlineData("""{"sort": "most-used"}""", "sort must be one of name, mostUsed.")]
     [InlineData("""{"fields": ["title", "cover"]}""", "Each of fields must be one of title, releaseDate.")]
-    public void AnythingElse_IsAnInvalidArgument_NamingTheValues(string json, string message)
+    [InlineData("""{"fields": [null]}""", "Each of fields must be one of title, releaseDate.")]
+    [InlineData("""{"fields": "title"}""", "fields must be a list, each item one of title, releaseDate.")]
+    public void AnythingElse_IsRefused_NamingTheValues(string json, string message)
     {
-        var error = McpEnumArgumentFilter.Check(Schema, Args(json)).Error!;
+        var error = Assert.Single(McpEnumArguments.Normalize(Schema, Args(json)));
 
-        Assert.Equal(ApiErrorKind.Invalid, error.Kind);
-        Assert.Equal(message, error.Message);
-        Assert.Equal(Args(json).Keys.Single(), Assert.Single(error.FieldErrors!).Key);
+        Assert.Equal(Args(json).Keys.Single(), error.Key);
+        Assert.Equal([message], error.Value);
     }
+
+    [Fact]
+    public void EveryWrongArgument_IsNamed() =>
+        Assert.Equal(["status", "sort", "fields"], McpEnumArguments.Normalize(Schema, Args("""{"status": 1, "sort": "x", "fields": 2}""")).Keys);
 }

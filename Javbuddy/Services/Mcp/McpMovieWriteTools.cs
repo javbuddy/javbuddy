@@ -304,7 +304,8 @@ public sealed class McpMovieWriteTools(
         var body = new JsonObject();
         if (isPrimary is { } primary) body["isPrimary"] = primary;
         if (detectVr is { } detect) body["detectVr"] = detect;
-        if (vrType?.Trim() is { } format)
+        // A blank vrType counts as not sent.
+        if (vrType?.Trim() is { Length: > 0 } format)
         {
             // The PATCH body takes a format only as it's spelled; an assistant may use any casing.
             body["vrType"] = string.Equals(format, "flat", StringComparison.OrdinalIgnoreCase)

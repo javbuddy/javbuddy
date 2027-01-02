@@ -24,9 +24,9 @@ public static class McpResolvers
     public static async Task<ApiOutcome<ResolvedMovie>> ResolveMovieAsync(int? id, string? code, ILibraryCodeMatcher matcher, IMovieDetailQueryService details, CancellationToken ct)
     {
         var hasCode = !string.IsNullOrWhiteSpace(code);
-        if (id is null == !hasCode)
+        if (CheckOneSent(id is not null, hasCode, "movieId", "code") is { } problem)
         {
-            return ApiError.Invalid("", "Send either movieId or code, not both.");
+            return problem;
         }
         if (id is { } movieId)
         {
@@ -49,9 +49,9 @@ public static class McpResolvers
     public static async Task<ApiOutcome<Actor>> ResolveActorAsync(int? id, string? name, IActorService actors, CancellationToken ct)
     {
         var hasName = !string.IsNullOrWhiteSpace(name);
-        if (id is null == !hasName)
+        if (CheckOneSent(id is not null, hasName, "actorId", "the actor's name") is { } problem)
         {
-            return ApiError.Invalid("", "Send either actorId or the actor's name, not both.");
+            return problem;
         }
         if (id is { } actorId)
         {
@@ -83,9 +83,9 @@ public static class McpResolvers
     public static async Task<ApiOutcome<TagListItem>> ResolveTagAsync(int? id, string? name, bool approvedOnly, ITagService tags, CancellationToken ct)
     {
         var hasName = !string.IsNullOrWhiteSpace(name);
-        if (id is null == !hasName)
+        if (CheckOneSent(id is not null, hasName, "tagId", "the tag's name") is { } problem)
         {
-            return ApiError.Invalid("", "Send either tagId or the tag's name, not both.");
+            return problem;
         }
 
         TagListItem? tag;
@@ -114,17 +114,17 @@ public static class McpResolvers
         return ApiOutcome.Ok(tag);
     }
 
-    /// <summary>The ids a list's actor and tag filters name, each given by id or by name (not both), or left out. An id
-    /// is passed on unchecked: only a name is looked up.</summary>
+    /// <summary>The ids a list's actor and tag filters name, each given by id or by name (not both), or left out. A
+    /// blank name counts as left out. An id is passed on unchecked: only a name is looked up.</summary>
     public static async Task<ApiOutcome<ResolvedFilter>> ResolveFilterAsync(int? actorId, string? actorName, int? tagId, string? tagName, IActorService actors, ITagService tags, CancellationToken ct)
     {
-        if (actorName is not null)
+        if (!string.IsNullOrWhiteSpace(actorName))
         {
             var actor = await ResolveActorAsync(actorId, actorName, actors, ct);
             if (!actor.IsSuccess) return actor.Error;
             actorId = actor.Value.Id;
         }
-        if (tagName is not null)
+        if (!string.IsNullOrWhiteSpace(tagName))
         {
             var tag = await ResolveTagAsync(tagId, tagName, approvedOnly: false, tags, ct);
             if (!tag.IsSuccess)
@@ -138,6 +138,15 @@ public static class McpResolvers
         }
         return ApiOutcome.Ok(new ResolvedFilter(actorId, tagId));
     }
+
+    /// <summary>The error for an either/or pair of which neither or both were sent, else null. The caller counts a
+    /// blank text as not sent.</summary>
+    private static ApiError? CheckOneSent(bool idSent, bool otherSent, string id, string other) => (idSent, otherSent) switch
+    {
+        (false, false) => ApiError.Invalid("", $"Send {id} or {other}."),
+        (true, true) => ApiError.Invalid("", $"Send either {id} or {other}, not both."),
+        _ => null,
+    };
 
     /// <summary>Why the tag can't be put on a movie (no such tag, an actor tag, or one awaiting review), else null. As
     /// <see cref="ResolveTagAsync"/> by id with approvedOnly, without counting the tag's movies and scenes.</summary>
