@@ -66,10 +66,10 @@ public sealed class McpMovieTools(
         UseStructuredContent = true, OutputSchemaType = typeof(MovieLookup))]
     [Description("A release's metadata by code (title, studio, release date, cast, cover) without adding it: from the r18.dev dump, else javinizer-go. Adding the movie doesn't take metadata from the dump, so it can find something else, or nothing. Also says whether the library already has it, and its status as check_codes gives it: deleted is a movie that was removed from the library. Writes nothing.")]
     public async Task<CallToolResult> LookupMovie(
-        [Description("The release code.")] string code,
+        [Description("The release code, e.g. VLVO-135.")] string code,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiMovieOperations.LookupAsync(code, lookup, ct),
+            await ApiMovieOperations.LookupAsync(code, lookup, matcher, ct),
             r => $"{McpSummary.Name(r.Code)}: {McpSummary.Title(r.Title)}{(r.Tracked ? ", already in the library" : r.Status == CodeLibraryStatus.Deleted ? ", deleted from the library" : ", not in the library")}.");
 
     [McpServerTool(Name = "list_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,

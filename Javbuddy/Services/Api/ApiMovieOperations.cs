@@ -343,20 +343,22 @@ public static class ApiMovieOperations
 
     /// <summary>A release's metadata by code without adding it: r18.dev first, else javinizer-go. Only a
     /// javinizer-go that knows no such release is a <see cref="ApiErrorKind.NotFound"/>; one that failed or isn't
-    /// configured says nothing about the code.</summary>
-    public static async Task<ApiOutcome<MovieLookup>> LookupAsync(string? code, IMovieLookupService lookup, CancellationToken ct)
+    /// configured says nothing about the code. Text that adding a movie refuses is refused here too
+    /// (<see cref="ApiMovieWriteOperations.ValidateCodeAsync"/>).</summary>
+    public static async Task<ApiOutcome<MovieLookup>> LookupAsync(string? code, IMovieLookupService lookup, ILibraryCodeMatcher matcher, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(code))
+        var valid = await ApiMovieWriteOperations.ValidateCodeAsync(code, matcher, ct);
+        if (!valid.IsSuccess)
         {
-            return ApiError.Invalid("code", "code is required.");
+            return valid.Error;
         }
 
-        var outcome = await lookup.LookupAsync(code.Trim(), ct);
+        var outcome = await lookup.LookupAsync(valid.Value, ct);
         if (outcome.Result is { } result)
         {
             return ApiOutcome.Ok(ApiMappers.ToMovieLookup(result));
         }
-        var unknown = $"r18.dev doesn't know {code.Trim()}, and javinizer-go";
+        var unknown = $"r18.dev doesn't know {valid.Value}, and javinizer-go";
         return outcome.Failure switch
         {
             JavinizerScrapeFailure.NotFound => ApiError.NotFound($"{unknown} found nothing: {ApiMappers.RedactPaths(outcome.JavinizerError)}"),

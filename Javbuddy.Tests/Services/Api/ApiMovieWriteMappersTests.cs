@@ -76,7 +76,7 @@ public class ApiMovieWriteMappersTests
     [Fact]
     public void TryReadMetadataPatch_ManualTitleOverTheLimit_Fails()
     {
-        var json = JsonSerializer.Serialize(new { manualTitle = new string('x', ApiMappers.MaxManualTitleLength + 1) });
+        var json = JsonSerializer.Serialize(new { manualTitle = new string('x', MovieTexts.MaxManualTitleLength + 1) });
 
         Assert.False(ApiMappers.TryReadMetadataPatch(Json(json), Current(), out _, out var errors));
         Assert.Contains("manualTitle", errors.Keys);

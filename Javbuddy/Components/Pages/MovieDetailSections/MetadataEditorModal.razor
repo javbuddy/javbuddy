@@ -424,6 +424,7 @@
             if (result is MovieMetadataConflict conflict) newerFields = conflict.Fields;
             // Its advice to reload would lose what was entered here.
             else if (result.ErrorMessage == OperationResult.ChangedElsewhereMessage) saveError = "This movie was changed elsewhere during the save, so nothing was saved. Your edits are still here: save again.";
+            else if (result is MovieTextsRefused refused) saveError = string.Join(" ", refused.Texts.Select(text => $"{FormLabel(text.Name)} {text.Problem}"));
             else saveError = result.ErrorMessage;
             return;
         }

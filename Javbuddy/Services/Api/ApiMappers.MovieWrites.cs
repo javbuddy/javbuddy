@@ -14,8 +14,6 @@ public sealed record AddedMetadata(bool Found, AddedMetadataSource? Source, stri
 // it) and a field sent as null (clear it) differ.
 public static partial class ApiMappers
 {
-    public const int MaxManualTitleLength = 300;
-
     // The PATCH bodies' errors that offer null. The MCP tools word them differently (McpErrorWording).
     public const string ReleaseDateInvalid = "releaseDate must be a date (\"2024-05-01\") or null.";
     public static readonly string VrTypeInvalid = $"vrType must be null (flat video) or one of: {string.Join(", ", VrFormat.All)}.";
@@ -115,8 +113,8 @@ public static partial class ApiMappers
     /// <summary>Overlays a PATCH /movies/{id}/metadata body onto <paramref name="current"/>: a field left out keeps its
     /// value, a text field or <c>releaseDate</c> sent as null or "" is cleared, and <c>contentType</c> changes only when
     /// sent (it can't be cleared). Field names match ignoring case. False, with <paramref name="errors"/> keyed by
-    /// field, for a body that isn't an object, holds no field, or has an unknown field or a value of the wrong
-    /// type.</summary>
+    /// field, for a body that isn't an object, holds no field, or has an unknown field, a value of the wrong type
+    /// or a new text that <see cref="MovieTexts"/> refuses.</summary>
     public static bool TryReadMetadataPatch(JsonElement body, Movie current, out MovieMetadataUpdate update, out Dictionary<string, string[]> errors)
     {
         errors = [];
@@ -131,32 +129,28 @@ public static partial class ApiMappers
             switch (name.ToLowerInvariant())
             {
                 case "manualtitle":
-                    if (ReadText(value, name, errors, out var manualTitle))
-                    {
-                        if (manualTitle?.Trim().Length > MaxManualTitleLength) errors[name] = [$"manualTitle can be at most {MaxManualTitleLength} characters."];
-                        else update = update with { Title = manualTitle };
-                    }
+                    if (ReadMovieText(value, name, MovieTexts.ManualTitle, current.Title, errors, out var manualTitle)) update = update with { Title = manualTitle };
                     break;
                 case "title":
-                    if (ReadText(value, name, errors, out var title)) update = update with { MetaTitle = title };
+                    if (ReadMovieText(value, name, MovieTexts.Title, MovieTexts.ShownTitle(current.MetaTitle, current.Title), errors, out var title)) update = update with { MetaTitle = title };
                     break;
                 case "originaltitle":
-                    if (ReadText(value, name, errors, out var originalTitle)) update = update with { MetaOriginalTitle = originalTitle };
+                    if (ReadMovieText(value, name, MovieTexts.OriginalTitle, current.MetaOriginalTitle, errors, out var originalTitle)) update = update with { MetaOriginalTitle = originalTitle };
                     break;
                 case "studio":
-                    if (ReadText(value, name, errors, out var studio)) update = update with { MetaStudio = studio };
+                    if (ReadMovieText(value, name, MovieTexts.Studio, current.MetaStudio, errors, out var studio)) update = update with { MetaStudio = studio };
                     break;
                 case "label":
-                    if (ReadText(value, name, errors, out var label)) update = update with { MetaLabel = label };
+                    if (ReadMovieText(value, name, MovieTexts.Label, current.MetaLabel, errors, out var label)) update = update with { MetaLabel = label };
                     break;
                 case "series":
-                    if (ReadText(value, name, errors, out var series)) update = update with { MetaSeries = series };
+                    if (ReadMovieText(value, name, MovieTexts.Series, current.MetaSeries, errors, out var series)) update = update with { MetaSeries = series };
                     break;
                 case "director":
-                    if (ReadText(value, name, errors, out var director)) update = update with { MetaDirector = director };
+                    if (ReadMovieText(value, name, MovieTexts.Director, current.MetaDirector, errors, out var director)) update = update with { MetaDirector = director };
                     break;
                 case "description":
-                    if (ReadText(value, name, errors, out var description)) update = update with { MetaDescription = description };
+                    if (ReadMovieText(value, name, MovieTexts.Description, current.MetaDescription, errors, out var description)) update = update with { MetaDescription = description };
                     break;
                 case "releasedate":
                     if (value.ValueKind == JsonValueKind.Null || value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()))
@@ -254,6 +248,16 @@ public static partial class ApiMappers
             return false;
         }
         return true;
+    }
+
+    /// <summary><see cref="ReadText"/> for one of the movie's texts, which has to follow its rule unless it is what the movie
+    /// has (<paramref name="saved"/>).</summary>
+    private static bool ReadMovieText(JsonElement value, string name, MovieTextRule rule, string? saved, Dictionary<string, string[]> errors, out string? text)
+    {
+        if (!ReadText(value, name, errors, out text)) return false;
+        if (rule.Refuse(text, saved) is not { } problem) return true;
+        errors[name] = [$"{name} {problem}"];
+        return false;
     }
 
     private static bool ReadText(JsonElement value, string name, Dictionary<string, string[]> errors, out string? text)

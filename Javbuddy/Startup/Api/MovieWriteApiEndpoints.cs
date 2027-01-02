@@ -60,7 +60,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPatch("/{id:int}/metadata", PatchMetadataAsync)
             .WithSummary("Change some of the movie's metadata: only the fields sent change, null clears one")
-            .WithDescription("Saves to Javbuddy and re-checks the .nfo drift; an existing .nfo isn't rewritten (see /nfo/sync), unless automatic .nfo drift resolution is set to Always. A movie folder with no .nfo gets one, as when saving in the app. A 409 means a field sent was changed elsewhere while this was saved: read the movie again, then retry.")
+            .WithDescription("Saves to Javbuddy and re-checks the .nfo drift; an existing .nfo isn't rewritten (see /nfo/sync), unless automatic .nfo drift resolution is set to Always. A movie folder with no .nfo gets one, as when saving in the app. A new text over its limit is a 400, and so is one with a control character or, in any field but the description, a line break. The text the movie already has is always fine. A 409 means a field sent was changed elsewhere while this was saved: read the movie again, then retry.")
             .Accepts<MovieMetadataPatch>("application/json")
             .Produces<MovieMetadataPatchResult>()
             .ProducesValidationProblem()

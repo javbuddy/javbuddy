@@ -50,7 +50,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapPost("/{id:int}/aliases", AddAliasAsync)
             .WithSummary("Give the actor another name they're credited under")
-            .WithDescription("Movies whose cast credits the alias are linked to the actor, and their cast then shows the actor's own name; removing the alias doesn't undo this. linkedMovies says how many movies weren't linked to the actor before. Another actor's name or alias is a 409 whose actorId names that actor. A name that's already this actor's is a 422.")
+            .WithDescription("Movies whose cast credits the alias are linked to the actor, and their cast then shows the actor's own name; removing the alias doesn't undo this. linkedMovies says how many movies weren't linked to the actor before. Another actor's name or alias is a 409 whose actorId names that actor. A name that's already this actor's is a 422, and one with a comma, a semicolon, a line break or a control character a 400.")
             .Produces<ActorDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)

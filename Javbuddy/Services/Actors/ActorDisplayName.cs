@@ -1,3 +1,5 @@
+using Javbuddy.Services.Common;
+
 namespace Javbuddy.Services.Actors;
 
 public static class ActorDisplayName
@@ -22,6 +24,12 @@ public static class ActorDisplayName
         }
         return null;
     }
+
+    /// <summary>Why an actor can't be given this alias, or null when they can: a line break, a control character, or what
+    /// <see cref="RefuseNameSeparators"/> refuses. Only for one somebody types: an alias from metadata, a merge or the actor's
+    /// name before a rename is kept as it is.</summary>
+    public static string? RefuseAlias(string alias) =>
+        TypedText.RefuseCharacters(alias) is { } problem ? $"An alias {problem}" : RefuseNameSeparators(alias);
 
     /// <summary>A placeholder's label as it is stored: a "/" or "\" (which would split the actor's page route) becomes a
     /// "-", and it is cut to 100 characters. Null when nothing is left.</summary>

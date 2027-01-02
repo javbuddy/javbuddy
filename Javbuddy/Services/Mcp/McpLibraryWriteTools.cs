@@ -96,7 +96,7 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags,
     [Description("Give an actor another name they're credited under. Movies whose cast credits the alias are linked to the actor, and their cast then shows the actor's own name; removing the alias doesn't undo this. If it answers a finished download's open question, automatic sorting may sort that download. A name that's already this actor's, or another actor's name or alias, is refused, naming that other actor's id. Returns the actor afterwards, with each alias's id and, as linkedMovies, how many movies weren't linked to the actor before.")]
     public async Task<CallToolResult> AddActorAlias(
         [Description("The actor's id (id in actor results).")] int actorId,
-        [Description("The alias.")] string name,
+        [Description("The alias: one name, at most 200 characters, without a comma, a semicolon, a line break or a control character.")] string name,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorOperations.AddAliasAsync(actorId, name, actors, ct),

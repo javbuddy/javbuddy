@@ -50,7 +50,7 @@ public static class MovieApiEndpoints
 
         movies.MapGet("/lookup", LookupAsync)
             .WithSummary("A release's metadata by code without adding it, from r18.dev or else javinizer-go")
-            .WithDescription("Also says whether the library already has it, and its status as in /movies/status, such as deleted. Writes nothing. When r18.dev doesn't know the code, javinizer-go decides: 404 when it finds no such release, 502 when it can't be reached or fails (try again later), 503 when it isn't configured. A 404 isn't proof that the release doesn't exist: javinizer-go also finds nothing when its sources block or rate-limit it, or are turned off.")
+            .WithDescription("Also says whether the library already has it, and its status as in /movies/status, such as deleted. Writes nothing. Text that isn't a release code is a 400, as in POST /movies. When r18.dev doesn't know the code, javinizer-go decides: 404 when it finds no such release, 502 when it can't be reached or fails (try again later), 503 when it isn't configured. A 404 isn't proof that the release doesn't exist: javinizer-go also finds nothing when its sources block or rate-limit it, or are turned off.")
             .Produces<MovieLookup>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -159,8 +159,8 @@ public static class MovieApiEndpoints
         ApiMovieOperations.GetCleanupQueueAsync(order, actorId, unreviewedOnly, skip, take, cleanup, actors, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="code">The release code to look up.</param>
-    public static Task<IResult> LookupAsync([ApiNotNull] string? code, IMovieLookupService lookup, CancellationToken ct) =>
-        ApiMovieOperations.LookupAsync(code, lookup, ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> LookupAsync([ApiNotNull, ApiLimits(Max = ApiMovieWriteOperations.MaxCodeLength)] string? code, IMovieLookupService lookup, ILibraryCodeMatcher matcher, CancellationToken ct) =>
+        ApiMovieOperations.LookupAsync(code, lookup, matcher, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> GetByCodeAsync(string code, ILibraryCodeMatcher matcher, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieOperations.GetByCodeAsync(code, matcher, details, ct).ToResultAsync(TypedResults.Ok);

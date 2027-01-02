@@ -238,15 +238,15 @@ public sealed class McpMovieWriteTools(
     [Description("Change some of a movie's metadata in Javbuddy. Only the fields given change; an empty string clears a text field or the release date. The .nfo file (whose drift is re-checked) is only written if the setting Resolve .nfo drift automatically allows it. Returns the movie's state and each edited field's value now.")]
     public async Task<CallToolResult> UpdateMovieMetadata(
         [Description("The movie's id (id in movie results).")] int movieId,
-        [Description("The display title (shown throughout the app).")] string? title = null,
-        [Description("Javbuddy's own title override, used only while title is empty.")] string? manualTitle = null,
-        [Description("The original (Japanese) title.")] string? originalTitle = null,
+        [Description("The display title (shown throughout the app), on one line, at most 1,000 characters.")] string? title = null,
+        [Description("Javbuddy's own title override, used only while title is empty. On one line, at most 300 characters.")] string? manualTitle = null,
+        [Description("The original (Japanese) title, on one line, at most 1,000 characters.")] string? originalTitle = null,
         [Description("The release date, as 2024-05-01.")] string? releaseDate = null,
-        [Description("The studio.")] string? studio = null,
-        [Description("The label.")] string? label = null,
-        [Description("The series.")] string? series = null,
-        [Description("The director.")] string? director = null,
-        [Description("The description.")] string? description = null,
+        [Description("The studio, on one line, at most 200 characters.")] string? studio = null,
+        [Description("The label, on one line, at most 200 characters.")] string? label = null,
+        [Description("The series, on one line, at most 200 characters.")] string? series = null,
+        [Description("The director, on one line, at most 200 characters.")] string? director = null,
+        [Description("The description, at most 20,000 characters. It may have line breaks and tabs, but no other control characters.")] string? description = null,
         [Description("The content type: censored, uncensored or decensored (can't be cleared).")] ApiContentType? contentType = null,
         CancellationToken ct = default)
     {

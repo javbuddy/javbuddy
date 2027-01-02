@@ -278,7 +278,8 @@ public interface IActorService
 
     /// <summary>Gives the actor another name they're credited under. The movies crediting it are linked to the actor
     /// (<see cref="ActorOperationResult.LinkedMovies"/>) and their cast gets the actor's own name instead, which
-    /// <see cref="RemoveAliasAsync"/> doesn't undo.</summary>
+    /// <see cref="RemoveAliasAsync"/> doesn't undo. One that <see cref="ActorDisplayName.RefuseAlias"/> has a reason against
+    /// is refused.</summary>
     Task<ActorOperationResult> AddAliasAsync(int actorId, string aliasName, CancellationToken ct = default);
 
     /// <summary>Takes an alias off the actor. Movies linked through it stay linked: their cast has had the actor's own name
@@ -790,6 +791,10 @@ public sealed class ActorService(
         if (trimmed.Length > 200)
         {
             return ActorOperationResult.Fail("Alias name cannot exceed 200 characters.");
+        }
+        if (ActorDisplayName.RefuseAlias(trimmed) is { } refusal)
+        {
+            return ActorOperationResult.Fail(refusal);
         }
 
         using var held = await actorLock.TakeAsync(ct);

@@ -1447,6 +1447,73 @@ public class ActorServiceTests
         Assert.Contains("empty", wsResult.ErrorMessage);
     }
 
+    // In one test, so that no control character ends up in a test's name.
+    [Fact]
+    public async Task AddAliasAsync_RefusesSeparatorsLineBreaksAndControlCharacters()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Sora", LastName = "Aoi" });
+        var service = TestServices.ActorService(factory);
+        (string Alias, string Reason)[] cases =
+        [
+            ("Rin, Mei", "can't contain a comma or a semicolon"),
+            ("Rin，Mei", "can't contain a comma or a semicolon"),
+            ("葵、空", "can't contain a comma or a semicolon"),
+            ("Rin; Mei", "can't contain a comma or a semicolon"),
+            ("Rin；Mei", "can't contain a comma or a semicolon"),
+            ("Rin\nMei", "An alias can't contain a line break."),
+            ("Rin,\u2028Mei", "An alias can't contain a line break."),
+            ("Rin\u0007Mei", "An alias can't contain a control character (U+0007)."),
+        ];
+
+        foreach (var (alias, reason) in cases)
+        {
+            var result = await service.AddAliasAsync(actor.Id, alias);
+
+            Assert.False(result.Success);
+            Assert.Null(result.DuplicateOfId);
+            Assert.Contains(reason, result.ErrorMessage);
+        }
+        Assert.Empty((await service.GetByIdAsync(actor.Id))!.Aliases);
+    }
+
+    [Theory]
+    [InlineData(200, true)]
+    [InlineData(201, false)]
+    public async Task AddAliasAsync_TakesUpTo200Characters(int length, bool taken)
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Sora", LastName = "Aoi" });
+
+        var result = await TestServices.ActorService(factory).AddAliasAsync(actor.Id, $" {new string('x', length)} ");
+
+        Assert.Equal(taken, result.Success);
+    }
+
+    /// <summary>Metadata can bring in such an alias, and a rename or a merge keep an old name as one.</summary>
+    [Fact]
+    public async Task AnActorWithACommaInAnAlias_CanBeEditedRenamedAndMerged_AndTheAliasRemoved()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = new Actor { FirstName = "Sora; Mina", LastName = "Aoi", Aliases = { new ActorAlias { Name = "Rin, Mei" } } };
+        var target = new Actor { FirstName = "Yui", LastName = "Hatano" };
+        await factory.AddRangeAsync(actor, target);
+        var service = TestServices.ActorService(factory);
+        async Task<List<string>> AliasesAsync(int id) => [.. (await service.GetByIdAsync(id))!.Aliases.Select(a => a.Name).Order(StringComparer.Ordinal)];
+
+        var model = ActorUpdateModel.From((await service.GetByIdAsync(actor.Id))!);
+        (model.HeightCm, model.FirstName) = (160, "Sora");
+        Assert.True((await service.UpdateAsync(model)).Success);
+        Assert.Equal(["Aoi Sora; Mina", "Rin, Mei", "Sora; Mina Aoi"], await AliasesAsync(actor.Id));
+
+        Assert.True((await TestServices.ActorMergeService(factory).MergeAsync(actor.Id, target.Id)).Success);
+        Assert.Contains("Rin, Mei", await AliasesAsync(target.Id));
+
+        var alias = (await service.GetByIdAsync(target.Id))!.Aliases.Single(a => a.Name == "Rin, Mei");
+        Assert.True((await service.RemoveAliasAsync(target.Id, alias.Id)).Success);
+        Assert.DoesNotContain("Rin, Mei", await AliasesAsync(target.Id));
+    }
+
     [Fact]
     public async Task AddAliasAsync_ReturnsFail_WhenActorNotFound()
     {

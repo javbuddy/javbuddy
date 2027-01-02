@@ -169,6 +169,10 @@ public static class ApiActorOperations
         {
             return ApiError.Invalid("name", $"name can be at most {ApiMappers.MaxNameLength} characters.");
         }
+        if (ActorDisplayName.RefuseAlias(name.Trim()) is { } refusal)
+        {
+            return ApiError.Invalid("name", refusal);
+        }
         if (!await actors.ExistsAsync(id, ct))
         {
             return ApiError.ActorNotFound(id);

@@ -115,6 +115,41 @@ public class ApiOperationsTests
     public async Task ValidateCode_OtherText_IsRefusedWithAnExample() =>
         Assert.Equal(["\"hello world\" isn't a release code. Send one like VLVO-135."], (await ApiMovieWriteOperations.ValidateCodeAsync("hello world", Library(), default)).Error!.FieldErrors!["code"]);
 
+    /// <summary>Every form of a code that adding a movie takes reaches the lookup as it was sent.</summary>
+    [Theory]
+    [InlineData("ABC-123")]
+    [InlineData(" abc123 ")]
+    [InlineData("abc00123")]
+    [InlineData("118abc00123")]
+    [InlineData("h_068abc00123")]
+    [InlineData("FC2-PPV-1234567")]
+    [InlineData("010120-001-CARIB")]
+    public async Task LookupAsync_TakesWhatAddingTakes(string code)
+    {
+        var lookup = Substitute.For<IMovieLookupService>();
+        lookup.LookupAsync(default!, default).ReturnsForAnyArgs(new MovieLookupOutcome(null, Failure: JavinizerScrapeFailure.NotConfigured));
+
+        Assert.True((await ApiMovieWriteOperations.ValidateCodeAsync(code, Library(), default)).IsSuccess);
+        var outcome = await ApiMovieOperations.LookupAsync(code, lookup, Library(), default);
+
+        Assert.Equal(ApiErrorKind.Unavailable, outcome.Error!.Kind);
+        await lookup.Received(1).LookupAsync(code.Trim(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task LookupAsync_OtherText_NeverReachesTheService_UnlessItIsATrackedMoviesCode()
+    {
+        var lookup = Substitute.For<IMovieLookupService>();
+        lookup.LookupAsync(default!, default).ReturnsForAnyArgs(new MovieLookupOutcome(null, Failure: JavinizerScrapeFailure.NotConfigured));
+
+        var refused = await ApiMovieOperations.LookupAsync("hello world", lookup, Library(), default);
+        await lookup.DidNotReceiveWithAnyArgs().LookupAsync(default!, default);
+        var tracked = await ApiMovieOperations.LookupAsync("hello world", lookup, Library("HELLO WORLD"), default);
+
+        Assert.Equal(ApiErrorKind.Invalid, refused.Error!.Kind);
+        Assert.Equal(ApiErrorKind.Unavailable, tracked.Error!.Kind);
+    }
+
     [Fact]
     public async Task AddAsync_AnInvalidCode_NeverReachesTheService()
     {

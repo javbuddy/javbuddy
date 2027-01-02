@@ -920,7 +920,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     {
         await using var client = await ConnectAsync(factory);
 
-        var result = await CallAsync(client, "lookup_movie", new() { ["code"] = "MCPLOOK-9" });
+        var result = await CallAsync(client, "lookup_movie", new() { ["code"] = "MCPLOOK-109" });
 
         Assert.True(result.IsError);
         Assert.StartsWith("Not available:", Text(result));

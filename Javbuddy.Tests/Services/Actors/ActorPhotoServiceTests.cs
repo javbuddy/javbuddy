@@ -1367,6 +1367,48 @@ public class ActorPhotoServiceTests : IDisposable
         Assert.Equal(new ActorAlbumNameTaken(first!.Id), result);
     }
 
+    // In one test, so that no control character ends up in a test's name.
+    [Fact]
+    public async Task AnAlbumsName_HasToBeOnOneLine_AndUpTo100Characters()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        var service = CreateService(factory);
+        var album = (await service.CreateAlbumAsync(actor.Id, $" {new string('x', 100)} ")).Album!;
+
+        foreach (var (name, reason) in new[]
+        {
+            ("One\nTwo", "An album's name can't contain a line break."),
+            ("One\u2028Two", "An album's name can't contain a line break."),
+            ("One\u0007Two", "An album's name can't contain a control character (U+0007)."),
+            (new string('y', 101), "Album names can be at most 100 characters."),
+        })
+        {
+            var (created, none) = await service.CreateAlbumAsync(actor.Id, name);
+            var renamed = await service.RenameAlbumAsync(actor.Id, album.Id, name);
+
+            Assert.Null(none);
+            Assert.Equal((false, reason), (created.Success, created.ErrorMessage));
+            Assert.Equal((false, reason), (renamed.Success, renamed.ErrorMessage));
+        }
+        Assert.Equal(album.Name, Assert.Single(await service.GetAlbumsAsync(actor.Id)).Name);
+    }
+
+    // Earlier versions took any name.
+    [Fact]
+    public async Task RenameAlbumAsync_AnAlbumWithALineBreakInItsName_KeepsItOrGetsAnother()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        var album = await factory.AddAsync(new ActorAlbum { ActorId = actor.Id, Name = "One\nTwo" });
+        var service = CreateService(factory);
+
+        Assert.True((await service.RenameAlbumAsync(actor.Id, album.Id, "One\nTwo")).Success);
+        Assert.False((await service.RenameAlbumAsync(actor.Id, album.Id, "One\nThree")).Success);
+        Assert.True((await service.RenameAlbumAsync(actor.Id, album.Id, "One")).Success);
+        Assert.Equal("One", Assert.Single(await service.GetAlbumsAsync(actor.Id)).Name);
+    }
+
     // Earlier versions let an actor have both.
     [Fact]
     public async Task AlbumsThatDifferOnlyInCase_KeepWorking()

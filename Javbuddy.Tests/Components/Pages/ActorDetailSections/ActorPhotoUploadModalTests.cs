@@ -157,6 +157,24 @@ public class ActorPhotoUploadModalTests : BunitContext
     }
 
     [Fact]
+    public async Task AnAlbumNameThatIsRefused_IsSaid_AndNothingIsUploaded()
+    {
+        const string refusal = "An album's name can't contain a control character (U+0007).";
+        var photoService = Substitute.For<IActorPhotoService>();
+        photoService.CreateAlbumAsync(1, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((OperationResult.Fail(refusal), null));
+        Services.AddSingleton(photoService);
+        var cut = Render<ActorPhotoUploadModal>(p => p.Add(m => m.Show, true).Add(m => m.ActorId, 1));
+        cut.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(InputFileContent.CreateFromText("abc", "photo1.jpg"));
+        cut.Find("input[placeholder='Album name']").Change("Beach\u0007");
+
+        await cut.Find(".modal-shell-footer .btn-primary").ClickAsync();
+
+        Assert.Equal(refusal, cut.Find(".alert-danger").TextContent);
+        await photoService.DidNotReceiveWithAnyArgs().UploadAsync(default, default!, default, default, default);
+        Assert.False(cut.Find(".modal-shell-footer .btn-primary").HasAttribute("disabled"));
+    }
+
+    [Fact]
     public async Task UploadThatThrowsAfterCreatingAnAlbum_SelectsTheAlbum_SoAnotherTryUploadsIntoIt()
     {
         var photoService = Substitute.For<IActorPhotoService>();

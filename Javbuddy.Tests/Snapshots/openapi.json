@@ -3272,18 +3272,21 @@
             "type": "string"
           },
           "description": {
+            "maxLength": 20000,
             "type": [
               "null",
               "string"
             ]
           },
           "director": {
+            "maxLength": 200,
             "type": [
               "null",
               "string"
             ]
           },
           "label": {
+            "maxLength": 200,
             "type": [
               "null",
               "string"
@@ -3297,6 +3300,7 @@
             ]
           },
           "originalTitle": {
+            "maxLength": 1000,
             "type": [
               "null",
               "string"
@@ -3310,18 +3314,21 @@
             ]
           },
           "series": {
+            "maxLength": 200,
             "type": [
               "null",
               "string"
             ]
           },
           "studio": {
+            "maxLength": 200,
             "type": [
               "null",
               "string"
             ]
           },
           "title": {
+            "maxLength": 1000,
             "type": [
               "null",
               "string"
@@ -10497,6 +10504,7 @@
             "name": "code",
             "required": true,
             "schema": {
+              "maxLength": 50,
               "type": "string"
             }
           }

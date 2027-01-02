@@ -126,6 +126,26 @@ public sealed class NfoAutoResolveTests : IDisposable
         Assert.Equal(nfo.Replace("A title", "Another title", StringComparison.Ordinal), await DiskAsync());
     }
 
+    /// <summary>The limits on what somebody types (MovieTexts) don't hold for a file, and one imported over them doesn't
+    /// keep the other fields from being edited.</summary>
+    [Fact]
+    public async Task ATextLongerThanCanBeTyped_IsImportedWhole_AndIsNoDrift()
+    {
+        var (title, studio, plot) = (new string('t', 1_500), new string('s', 300), $"One\n{new string('p', 30_000)}");
+        await File.WriteAllTextAsync(nfoPath, $"<movie><title>{title}</title><originaltitle>One\nTwo</originaltitle><studio>{studio}</studio><plot>{plot}</plot></movie>");
+
+        var id = await ImportAsync();
+        await sync.CheckMovieNfoConflictAsync(id);
+
+        var movie = await MovieAsync();
+        Assert.Equal((title, "One\nTwo", studio, plot), (movie.MetaTitle, movie.MetaOriginalTitle, movie.MetaStudio, movie.MetaDescription));
+        Assert.Equal(NfoDriftKind.None, movie.NfoDriftKind);
+        var form = new MovieMetadataUpdate(movie.Title, movie.MetaTitle, movie.MetaOriginalTitle, null, movie.MetaStudio, null, null, null, movie.MetaDescription);
+        var edited = await TestServices.MovieService(factory).UpdateMetadataAsync(id, form with { MetaSeries = "A series" }, loaded: form);
+        Assert.True(edited.Success, edited.ErrorMessage);
+        Assert.Equal((title, "A series"), ((await MovieAsync()).MetaTitle, (await MovieAsync()).MetaSeries));
+    }
+
     [Fact]
     public async Task AFileEditedBetweenItsImportAndTheCheck_IsAnOutsideEdit_AndLeftAlone()
     {
