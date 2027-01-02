@@ -3,11 +3,9 @@ using System.Text.Json;
 using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -97,39 +95,11 @@ public sealed class ForwardedHeadersTests
     public void Enabled_DefaultsToOn(string? value, bool expected) =>
         Assert.Equal(expected, ForwardedHeadersSetup.IsEnabled(value is null ? TestConfig.Empty : TestConfig.Of(("ForwardedHeaders:Enabled", value))));
 
-    /// <summary>The app wired for real, with the connection's remote address taken from a test header (TestServer has none).</summary>
-    private sealed class ProxiedAppFactory(string? knownProxies = null, bool frameworkFlag = false) : ApiAppFactory
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            base.ConfigureWebHost(builder);
-            if (knownProxies is not null) builder.UseSetting("ForwardedHeaders:KnownProxies", knownProxies);
-            // What ASPNETCORE_FORWARDEDHEADERS_ENABLED=true sets.
-            if (frameworkFlag) builder.UseSetting(ForwardedHeadersSetup.FrameworkEnabledKey, "true");
-            // First, so the address is in place before the framework's own forwarded-headers startup filter runs.
-            builder.ConfigureServices(services => services.Insert(0, ServiceDescriptor.Transient<IStartupFilter, RemoteAddressFilter>()));
-        }
-    }
-
-    private sealed class RemoteAddressFilter : IStartupFilter
-    {
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
-        {
-            app.Use((context, nextMiddleware) =>
-            {
-                if (context.Request.Headers.TryGetValue("X-Test-Remote", out var remote))
-                    context.Connection.RemoteIpAddress = IPAddress.Parse(remote.ToString());
-                return nextMiddleware();
-            });
-            next(app);
-        };
-    }
-
     private static async Task<string?> ServerUrlAsync(
         ApiAppFactory factory, string remote, string proto, string forwardedHost = "jav.example.com", string? forwardedFor = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/openapi.json");
-        request.Headers.Add("X-Test-Remote", remote);
+        request.Headers.Add(ProxiedAppFactory.RemoteHeader, remote);
         request.Headers.Add("X-Forwarded-Proto", proto);
         request.Headers.Add("X-Forwarded-Host", forwardedHost);
         if (forwardedFor is not null) request.Headers.Add("X-Forwarded-For", forwardedFor);
@@ -151,7 +121,7 @@ public sealed class ForwardedHeadersTests
     {
         await using var factory = new ProxiedAppFactory();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/system/status");
-        request.Headers.Add("X-Test-Remote", "172.18.0.2");
+        request.Headers.Add(ProxiedAppFactory.RemoteHeader, "172.18.0.2");
         request.Headers.Add("X-Forwarded-Proto", "https");
         request.Headers.Add("X-Forwarded-Host", "jav.example.com");
 
