@@ -445,6 +445,24 @@ public class MetadataEditorModalTests : BunitContext
     }
 
     [Fact]
+    public async Task TextsThatCantBeSaved_AreNamedAsTheFormLabelsThem_AndTheEditsStay()
+    {
+        var movieService = SetUpMovieService();
+        movieService.UpdateMetadataAsync(default, default!, default, default).ReturnsForAnyArgs(new MovieTextsRefused(
+            [new(MovieTexts.Title.Name, "can't contain a line break."), new(MovieTexts.Description.Name, "can be at most 20,000 characters.")]));
+        var closeRequests = 0;
+        var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-123" }).Add(x => x.OnClose, () => closeRequests++));
+        cut.Render(p => p.Add(x => x.Show, true));
+        cut.Find("#metadata-description").Change("Typed");
+
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        Assert.Equal("Display Title can't contain a line break. Overview can be at most 20,000 characters.", cut.Find(".alert-danger").TextContent);
+        Assert.Equal("Typed", cut.Find("#metadata-description").GetAttribute("value"));
+        Assert.Equal(0, closeRequests);
+    }
+
+    [Fact]
     public async Task ASaveThatKeptLosing_SaysToSaveAgain_NotToReload()
     {
         var movieService = SetUpMovieService();

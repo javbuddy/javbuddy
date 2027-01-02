@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 
 namespace Javbuddy.Services.Tags;
 
@@ -22,12 +23,7 @@ public static partial class TagNames
                 return $"A tag's name can't contain \"{separator}\", which stands between a parent tag and its subtag. To make a subtag, {forASubtag}.";
             }
         }
-        foreach (var c in name)
-        {
-            if (IsLineBreak(c)) return "A tag's name can't contain a line break.";
-            if (char.IsControl(c)) return $"A tag's name can't contain a control character (U+{(int)c:X4}).";
-        }
-        return null;
+        return TypedText.RefuseCharacters(name) is { } problem ? $"A tag's name {problem}" : null;
     }
 
     /// <summary><see cref="Refuse"/> for a genre typed into metadata, where "Parent##Name" is how a subtag is
@@ -44,8 +40,8 @@ public static partial class TagNames
     /// <summary>A name from metadata with its line breaks and control characters turned into spaces, one for several in a
     /// row; empty when it holds nothing else.</summary>
     public static string Clean(string name) =>
-        name.Any(IsUnwanted)
-            ? Spacing().Replace(name, run => run.Value.Any(IsUnwanted) ? " " : run.Value).Trim()
+        name.Any(TypedText.IsLineBreakOrControl)
+            ? Spacing().Replace(name, run => run.Value.Any(TypedText.IsLineBreakOrControl) ? " " : run.Value).Trim()
             : name;
 
     /// <summary>A genre from metadata with both parts of "Parent##Name" cleaned on their own (<see cref="Clean"/>), except
@@ -65,10 +61,6 @@ public static partial class TagNames
         static HashSet<string> Cleaned(IEnumerable<string> genres) =>
             genres.Select(genre => CleanGenre(genre)).Where(genre => genre.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
-
-    private static bool IsUnwanted(char c) => char.IsControl(c) || IsLineBreak(c);
-
-    private static bool IsLineBreak(char c) => c is '\n' or '\r' or '\v' or '\f' or '\u0085' or '\u2028' or '\u2029';
 
     [GeneratedRegex(@"[\s\p{Cc}]+")]
     private static partial Regex Spacing();

@@ -562,6 +562,8 @@ public sealed partial class McpErrorWordingEndpointsTests : IClassFixture<McpAll
     public async Task ALookupThatFails_ShowsTheCodeAsSent_ButNoServerPath_OverMcpAndRest()
     {
         factory.Javinizer.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://javinizer.test");
+        // Text that looks like a path is only looked up when it's the code of a movie the library has.
+        await SeedAsync(new Movie { Code = "/A/B" });
         factory.Javinizer.ScrapeAsync("/A/B", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(false, null, PathError));
         await using var client = await ConnectAsync();
         using var rest = factory.CreateClient();

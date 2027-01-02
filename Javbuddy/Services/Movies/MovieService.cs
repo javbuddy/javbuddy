@@ -211,7 +211,8 @@ public interface IMovieService
     /// immediate-recheck pattern. For a movie whose folder has no .nfo it also creates one; when that fails
     /// the edits are still saved and the result is a success whose <see cref="OperationResult.ErrorMessage"/> is the
     /// warning to show. With <paramref name="createMissingNfo"/> false it writes no file at all (the MCP server, whose
-    /// metadata edits create no .nfo).</summary>
+    /// metadata edits create no .nfo). A changed text that <see cref="MovieTexts"/> refuses saves nothing and is a
+    /// <see cref="MovieTextsRefused"/>.</summary>
     /// <param name="loaded">The values the edit started from (the modal's when it opened, a PATCH's when it was read).
     /// Only the fields that differ from them are written, and when one of those was changed elsewhere since, nothing is
     /// saved and the result is a <see cref="MovieMetadataConflict"/> with the newer values, unless
@@ -585,7 +586,8 @@ public sealed class MovieService(
                 return OperationResult.ChangedElsewhere($"The version \"{gone.VersionLabel}\" you changed no longer exists, so nothing was saved. Set its content type and VR format back to what they were to save the rest.");
             }
 
-            var changedElsewhere = ApplyMetadata(movie, update, loaded, versions, timeProvider.GetUtcNow().UtcDateTime);
+            var (changedElsewhere, refused) = ApplyMetadata(movie, update, loaded, versions, timeProvider.GetUtcNow().UtcDateTime);
+            if (refused.Count > 0) return new MovieTextsRefused(refused);
             if (changedElsewhere.Count > 0)
             {
                 return new MovieMetadataConflict(
@@ -633,10 +635,12 @@ public sealed class MovieService(
 
     /// <summary>Sets the fields the edit changed from <paramref name="loaded"/> (every field without it), and returns the
     /// ones among them that hold neither the loaded value, the new one nor one the edit may replace: somebody else changed those.
+    /// Also those whose new text can't be saved (<see cref="MovieTexts"/>). With either, the movie must not be saved.
     /// <paramref name="versions"/> are the version pickers to apply, all of versions the movie has.</summary>
-    private static List<NewerMovieField> ApplyMetadata(Movie movie, MovieMetadataUpdate update, MovieMetadataUpdate? loaded, IReadOnlyList<MovieVersionPick> versions, DateTime utcNow)
+    private static (List<NewerMovieField> ChangedElsewhere, List<RefusedMovieText> Refused) ApplyMetadata(Movie movie, MovieMetadataUpdate update, MovieMetadataUpdate? loaded, IReadOnlyList<MovieVersionPick> versions, DateTime utcNow)
     {
         var changedElsewhere = new List<NewerMovieField>();
+        var refused = new List<RefusedMovieText>();
         void Apply<T>(string name, Func<MovieMetadataUpdate, T> read, T stored, Action<T> set, Func<T, string?> text, int? fileId = null)
         {
             var value = read(update);
@@ -652,18 +656,24 @@ public sealed class MovieService(
             }
             set(value);
         }
-        void ApplyText(string name, Func<MovieMetadataUpdate, string?> read, string? stored, Action<string?> set) =>
-            Apply(name, u => read(u).TrimToNull(), stored.TrimToNull(), set, v => v);
+        void ApplyText(MovieTextRule rule, Func<MovieMetadataUpdate, string?> read, string? stored, Action<string?> set, string? shown = null) =>
+            Apply(rule.Name, u => read(u).TrimToNull(), stored.TrimToNull(), v =>
+            {
+                if (rule.Refuse(v, shown ?? stored) is { } problem) refused.Add(new RefusedMovieText(rule.Name, problem));
+                set(v);
+            }, v => v);
 
-        ApplyText("title override", u => u.Title, movie.Title, v => movie.Title = v);
-        ApplyText("title", u => u.MetaTitle, movie.MetaTitle, v => movie.MetaTitle = v);
-        ApplyText("original title", u => u.MetaOriginalTitle, movie.MetaOriginalTitle, v => movie.MetaOriginalTitle = v);
+        // Before the edit changes either.
+        var shownTitle = MovieTexts.ShownTitle(movie.MetaTitle, movie.Title);
+        ApplyText(MovieTexts.ManualTitle, u => u.Title, movie.Title, v => movie.Title = v);
+        ApplyText(MovieTexts.Title, u => u.MetaTitle, movie.MetaTitle, v => movie.MetaTitle = v, shownTitle);
+        ApplyText(MovieTexts.OriginalTitle, u => u.MetaOriginalTitle, movie.MetaOriginalTitle, v => movie.MetaOriginalTitle = v);
         Apply("release date", u => u.MetaReleaseDate, movie.MetaReleaseDate, v => movie.MetaReleaseDate = v, v => v?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        ApplyText("studio", u => u.MetaStudio, movie.MetaStudio, v => movie.MetaStudio = v);
-        ApplyText("label", u => u.MetaLabel, movie.MetaLabel, v => movie.MetaLabel = v);
-        ApplyText("series", u => u.MetaSeries, movie.MetaSeries, v => movie.MetaSeries = v);
-        ApplyText("director", u => u.MetaDirector, movie.MetaDirector, v => movie.MetaDirector = v);
-        ApplyText("description", u => u.MetaDescription, movie.MetaDescription, v => movie.MetaDescription = v);
+        ApplyText(MovieTexts.Studio, u => u.MetaStudio, movie.MetaStudio, v => movie.MetaStudio = v);
+        ApplyText(MovieTexts.Label, u => u.MetaLabel, movie.MetaLabel, v => movie.MetaLabel = v);
+        ApplyText(MovieTexts.Series, u => u.MetaSeries, movie.MetaSeries, v => movie.MetaSeries = v);
+        ApplyText(MovieTexts.Director, u => u.MetaDirector, movie.MetaDirector, v => movie.MetaDirector = v);
+        ApplyText(MovieTexts.Description, u => u.MetaDescription, movie.MetaDescription, v => movie.MetaDescription = v);
         // Null leaves the content type alone.
         if (update.ContentType is not null)
         {
@@ -700,7 +710,7 @@ public sealed class MovieService(
             Apply<(bool Pinned, string? VrType)>("VR format" + ofVersion, u => (Pick(u).VrPinned, Pick(u).VrType), (file.VrTypePinned, file.VrTypePinned ? file.VrType : null), v => SetVrFormat(movie, file, v.Pinned, v.VrType),
                 v => v.Pinned ? v.VrType ?? "None (flat)" : "Auto", fileId);
         }
-        return changedElsewhere;
+        return (changedElsewhere, refused);
     }
 
     public async Task<OperationResult> CreateNfoAsync(int movieId, CancellationToken ct = default)

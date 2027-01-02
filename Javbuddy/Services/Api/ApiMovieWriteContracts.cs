@@ -51,17 +51,17 @@ public sealed record MovieBulkEditItem(
 /// <summary>PATCH /movies/{id}/metadata. Only the fields sent change. For a text field or <c>releaseDate</c>,
 /// <c>null</c> (or "") clears it; <c>contentType</c> can't be cleared. <c>title</c> is the display title (shown
 /// throughout the app, and what an .nfo sync writes); <c>manualTitle</c> is Javbuddy's own override, used only while
-/// <c>title</c> is empty. An unknown field is a 400.</summary>
+/// <c>title</c> is empty. Every text but <c>description</c> has to be on one line. An unknown field is a 400.</summary>
 public sealed record MovieMetadataPatch(
-    [ApiLimits(Max = ApiMappers.MaxManualTitleLength)] string? ManualTitle = null,
-    string? Title = null,
-    string? OriginalTitle = null,
+    [ApiLimits(Max = MovieTexts.MaxManualTitleLength)] string? ManualTitle = null,
+    [ApiLimits(Max = MovieTexts.MaxTitleLength)] string? Title = null,
+    [ApiLimits(Max = MovieTexts.MaxTitleLength)] string? OriginalTitle = null,
     DateOnly? ReleaseDate = null,
-    string? Studio = null,
-    string? Label = null,
-    string? Series = null,
-    string? Director = null,
-    string? Description = null,
+    [ApiLimits(Max = MovieTexts.MaxNameLength)] string? Studio = null,
+    [ApiLimits(Max = MovieTexts.MaxNameLength)] string? Label = null,
+    [ApiLimits(Max = MovieTexts.MaxNameLength)] string? Series = null,
+    [ApiLimits(Max = MovieTexts.MaxNameLength)] string? Director = null,
+    [ApiLimits(Max = MovieTexts.MaxDescriptionLength)] string? Description = null,
     [ApiNotNull] ApiContentType? ContentType = null);
 
 /// <summary>PATCH /movies/{id}/metadata. <c>warning</c> is set when the edits were saved but something around them

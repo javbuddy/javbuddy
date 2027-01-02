@@ -303,7 +303,8 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
                 await SeedAsync(new TorrentDownload { MovieId = library.MovieId, MovieCode = $"{library.Code}{Hostile}", ReleaseTitle = "taken over", Hash = Hash(library.Code), Status = TorrentDownloadStatus.Seeding });
                 break;
             case "create_actor_album":
-            case "rename_actor_album": args["name"] = $"Album{Hostile}"[..100]; break;
+            // Without line breaks and control characters, which they refuse: this one becomes a second blank.
+            case "rename_actor_album": args["name"] = $"Album \u202E{new string('x', 93)}"; break;
             case "search_library": args["query"] = Hostile; break;
             case "check_codes": args["codes"] = new[] { library.Code, Hostile }; break;
             case "add_actor": args["lastName"] = $"{args["firstName"]}{Hostile}"[..200]; break;
@@ -603,14 +604,14 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
     [Fact]
     public async Task LookupMovie_FromTheCatalog_SaysTheLibraryDoesNotHaveIt_AndWritesNothing()
     {
-        ArrangeIntegrations("MCPLOOK-1");
+        ArrangeIntegrations("MCPLOOK-101");
         await using var client = await ConnectAsync();
 
-        var found = Structured(await CallAsync(client, "lookup_movie", new() { ["code"] = "MCPLOOK-1" }));
+        var found = Structured(await CallAsync(client, "lookup_movie", new() { ["code"] = "MCPLOOK-101" }));
 
         Assert.Equal("Catalog title", found.GetProperty("title").GetString());
         Assert.False(found.GetProperty("tracked").GetBoolean());
-        Assert.False(await ReadAsync(db => db.Movies.AnyAsync(m => m.Code == "MCPLOOK-1")));
+        Assert.False(await ReadAsync(db => db.Movies.AnyAsync(m => m.Code == "MCPLOOK-101")));
     }
 
     [Fact]

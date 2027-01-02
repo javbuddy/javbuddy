@@ -77,7 +77,7 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
     [Description("Add an empty photo album to an actor's gallery. A name another of the actor's albums has, ignoring case, is refused, naming that album's id. Returns the album.")]
     public async Task<CallToolResult> CreateActorAlbum(
         [Description("The actor's id (id in actor results).")] int actorId,
-        [Description("The album's name (at most 100 characters).")] string name,
+        [Description("The album's name, on one line (at most 100 characters).")] string name,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorPhotoOperations.CreateAlbumAsync(actorId, name, actors, photos, ct),
@@ -89,7 +89,7 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
     public async Task<CallToolResult> RenameActorAlbum(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The album's id, from get_actor_photos.")] int albumId,
-        [Description("The new name (at most 100 characters).")] string name,
+        [Description("The new name, on one line (at most 100 characters).")] string name,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorPhotoOperations.RenameAlbumAsync(actorId, albumId, name, actors, photos, ct),

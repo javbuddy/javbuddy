@@ -105,6 +105,9 @@ public static class ApiActorPhotoOperations
             : null;
     }
 
+    private static ApiError? RefuseAlbumName(string name, string? currentName = null) =>
+        ActorAlbumNames.Refuse(name.Trim(), currentName) is { } refusal ? ApiError.Invalid("name", refusal) : null;
+
     public static async Task<ApiOutcome<ActorGallery>> GetGalleryAsync(int actorId, IActorService actors, IActorPhotoService photos, CancellationToken ct)
     {
         // The service answers an empty gallery for an unknown actor.
@@ -248,7 +251,7 @@ public static class ApiActorPhotoOperations
     /// <summary>Adds an empty album to the actor's gallery.</summary>
     public static async Task<ApiOutcome<ActorAlbumItem>> CreateAlbumAsync(int actorId, string? name, IActorService actors, IActorPhotoService photos, CancellationToken ct)
     {
-        if (ValidateAlbumName(name) is { } invalid)
+        if ((ValidateAlbumName(name) ?? RefuseAlbumName(name!)) is { } invalid)
         {
             return invalid;
         }
@@ -275,6 +278,10 @@ public static class ApiActorPhotoOperations
         if (albums.FirstOrDefault(a => a.Id == albumId) is not { } album)
         {
             return AlbumNotFound(actorId, albumId);
+        }
+        if (RefuseAlbumName(name!, album.Name) is { } refused)
+        {
+            return refused;
         }
         var result = await photos.RenameAlbumAsync(actorId, albumId, name!, ct);
         return result.Success

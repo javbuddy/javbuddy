@@ -463,6 +463,24 @@ public class ActorAlbumsTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task ANameThatIsRefused_IsSaid_AndTheFormStaysOpen()
+    {
+        SetAlbums(3);
+        const string refusal = "An album's name can't contain a control character (U+0007).";
+        service.RenameAlbumAsync(7, 2, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Fail(refusal));
+        var cut = RenderGallery();
+        Cover(cut, "Set 02").Click();
+        Open(cut, "Edit");
+        Button(cut, "Rename").Click();
+        cut.Find("[aria-label='Album name']").Change("Beach\u0007");
+
+        await cut.Find(".actor-photo-album-form").SubmitAsync();
+
+        Assert.Equal(refusal, cut.Find(".alert-danger").TextContent);
+        Assert.Equal("Beach\u0007", cut.Find("[aria-label='Album name']").GetAttribute("value"));
+    }
+
+    [Fact]
     public async Task AnAlbumDeletedElsewhere_ShowsAll_OnTheNextReload()
     {
         SetAlbums(3);

@@ -104,7 +104,7 @@ public interface IActorPhotoService
     Task<ActorPhotoUploadResult> UploadAsync(int actorId, IReadOnlyList<byte[]> images, int? albumId, CancellationToken ct = default);
     Task<ActorPhotoUploadResult> UploadAsync(int actorId, IReadOnlyList<ActorPhotoUploadItem> items, int? albumId, IProgress<int>? progress = null, CancellationToken ct = default);
     /// <summary>Adds an empty album. <see cref="ActorAlbumNameTaken"/> when one of the actor's albums has the name, ignoring
-    /// case.</summary>
+    /// case. A name <see cref="ActorAlbumNames.Refuse"/> has a reason against is refused, here and on a rename.</summary>
     Task<(OperationResult Result, ActorPhotoAlbumSummary? Album)> CreateAlbumAsync(int actorId, string name, CancellationToken ct = default);
 
     /// <summary>Renames an album, also to another casing of its own name. <see cref="ActorAlbumNameTaken"/> when another of
@@ -511,6 +511,7 @@ public sealed class ActorPhotoService(
         var normalized = name.Trim();
         if (string.IsNullOrWhiteSpace(normalized)) return (OperationResult.Fail("Album name is required."), null);
         if (normalized.Length > 100) return (OperationResult.Fail("Album names can be at most 100 characters."), null);
+        if (ActorAlbumNames.Refuse(normalized) is { } refusal) return (OperationResult.Fail(refusal), null);
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         if (!await db.Actors.AnyAsync(actor => actor.Id == actorId, ct)) return (OperationResult.Fail("Actor not found."), null);
@@ -540,6 +541,7 @@ public sealed class ActorPhotoService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var album = await db.ActorAlbums.FirstOrDefaultAsync(candidate => candidate.Id == albumId && candidate.ActorId == actorId, ct);
         if (album is null) return OperationResult.Fail("Album not found.");
+        if (ActorAlbumNames.Refuse(normalized, album.Name) is { } refusal) return OperationResult.Fail(refusal);
         // An earlier version may have let another album have this one's name in another casing. That mustn't keep this one
         // from changing its own casing, so then only the very same name is taken.
         var ownName = await db.ActorAlbums.AnyAsync(candidate => candidate.Id == albumId && DbText.NoCase(candidate.Name) == normalized, ct);
