@@ -1304,6 +1304,90 @@ public class ActorPhotoServiceTests : IDisposable
         Assert.Equal(1.5, (await verify.ActorPhotos.SingleAsync()).AspectRatio);
     }
 
+    [Fact]
+    public async Task CreateAlbumAsync_ANameInAnotherCasing_IsTaken_ButOnlyForThatActor()
+    {
+        using var factory = new TestDbContextFactory();
+        var (mine, other) = (new Actor { FirstName = "Yua", LastName = "Mikami" }, new Actor { FirstName = "Yui", LastName = "Hatano" });
+        await factory.AddRangeAsync(mine, other);
+        var service = CreateService(factory);
+        var album = (await service.CreateAlbumAsync(mine.Id, "Portraits")).Album!;
+
+        var (refused, none) = await service.CreateAlbumAsync(mine.Id, " portraits ");
+
+        Assert.Equal(new ActorAlbumNameTaken(album.Id), refused);
+        Assert.Null(none);
+        Assert.Equal("Portraits", Assert.Single(await service.GetAlbumsAsync(mine.Id)).Name);
+        Assert.True((await service.CreateAlbumAsync(other.Id, "portraits")).Result.Success);
+    }
+
+    [Fact]
+    public async Task CreateAlbumAsync_TheNameTakenJustBeforeTheSave_NamesTheAlbumThatHasIt()
+    {
+        var before = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(before);
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        ActorAlbum? first = null;
+        before.Do(async () => first = await factory.AddAsync(new ActorAlbum { ActorId = actor.Id, Name = "Portraits" }));
+
+        var (result, album) = await CreateService(factory).CreateAlbumAsync(actor.Id, "Portraits");
+
+        Assert.Equal(new ActorAlbumNameTaken(first!.Id), result);
+        Assert.Null(album);
+        Assert.Single(await CreateService(factory).GetAlbumsAsync(actor.Id));
+    }
+
+    [Fact]
+    public async Task RenameAlbumAsync_TakesAnotherCasingOfItsOwnName_ButNotOfAnotherAlbums()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        var service = CreateService(factory);
+        var portraits = (await service.CreateAlbumAsync(actor.Id, "Portraits")).Album!;
+        var events = (await service.CreateAlbumAsync(actor.Id, "Events")).Album!;
+
+        Assert.Equal(new ActorAlbumNameTaken(portraits.Id), await service.RenameAlbumAsync(actor.Id, events.Id, "PORTRAITS"));
+        Assert.True((await service.RenameAlbumAsync(actor.Id, portraits.Id, "portraits")).Success);
+
+        Assert.Equal(["Events", "portraits"], (await service.GetAlbumsAsync(actor.Id)).Select(a => a.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task RenameAlbumAsync_TheNameTakenJustBeforeTheSave_NamesTheAlbumThatHasIt()
+    {
+        var before = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(before);
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        var album = await factory.AddAsync(new ActorAlbum { ActorId = actor.Id, Name = "Events" });
+        ActorAlbum? first = null;
+        before.Do(async () => first = await factory.AddAsync(new ActorAlbum { ActorId = actor.Id, Name = "Portraits" }));
+
+        var result = await CreateService(factory).RenameAlbumAsync(actor.Id, album.Id, "Portraits");
+
+        Assert.Equal(new ActorAlbumNameTaken(first!.Id), result);
+    }
+
+    // Earlier versions let an actor have both.
+    [Fact]
+    public async Task AlbumsThatDifferOnlyInCase_KeepWorking()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        var upper = await factory.AddAsync(new ActorAlbum { ActorId = actor.Id, Name = "Portraits" });
+        var lower = await factory.AddAsync(new ActorAlbum { ActorId = actor.Id, Name = "portraits" });
+        var service = CreateService(factory);
+
+        // The one spelled the same is named, else the older one.
+        Assert.Equal(new ActorAlbumNameTaken(lower.Id), (await service.CreateAlbumAsync(actor.Id, "portraits")).Result);
+        Assert.Equal(new ActorAlbumNameTaken(upper.Id), (await service.CreateAlbumAsync(actor.Id, "PORTRAITS")).Result);
+
+        Assert.True((await service.RenameAlbumAsync(actor.Id, lower.Id, "portraits")).Success);
+        Assert.Equal(new ActorAlbumNameTaken(upper.Id), await service.RenameAlbumAsync(actor.Id, lower.Id, "Portraits"));
+        Assert.True((await service.RenameAlbumAsync(actor.Id, lower.Id, "PORTRAITS")).Success);
+        Assert.True((await service.RenameAlbumAsync(actor.Id, lower.Id, "Events")).Success);
+        Assert.Equal(["Events", "Portraits"], (await service.GetAlbumsAsync(actor.Id)).Select(a => a.Name).Order(StringComparer.Ordinal));
+    }
+
     // API-8 and API-12 (#293): the API checks and answers with these instead of reading the whole gallery.
     [Fact]
     public async Task UploadAsync_AnswersTheIdsItAdded_WhichGetPhotosAsyncReadsBackNewestFirst()

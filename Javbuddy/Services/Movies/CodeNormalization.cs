@@ -404,6 +404,11 @@ public static partial class CodeNormalization
     [GeneratedRegex(@"\b(?!(?:19|20)\d{2}-\d{2}-\d{2}\b)(?<!\b(?:19|20)\d{2}-(?=\d{2}-\d{2}\b))(?:FC2[-_]?PPV[-_]?\d+|\d{6}[-_]\d{3}|[A-Za-z0-9]{2,10}[-_]\d{2,6}|[A-Za-z]{2,10}\d{2,6})\b(?!\.(?:com|net|org|me|la|cc|xyz|tv|info|club|top|vip)\b)", RegexOptions.IgnoreCase)]
     private static partial Regex MovieCodeExtractionRegex();
 
+    /// <summary>A resolution or codec that has the shape of a code: "FHD-1080", "HEVC265", and both in one ("x264-1080").
+    /// Only these numbers: "HD-123" is a code.</summary>
+    [GeneratedRegex(@"^(?:FHD|HD|UHD|SD|HEVC|AVC|H|X)(?:[-_]?(?:264|265|480|540|720|1080|1440|2160)(?![0-9])){1,2}$", RegexOptions.IgnoreCase)]
+    private static partial Regex QualityLabelRegex();
+
     /// <summary>Uncensored studios whose release codes are date-based ("carib-010120-001", "1pondo-010120_001"),
     /// have two numbers ("heydouga-4017-123") or carry a hyphenated studio name ("tokyo-hot-n1234"). The generic
     /// pattern would cut these short ("carib-010120"), so they are tried first.</summary>
@@ -422,14 +427,27 @@ public static partial class CodeNormalization
 
     /// <summary>
     /// Extracts a likely JAV release code embedded within a directory name or file name (e.g. "SSNI-081 [1080p]" -> "SSNI-081").
-    /// Date-coded uncensored studio codes are recognised first so their trailing sequence number is kept.
+    /// Date-coded uncensored studio codes are recognised first so their trailing sequence number is kept. A quality label
+    /// ("FHD-1080") isn't taken for a code.
     /// </summary>
     public static string? ExtractMovieCode(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
         var studio = UncensoredStudioCodeRegex().Match(text);
         if (studio.Success) return studio.Value;
-        var match = MovieCodeExtractionRegex().Match(text);
-        return match.Success ? match.Value : null;
+        return MovieCodeExtractionRegex().Matches(text).Select(match => match.Value).FirstOrDefault(code => !QualityLabelRegex().IsMatch(code));
     }
+
+    /// <summary>The code in the name of a folder in the library: as <see cref="ExtractMovieCode"/>, but when the name has
+    /// nothing else, what looks like a quality label is the code. Otherwise a movie whose code reads like one ("HD-720")
+    /// would lose its folder "HD-720 [Studio] - Title".</summary>
+    public static string? ExtractFolderCode(string? folderName) =>
+        ExtractMovieCode(folderName) ?? (MovieCodeExtractionRegex().Match(folderName ?? "") is { Success: true } label ? label.Value : null);
+
+    /// <summary>The quality labels <see cref="ExtractFolderCode"/> passed over to get to the code in a folder's name: "HD-720"
+    /// in "HD-720 [Studio] - ABCD-123". Each can still be the code of a movie. Empty when the label itself was taken.</summary>
+    public static IReadOnlyList<string> GetSkippedLabels(string folderName) =>
+        ExtractMovieCode(folderName) is not { } code || IsUncensoredStudioCode(code)
+            ? []
+            : [.. MovieCodeExtractionRegex().Matches(folderName).Select(match => match.Value).TakeWhile(value => QualityLabelRegex().IsMatch(value))];
 }

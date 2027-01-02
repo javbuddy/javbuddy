@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 
 namespace Javbuddy.Services.Api;
@@ -255,13 +256,8 @@ public static class ApiActorPhotoOperations
         {
             return missing;
         }
-        var albums = await photos.GetAlbumsAsync(actorId, ct);
-        if (NameTaken(albums, name!, exceptAlbumId: null) is { } taken)
-        {
-            return taken;
-        }
         var (result, album) = await photos.CreateAlbumAsync(actorId, name!, ct);
-        return result.Success && album is not null ? ApiOutcome.Ok(ApiMappers.ToActorAlbumItem(album)) : ApiError.Unprocessable(result.ErrorMessage);
+        return result.Success && album is not null ? ApiOutcome.Ok(ApiMappers.ToActorAlbumItem(album)) : AlbumError(result);
     }
 
     /// <summary>Renames one of the actor's albums. The album afterwards.</summary>
@@ -280,21 +276,15 @@ public static class ApiActorPhotoOperations
         {
             return AlbumNotFound(actorId, albumId);
         }
-        if (NameTaken(albums, name!, exceptAlbumId: albumId) is { } taken)
-        {
-            return taken;
-        }
         var result = await photos.RenameAlbumAsync(actorId, albumId, name!, ct);
         return result.Success
             ? ApiOutcome.Ok(new ActorAlbumItem(album.Id, name!.Trim(), album.PhotoCount))
-            : ApiError.Unprocessable(result.ErrorMessage);
+            : AlbumError(result);
     }
 
-    // The service compares the trimmed name exactly, as SQLite's = does.
-    private static ApiError? NameTaken(IReadOnlyList<ActorPhotoAlbumSummary> albums, string name, int? exceptAlbumId) =>
-        albums.FirstOrDefault(a => a.Id != exceptAlbumId && string.Equals(a.Name, name.Trim(), StringComparison.Ordinal)) is { } other
-            ? ApiError.Conflict("The actor already has an album with this name.", new Dictionary<string, object?> { ["albumId"] = other.Id })
-            : null;
+    private static ApiError AlbumError(OperationResult result) => result is ActorAlbumNameTaken taken
+        ? ApiError.Conflict("The actor already has an album with this name.", new Dictionary<string, object?> { ["albumId"] = taken.AlbumId })
+        : ApiError.Unprocessable(result.ErrorMessage);
 
     /// <summary>Deletes one of the actor's albums as the gallery's Delete Album does: the photos in it are deleted
     /// with it, files and all. The album as it was, with how many photos went with it.</summary>

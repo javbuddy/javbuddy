@@ -11,6 +11,10 @@ namespace Javbuddy.Services.Actors;
 
 public sealed record ActorPhotoAlbumSummary(int Id, string Name, int PhotoCount);
 
+/// <summary>An album wasn't created or renamed because another of the actor's albums, <paramref name="AlbumId"/>, has the
+/// name.</summary>
+public sealed record ActorAlbumNameTaken(int AlbumId) : OperationResult(false, "An album with this name already exists.");
+
 public sealed record ActorPhotoSummary(
     int Id,
     int? AlbumId,
@@ -99,7 +103,12 @@ public interface IActorPhotoService
     Task<IReadOnlyList<ActorWithPhotoCountSummary>> GetActorsWithPhotosAsync(CancellationToken ct = default);
     Task<ActorPhotoUploadResult> UploadAsync(int actorId, IReadOnlyList<byte[]> images, int? albumId, CancellationToken ct = default);
     Task<ActorPhotoUploadResult> UploadAsync(int actorId, IReadOnlyList<ActorPhotoUploadItem> items, int? albumId, IProgress<int>? progress = null, CancellationToken ct = default);
+    /// <summary>Adds an empty album. <see cref="ActorAlbumNameTaken"/> when one of the actor's albums has the name, ignoring
+    /// case.</summary>
     Task<(OperationResult Result, ActorPhotoAlbumSummary? Album)> CreateAlbumAsync(int actorId, string name, CancellationToken ct = default);
+
+    /// <summary>Renames an album, also to another casing of its own name. <see cref="ActorAlbumNameTaken"/> when another of
+    /// the actor's albums has the name, ignoring case.</summary>
     Task<OperationResult> RenameAlbumAsync(int actorId, int albumId, string name, CancellationToken ct = default);
     Task<OperationResult> DeleteAlbumAsync(int actorId, int albumId, CancellationToken ct = default);
     Task<OperationResult> MovePhotoAsync(int actorId, int photoId, int? albumId, CancellationToken ct = default);
@@ -505,14 +514,20 @@ public sealed class ActorPhotoService(
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         if (!await db.Actors.AnyAsync(actor => actor.Id == actorId, ct)) return (OperationResult.Fail("Actor not found."), null);
-        if (await db.ActorAlbums.AnyAsync(album => album.ActorId == actorId && album.Name == normalized, ct))
-        {
-            return (OperationResult.Fail("An album with this name already exists."), null);
-        }
+        if (await FindAlbumNamedAsync(db, actorId, normalized, ct) is { } taken) return (taken, null);
 
         var album = new ActorAlbum { ActorId = actorId, Name = normalized };
         db.ActorAlbums.Add(album);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+        {
+            // Another call took the name since the check above, so the unique index refused this one.
+            if (await FindAlbumNamedAsync(db, actorId, normalized, ct) is { } other) return (other, null);
+            throw;
+        }
         return (OperationResult.Ok(), new ActorPhotoAlbumSummary(album.Id, album.Name, 0));
     }
 
@@ -525,14 +540,36 @@ public sealed class ActorPhotoService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var album = await db.ActorAlbums.FirstOrDefaultAsync(candidate => candidate.Id == albumId && candidate.ActorId == actorId, ct);
         if (album is null) return OperationResult.Fail("Album not found.");
-        if (await db.ActorAlbums.AnyAsync(candidate => candidate.ActorId == actorId && candidate.Id != albumId && candidate.Name == normalized, ct))
-        {
-            return OperationResult.Fail("An album with this name already exists.");
-        }
+        // An earlier version may have let another album have this one's name in another casing. That mustn't keep this one
+        // from changing its own casing, so then only the very same name is taken.
+        var ownName = await db.ActorAlbums.AnyAsync(candidate => candidate.Id == albumId && DbText.NoCase(candidate.Name) == normalized, ct);
+        if (await FindAlbumNamedAsync(db, actorId, normalized, ct, exceptAlbumId: albumId, sameCasing: ownName) is { } taken) return taken;
 
         album.Name = normalized;
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+        {
+            if (await FindAlbumNamedAsync(db, actorId, normalized, ct, exceptAlbumId: albumId) is { } other) return other;
+            throw;
+        }
         return OperationResult.Ok();
+    }
+
+    /// <summary>The actor's album with this name, ignoring case unless <paramref name="sameCasing"/>. Of several that differ
+    /// only in case, the one spelled the same comes first.</summary>
+    private static async Task<ActorAlbumNameTaken?> FindAlbumNamedAsync(
+        AppDbContext db, int actorId, string name, CancellationToken ct, int? exceptAlbumId = null, bool sameCasing = false)
+    {
+        var albums = db.ActorAlbums.Where(album => album.ActorId == actorId && album.Id != exceptAlbumId);
+        albums = sameCasing ? albums.Where(album => album.Name == name) : albums.Where(album => DbText.NoCase(album.Name) == name);
+        var id = await albums
+            .OrderBy(album => album.Name == name ? 0 : 1).ThenBy(album => album.Id)
+            .Select(album => (int?)album.Id)
+            .FirstOrDefaultAsync(ct);
+        return id is { } albumId ? new ActorAlbumNameTaken(albumId) : null;
     }
 
     public async Task<OperationResult> DeleteAlbumAsync(int actorId, int albumId, CancellationToken ct = default)
