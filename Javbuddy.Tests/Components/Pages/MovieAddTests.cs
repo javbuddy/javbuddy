@@ -106,6 +106,19 @@ public class MovieAddTests : BunitContext
         cut.WaitForAssertion(() => Assert.Contains("the .nfo in its folder couldn't be read (it isn't valid XML)", cut.Find(".alert").TextContent));
     }
 
+    [Fact]
+    public async Task AddingAMovieThatIsStillLookedUp_SaysSo()
+    {
+        addService.AddIfNotTrackedAsync("SIVR-505", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(null, new Javbuddy.Models.Movie { Id = 7, Code = "SIVR-505" }) { Warning = MovieAddService.StillLookedUp });
+        var cut = Render<MovieAdd>();
+        cut.Find("input.form-control").Change("SIVR-505");
+
+        await cut.Find("form").SubmitAsync();
+
+        Assert.Contains(MovieAddService.StillLookedUp, cut.Find(".already-in-library").TextContent);
+    }
+
     [Theory]
     [InlineData(Javbuddy.Models.MovieStatus.Got, "Got")]
     [InlineData(Javbuddy.Models.MovieStatus.Missing, "Wanted")]

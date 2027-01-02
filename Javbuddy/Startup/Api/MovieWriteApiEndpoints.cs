@@ -20,7 +20,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPost("", AddAsync)
             .WithSummary("Add a movie by code, looking up its metadata (local library, then javinizer-go)")
-            .WithDescription("The movie is added as wanted, or as got when its library folder already has a video of it. A code the library already tracks, matched as in /movies/status, is a 409 whose movieId and matchedCode name the movie. The movie gets the code in its standard form (hrbp511 becomes HRBP-511), so read it from the answer. Other text that isn't a release code is a 400. A movie added without metadata is still added; metadataFound, metadataSource and metadataError say what was found.")
+            .WithDescription("The movie is added as wanted, or as got when its library folder already has a video of it. A code the library already tracks, matched as in /movies/status, is a 409 whose movieId and matchedCode name the movie. If another request is just adding that movie, the 409 comes once its lookup has ended, or after 30 seconds with a warning that it is still running. The movie gets the code in its standard form (hrbp511 becomes HRBP-511), so read it from the answer. Other text that isn't a release code is a 400. A movie added without metadata is still added; metadataFound, metadataSource and metadataError say what was found.")
             .Produces<MovieDetail>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -206,7 +206,7 @@ public static class MovieWriteApiEndpoints
     {
         if (outcome.Existing is { } existing)
         {
-            return ApiMovieWriteOperations.AlreadyTracked(existing).ToProblem();
+            return ApiMovieWriteOperations.AlreadyTracked(existing, outcome.Warning).ToProblem();
         }
         var id = outcome.Added!.Movie.Id;
         var location = $"{ApiEndpoints.Root}/movies/{id}";

@@ -84,10 +84,13 @@ public static class ApiMovieWriteOperations
     }
 
     /// <summary>The conflict for adding a movie the library already has, naming it (<c>movieId</c>,
-    /// <c>matchedCode</c>).</summary>
-    public static ApiError AlreadyTracked(Movie existing) => ApiError.Conflict(
-        $"The library already has {existing.Code}.",
-        new Dictionary<string, object?> { ["movieId"] = existing.Id, ["matchedCode"] = existing.Code });
+    /// <c>matchedCode</c>), with the outcome's <c>warning</c> if it has one.</summary>
+    public static ApiError AlreadyTracked(Movie existing, string? warning = null)
+    {
+        var extensions = new Dictionary<string, object?> { ["movieId"] = existing.Id, ["matchedCode"] = existing.Code };
+        if (warning is not null) extensions["warning"] = warning;
+        return ApiError.Conflict($"The library already has {existing.Code}.", extensions);
+    }
 
     /// <summary>Removes the movie from the library, as Delete on its page does, keeping its deleted-history entry. With
     /// <paramref name="deleteFiles"/> its library folder is deleted from disk first (only a folder directly inside a

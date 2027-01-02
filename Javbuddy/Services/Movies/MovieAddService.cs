@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Javinizer;
@@ -34,6 +35,10 @@ public sealed record MovieAddOutcome(MovieAddResult? Added, Movie? Existing)
 {
     /// <summary>The movie of the code, added or not. Its code can be another form of the one asked for.</summary>
     public Movie Movie => Existing ?? Added!.Movie;
+
+    /// <summary>For <see cref="Existing"/>: that another add is still looking it up, when waiting for that took too long. Else
+    /// null.</summary>
+    public string? Warning { get; init; }
 }
 
 public interface IMovieAddService
@@ -42,12 +47,20 @@ public interface IMovieAddService
     /// from the local library first, falling back to javinizer-go. When its library folder has a video, it becomes Got as it
     /// would at the next rescan. When the library already tracks a movie the code
     /// matches the way codes match everywhere else (<see cref="ILibraryCodeMatcher"/>: exact, then ignoring zero-padding
-    /// and distributor prefixes), nothing is added and that movie is returned, also when it is being added at the same moment.
+    /// and distributor prefixes), nothing is added and that movie is returned. When another add is still looking it up, that
+    /// is waited for first, for at most <see cref="MovieAddService.LookupWait"/> (then the outcome has a
+    /// <see cref="MovieAddOutcome.Warning"/>); cancelling either call doesn't affect the other.
     /// A code only in the delete history is added.
     /// <para>The movie gets the code in its standard form, so <see cref="Movie.Code"/> can differ from
     /// <paramref name="code"/>: as the r18.dev dump writes it, when one is imported and has the release, else
     /// <see cref="CodeNormalization.ToStandardForm"/>.</para></summary>
     Task<MovieAddOutcome> AddIfNotTrackedAsync(string code, CancellationToken ct = default);
+
+    /// <summary><see cref="AddIfNotTrackedAsync"/> for a caller that has details of its own. When the lookup of the movie just
+    /// added gave no metadata (<see cref="MovieAddResult.MetadataFound"/> is false), <paramref name="withoutMetadata"/> saves
+    /// them, as the last step of that lookup: another add of the movie waits for it too. If it fails, so does this call, and
+    /// the movie stays in the library. It must not add a movie.</summary>
+    Task<MovieAddOutcome> AddWithFallbackAsync(string code, Func<Movie, CancellationToken, Task> withoutMetadata, CancellationToken ct = default);
 }
 
 /// <summary>The one way to add a movie by code, for the pages, the API, MCP, discovery and torrents: the same code
@@ -64,41 +77,93 @@ public sealed class MovieAddService(
     ILibraryCodeMatcher codeMatcher,
     IR18DevDumpStore dumpStore,
     MovieAddLock addLock,
+    MovieAddLookups lookups,
     ILogger<MovieAddService> logger,
     TimeProvider timeProvider) : IMovieAddService
 {
+    /// <summary>How long after its start an add stops waiting for another one's lookup of the same movie.</summary>
+    public static readonly TimeSpan LookupWait = TimeSpan.FromSeconds(30);
+
+    public const string StillLookedUp = "The movie is still being looked up, so its title, cast, tags and status can still change.";
+
     /// <summary>Uncensored for a date-coded uncensored studio code, otherwise the default. Only used for a new movie, so it
     /// never overrides a value the user set.</summary>
     public static MovieContentType ContentTypeFor(string code) =>
         CodeNormalization.IsUncensoredStudioCode(code) ? MovieContentType.Uncensored : MovieContentType.Censored;
 
-    public async Task<MovieAddOutcome> AddIfNotTrackedAsync(string code, CancellationToken ct = default)
+    public Task<MovieAddOutcome> AddIfNotTrackedAsync(string code, CancellationToken ct = default) =>
+        AddAsync(code, null, timeProvider.GetTimestamp(), ct);
+
+    public Task<MovieAddOutcome> AddWithFallbackAsync(string code, Func<Movie, CancellationToken, Task> withoutMetadata, CancellationToken ct = default) =>
+        AddAsync(code, withoutMetadata, timeProvider.GetTimestamp(), ct);
+
+    /// <param name="started">The call's start as a timestamp of the clock: a call that begins again keeps it.</param>
+    private async Task<MovieAddOutcome> AddAsync(string code, Func<Movie, CancellationToken, Task>? withoutMetadata, long started, CancellationToken ct)
     {
-        if (await FindTrackedAsync(code, ct) is { } tracked) return new MovieAddOutcome(null, tracked);
+        if (await FindTrackedAsync(code, ct) is { } tracked) return await GetExistingAsync(tracked, code, withoutMetadata, started, ct);
 
         var standardCode = await GetStandardCodeAsync(code, ct);
-        Movie movie;
-        using (await addLock.TakeAsync(ct))
+        Movie? existing;
+        IDisposable? lookup = null;
+        try
         {
-            // Again: another add may have saved it meanwhile, in any spelling.
-            if ((await FindTrackedAsync(code, ct) ?? await FindTrackedAsync(standardCode, ct)) is { } added)
+            Movie? movie = null;
+            using (await addLock.TakeAsync(ct))
             {
-                return new MovieAddOutcome(null, added);
+                // Again: another add may have saved it meanwhile, in any spelling.
+                existing = await FindTrackedAsync(code, ct) ?? await FindTrackedAsync(standardCode, ct);
+                if (existing is null)
+                {
+                    // Before the save, so that nobody finds the movie without its lookup.
+                    lookup = lookups.Start(standardCode);
+                    try
+                    {
+                        movie = await InsertAsync(standardCode, ct);
+                    }
+                    catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+                    {
+                        // Added elsewhere (a library rescan) since the matcher's snapshot was taken, so the unique code index
+                        // refused this one.
+                        existing = await ReadAsync(m => m.Code == standardCode, ct);
+                        if (existing is null) throw;
+                    }
+                }
             }
-
-            try
+            if (movie is not null)
             {
-                movie = await InsertAsync(standardCode, ct);
-            }
-            catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
-            {
-                // Added elsewhere (a library rescan) since the matcher's snapshot was taken, so the unique code index refused
-                // this one.
-                if (await FindByCodeAsync(standardCode, ct) is { } existing) return new MovieAddOutcome(null, existing);
-                throw;
+                var added = await LookUpAsync(movie, standardCode, ct);
+                // Still part of the lookup, so that whoever waits for it sees these details.
+                if (!added.MetadataFound && withoutMetadata is not null) await withoutMetadata(movie, ct);
+                return new MovieAddOutcome(added, null);
             }
         }
-        return new MovieAddOutcome(await LookUpAsync(movie, standardCode, ct), null);
+        finally
+        {
+            lookup?.Dispose();
+        }
+        return await GetExistingAsync(existing!, code, withoutMetadata, started, ct);
+    }
+
+    /// <summary>The outcome for a movie the library already has, once an add that is looking it up is done with that. Never
+    /// called with <see cref="MovieAddLock"/> held.</summary>
+    private async Task<MovieAddOutcome> GetExistingAsync(Movie tracked, string code, Func<Movie, CancellationToken, Task>? withoutMetadata, long started, CancellationToken ct)
+    {
+        if (lookups.Find(tracked.Code) is not { } lookup) return new MovieAddOutcome(null, tracked);
+
+        string? warning = null;
+        var left = LookupWait - timeProvider.GetElapsedTime(started);
+        try
+        {
+            await lookup.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, timeProvider, ct);
+        }
+        catch (TimeoutException)
+        {
+            warning = StillLookedUp;
+        }
+        // The lookup can have made it Got. One deleted meanwhile is added again, since this call asked for it.
+        return await ReadAsync(m => m.Id == tracked.Id, ct) is { } current
+            ? new MovieAddOutcome(null, current) { Warning = warning }
+            : await AddAsync(code, withoutMetadata, started, ct);
     }
 
     private async Task<Movie?> FindTrackedAsync(string code, CancellationToken ct) =>
@@ -132,11 +197,12 @@ public sealed class MovieAddService(
             : known;
     }
 
-    private async Task<Movie?> FindByCodeAsync(string code, CancellationToken ct)
+    /// <summary>A movie as it is stored now, not as the matcher's snapshot has it.</summary>
+    private async Task<Movie?> ReadAsync(Expression<Func<Movie, bool>> which, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await db.Movies.AsNoTracking()
-            .Where(m => m.Code == code)
+            .Where(which)
             .Select(m => new Movie { Id = m.Id, Code = m.Code, Status = m.Status })
             .FirstOrDefaultAsync(ct);
     }

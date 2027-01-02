@@ -47,7 +47,7 @@ public sealed class NfoActorNameWithACommaTests : IDisposable
         var notifier = TestServices.MovieChangeNotifier();
         var matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
 
-        var added = (await new MovieAddService(factory, jellyfin, library, library, library, nfoSync, javinizer, notifier, matcher, MovieAddServiceTests.NoDump(), new MovieAddLock(), NullLogger<MovieAddService>.Instance, TimeProvider.System)
+        var added = (await new MovieAddService(factory, jellyfin, library, library, library, nfoSync, javinizer, notifier, matcher, MovieAddServiceTests.NoDump(), new MovieAddLock(), new MovieAddLookups(), NullLogger<MovieAddService>.Instance, TimeProvider.System)
             .AddIfNotTrackedAsync("ABC-123")).Added!;
         Assert.True(added.MetadataFound, added.MetadataError);
 

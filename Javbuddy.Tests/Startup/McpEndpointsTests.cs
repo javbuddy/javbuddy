@@ -2610,6 +2610,34 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         }
     }
 
+    /// <summary>The adds of two requests know of each other.</summary>
+    [Fact]
+    public async Task AddMovie_TwiceAtOnce_TheSecondAnswersWithTheMetadataOfTheFirst()
+    {
+        var answer = new TaskCompletionSource<JavinizerScrapeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        factory.Javinizer.ScrapeAsync("MCPTWICE-101", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            asked.TrySetResult();
+            return answer.Task;
+        });
+        await using var client = await ConnectAsync();
+        var first = CallAsync(client, "add_movie", new() { ["code"] = "MCPTWICE-101" });
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var second = CallAsync(client, "add_movie", new() { ["code"] = "mcptwice101" });
+        var posted = factory.CreateApiClient().PostAsJsonAsync("/api/v1/movies", new { code = "MCPTWICE-101" });
+        await Task.WhenAny(second, posted, Task.Delay(300));
+        Assert.False(second.IsCompleted || posted.IsCompleted);
+        answer.SetResult(new JavinizerScrapeResult(true, new MovieViewDto { Id = "MCPTWICE-101", Title = "Scraped" }, null));
+
+        var existing = Structured(await second);
+        Assert.Equal((false, "MCPTWICE-101 Scraped"), (existing.GetProperty("added").GetBoolean(), existing.GetProperty("movie").GetProperty("title").GetString()));
+        Assert.False(existing.TryGetProperty("warning", out _));
+        Assert.True(Structured(await first).GetProperty("added").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await posted).StatusCode);
+    }
+
     private async Task SaveLibraryRootsAsync(string rootPaths)
     {
         await using var scope = factory.Services.CreateAsyncScope();

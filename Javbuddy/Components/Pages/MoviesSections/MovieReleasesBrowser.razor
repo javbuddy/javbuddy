@@ -65,7 +65,7 @@ else
             }
         </p>
 
-        <AlreadyInLibraryNotice Movie="existing" />
+        <AlreadyInLibraryNotice Outcome="lastAdd" />
         @if (addError is not null)
         {
             <div class="alert alert-danger">@addError</div>
@@ -118,8 +118,8 @@ else
     private CancellationTokenSource? loadCts;
     private readonly HashSet<string> addingCodes = new(StringComparer.OrdinalIgnoreCase);
     private string? addError;
-    // The tracked movie the last added release turned out to be.
-    private Movie? existing;
+    // For a release that turned out to be a tracked movie.
+    private MovieAddOutcome? lastAdd;
     private bool showSearchModal;
     private string? searchCode;
 
@@ -146,7 +146,7 @@ else
 
         loading = true;
         addError = null;
-        existing = null;
+        lastAdd = null;
         if (reloadCounts) counts = null;
         try
         {
@@ -250,11 +250,11 @@ else
     private async Task AddAsync(string code)
     {
         if (!addingCodes.Add(code)) return;
-        existing = null;
+        lastAdd = null;
         await UiGuard.RunAsync(async () =>
         {
             var outcome = await MovieAddService.AddIfNotTrackedAsync(code);
-            existing = outcome.Existing;
+            lastAdd = outcome;
             await ApplyAddedAsync(outcome.Movie);
         }, Logger, e => addError = e, $"Couldn't add {code}");
         addingCodes.Remove(code);
