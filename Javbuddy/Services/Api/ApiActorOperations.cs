@@ -213,11 +213,19 @@ public static class ApiActorOperations
     }
 
     /// <summary>Merges actor <paramref name="id"/> into <paramref name="targetActorId"/>, as the Merge dialog does: the
-    /// target keeps its own profile, fills in what it lacks from the merged actor, takes their names as aliases and
-    /// their movies, and the merged actor is deleted. <paramref name="updateNfoOnDisk"/> also rewrites the name in their
-    /// movies' .nfo files (never for an unidentified performer, as in the dialog). Merging into itself or into an
+    /// target keeps its own profile, fills in what it lacks from the merged actor, is a favorite, retired or transgender when
+    /// either of them was, takes their names as aliases and their movies, and the merged actor is deleted.
+    /// <paramref name="updateNfoOnDisk"/> also rewrites the name in their movies' .nfo files (never for an unidentified performer, as in the dialog). Merging into itself or into an
     /// unidentified performer is refused. The target afterwards.</summary>
     public static async Task<ApiOutcome<ActorDetail>> MergeAsync(int id, int? targetActorId, bool updateNfoOnDisk, IActorService actors, IActorMergeService merges, CancellationToken ct)
+    {
+        var outcome = await MergeWithMarksAsync(id, targetActorId, updateNfoOnDisk, actors, merges, ct);
+        return outcome.IsSuccess ? ApiOutcome.Ok(outcome.Value.Target) : outcome.Error;
+    }
+
+    /// <summary><see cref="MergeAsync"/>, and what the target is marked as now that it wasn't before.</summary>
+    public static async Task<ApiOutcome<(ActorDetail Target, ActorMarks NewMarks)>> MergeWithMarksAsync(
+        int id, int? targetActorId, bool updateNfoOnDisk, IActorService actors, IActorMergeService merges, CancellationToken ct)
     {
         if (targetActorId is not { } targetId)
         {
@@ -232,6 +240,8 @@ public static class ApiActorOperations
             return ApiError.ActorNotFound(targetId);
         }
         var result = await merges.MergeAsync(id, targetId, updateNfoOnDisk && !source.IsPlaceholder, ct);
-        return result.Success ? await GetDetailAsync(targetId, actors, ct) : await RefusedAsync(result, [id, targetId], actors, ct);
+        if (!result.Success) return await RefusedAsync(result, [id, targetId], actors, ct);
+        var target = await GetDetailAsync(targetId, actors, ct);
+        return target.IsSuccess ? ApiOutcome.Ok((target.Value, result.NewMarks)) : target.Error;
     }
 }

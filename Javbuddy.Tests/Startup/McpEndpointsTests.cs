@@ -2734,6 +2734,33 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         await factory.NfoSync.DidNotReceiveWithAnyArgs().SyncActorAsync(default, default!, default);
     }
 
+    [Theory]
+    [InlineData("", "", "")]
+    [InlineData("FRT", "FRT", "")]
+    [InlineData("", "FRT", "")]
+    [InlineData("F", "", " Now also marked as a favorite, as the merged actor was.")]
+    [InlineData("R", "FT", " Now also marked as retired, as the merged actor was.")]
+    [InlineData("RT", "", " Now also marked as retired and transgender, as the merged actor was.")]
+    [InlineData("FRT", "R", " Now also marked as a favorite and transgender, as the merged actor was.")]
+    [InlineData("FRT", "", " Now also marked as a favorite, retired and transgender, as the merged actor was.")]
+    public async Task MergeActors_NamesOnlyTheMarksTheTargetDidntHave(string sourceMarks, string targetMarks, string note)
+    {
+        static Actor Marked(string name, string marks) =>
+            new() { FirstName = name, LastName = "Mcpmarks", IsFavorite = marks.Contains('F'), IsRetired = marks.Contains('R'), IsTransgender = marks.Contains('T') };
+        var source = await SeedAsync(Marked($"Source{sourceMarks}X{targetMarks}", sourceMarks));
+        var target = await SeedAsync(Marked($"Target{sourceMarks}X{targetMarks}", targetMarks));
+        await using var client = await ConnectAsync();
+
+        var result = await CallAsync(client, "merge_actors", new() { ["sourceActorId"] = source.Id, ["targetActorId"] = target.Id });
+
+        Assert.Equal($"Merged actor {source.Id} into {target.DisplayName} (id {target.Id}).{note}", Text(result));
+        var json = Structured(result);
+        var all = sourceMarks + targetMarks;
+        Assert.Equal(
+            (all.Contains('F'), all.Contains('R'), all.Contains('T')),
+            (json.GetProperty("isFavorite").GetBoolean(), json.GetProperty("isRetired").GetBoolean(), json.GetProperty("isTransgender").GetBoolean()));
+    }
+
     [Fact]
     public async Task MergeTags_MergesTheSourcesIntoTheTarget_SkippingTheTarget_UnknownIsNotFound()
     {

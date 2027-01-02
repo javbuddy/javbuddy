@@ -81,15 +81,32 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "merge_actors", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Merge one actor into another, as the Merge dialog does, and delete the merged one. The target keeps its profile and fills in what it lacks from the source, and takes the source's names as aliases and their movies. An .nfo file is only written if the setting Resolve .nfo drift automatically allows it. Merging into itself or into an unidentified performer is refused. Returns the target afterwards.")]
+    [Description("Merge one actor into another, as the Merge dialog does, and delete the merged one. The target keeps its profile, fills in what it lacks from the source, and takes the source's names as aliases, their movies and their photos. It is also marked as a favorite, retired or transgender if the source was; the summary says which are new. An unidentified performer's name, profile and marks aren't taken over. An .nfo file is only written if the setting Resolve .nfo drift automatically allows it. Merging into itself or into an unidentified performer is refused. Returns the target afterwards.")]
     public async Task<CallToolResult> MergeActors(
         [Description("The id of the actor to merge away (id in actor results).")] int sourceActorId,
         [Description("The id of the actor to keep (id in actor results).")] int targetActorId,
-        CancellationToken ct = default) =>
+        CancellationToken ct = default)
+    {
         // Never the .nfo files: rewriting them is REST-only (updateNfoOnDisk), for a person to decide on.
-        McpToolResults.From(
-            await ApiActorOperations.MergeAsync(sourceActorId, targetActorId, updateNfoOnDisk: false, actors, actorMerges, ct),
-            a => $"Merged actor {sourceActorId} into {McpSummary.Name(a.Name)} (id {a.Id}).");
+        var outcome = await ApiActorOperations.MergeWithMarksAsync(sourceActorId, targetActorId, updateNfoOnDisk: false, actors, actorMerges, ct);
+        if (!outcome.IsSuccess) return McpToolResults.Error(outcome.Error);
+        var (target, newMarks) = outcome.Value;
+        return McpToolResults.Ok(target, $"Merged actor {sourceActorId} into {McpSummary.Name(target.Name)} (id {target.Id}).{MarksNote(newMarks)}");
+    }
+
+    private static string MarksNote(ActorMarks marks)
+    {
+        var names = new List<string>();
+        if (marks.Favorite) names.Add("a favorite");
+        if (marks.Retired) names.Add("retired");
+        if (marks.Transgender) names.Add("transgender");
+        return names.Count switch
+        {
+            0 => "",
+            1 => $" Now also marked as {names[0]}, as the merged actor was.",
+            _ => $" Now also marked as {string.Join(", ", names.SkipLast(1))} and {names[^1]}, as the merged actor was.",
+        };
+    }
 
     [McpServerTool(Name = "merge_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
