@@ -95,6 +95,25 @@ public sealed class TagEditInterleavingTests
         Assert.Equal(["Trailer"], (await rules.GetIgnoredTagsAsync()).Select(i => i.Value));
     }
 
+    /// <summary>A merge moves the rules of the merged tags to its target, which fails when somebody else deleted one since it
+    /// was read. So deleting a rule waits for the merge.</summary>
+    [Fact]
+    public async Task DeletingARule_WaitsForTheCatalogLock()
+    {
+        using var factory = new TestDbContextFactory();
+        var rule = await factory.AddAsync(new TagReplacementRule { SourceValue = "Sample", TargetTag = new Tag { Name = "Target" } });
+        var rules = TestServices.TagRuleService(factory);
+        Task<TagRuleRow?> deleting;
+        using (await TagNormalization.LockCatalogAsync(default))
+        {
+            deleting = rules.DeleteReplacementRuleAsync(rule.Id);
+            Assert.False(deleting.IsCompleted);
+        }
+
+        Assert.Equal("Sample", (await deleting)?.Value);
+        Assert.Empty(await rules.GetReplacementRulesAsync());
+    }
+
     [Fact]
     public async Task ARename_SavesAChunkAtATime_AndOtherWritersGetInBetween()
     {

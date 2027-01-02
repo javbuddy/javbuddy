@@ -10,7 +10,7 @@ using ModelContextProtocol.Server;
 
 namespace Javbuddy.Services.Mcp;
 
-/// <summary>MCP tools for actors, tags, the r18.dev catalog and Movies &gt; Discover. Thin over the services and the
+/// <summary>MCP tools for actors, tags and tag rules, the r18.dev catalog and Movies &gt; Discover. Thin over the services and the
 /// shared operations the REST routes use, returning the same contracts.</summary>
 [McpServerToolType]
 public sealed class McpLibraryTools(
@@ -18,6 +18,7 @@ public sealed class McpLibraryTools(
     IActorFilmographyService filmography,
     ITagService tags,
     IActorTagService actorTags,
+    ITagRuleService tagRules,
     IR18DevReleaseBrowseService browse,
     ILibraryCodeMatcher matcher,
     IMovieGridQueryService grid,
@@ -98,6 +99,17 @@ public sealed class McpLibraryTools(
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
         await McpPaging.PageAsync(take, t => ApiTagOperations.ListActorTagsAsync(query, McpResolvers.Name(sort), skip, t, actorTags, ct), "actor tag");
+
+    [McpServerTool(Name = "list_tag_rules", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(Page<TagRuleItem>))]
+    [Description("The rules for tags from metadata, one page at a time: ignored names, which metadata never adds as tags (ignore_tags makes these), and replacements, for which it adds another tag instead (merge_tags can make these). Ignored names come first, each kind by name. A rule is for a whole name, never a pattern. The setting that ignores names in a non-Latin script isn't listed. remove_tag_rule removes one.")]
+    public async Task<CallToolResult> ListTagRules(
+        [Description("ignored or replacement; leave out for both.")] TagRuleKind? kind = null,
+        [Description("Text in the rule's name, or in a replacement's target tag or that tag's parent.")] string? query = null,
+        [Description("How many to skip (default 0).")] int? skip = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
+        CancellationToken ct = default) =>
+        await McpPaging.PageAsync(take, t => ApiTagOperations.ListRulesAsync(McpResolvers.Name(kind), query, skip, t, tagRules, ct), "tag rule");
 
     [McpServerTool(Name = "approve_tags", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]

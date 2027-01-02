@@ -303,7 +303,7 @@ public sealed class McpResolversTests
     public async Task ATooLongListOfTags_IsRefused_BeforeAnythingIsLookedUp()
     {
         var ids = Enumerable.Range(1, 501).ToArray();
-        var library = new McpLibraryTools(actors, null!, tags, null!, null!, matcher, null!, null!, details);
+        var library = new McpLibraryTools(actors, null!, tags, null!, null!, null!, matcher, null!, null!, details);
         var destructive = new McpLibraryDestructiveTools(null!, details, actors, null!, tags);
 
         CallToolResult[] results = [await library.ApproveTags(ids), await destructive.IgnoreTags(ids), await destructive.MergeTags(ids, 1)];

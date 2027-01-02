@@ -136,7 +136,7 @@ public sealed partial class McpErrorWordingEndpointsTests : IClassFixture<McpAll
                 ["tagId"] = tag.Id,
                 ["tagIds"] = new[] { tag.Id },
                 ["firstName"] = NextCode(),
-                ["kind"] = tool.Name == "list_filter_options" ? "studio" : "scene",
+                ["kind"] = tool.Name switch { "list_filter_options" => "studio", "list_tag_rules" or "remove_tag_rule" => "ignored", _ => "scene" },
                 ["area"] = "overview",
                 ["status"] = "got",
                 ["isFavorite"] = true,

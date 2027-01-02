@@ -112,6 +112,7 @@ public sealed class McpWatchHistoryEndpointsTests
             ("get_actor", new() { ["actorId"] = actor.Id }),
             ("list_tags", []),
             ("list_actor_tags", []),
+            ("list_tag_rules", []),
             ("get_deleted_movies", []),
             ("get_download_history", []),
             ("get_queue_status", []),
@@ -219,7 +220,7 @@ public sealed class McpWatchHistoryEndpointsTests
         var answers = new List<string>();
         await AskAsync("rescan_movie", new() { ["movieId"] = movies[1].Id });
         await AskAsync("merge_actors", new() { ["sourceActorId"] = actors[1].Id, ["targetActorId"] = actors[0].Id });
-        await AskAsync("merge_tags", new() { ["sourceTagIds"] = new[] { tags[1].Id }, ["targetTagId"] = tags[0].Id });
+        await AskAsync("merge_tags", new() { ["sourceTagIds"] = new[] { tags[1].Id }, ["targetTagId"] = tags[0].Id, ["createReplacementRule"] = true });
         await AskAsync("delete_movie", new() { ["movieId"] = movies[0].Id });
         await AskAsync("get_deleted_movies", []);
         await AskAsync("add_movie", new() { ["code"] = "WRITE-001" });
@@ -228,6 +229,12 @@ public sealed class McpWatchHistoryEndpointsTests
         Assert.Contains("1 movie was newly linked.", answers[^1]);
         await AskAsync("ignore_tags", new() { ["tagIds"] = new[] { tags[2].Id } });
         await AskAsync("delete_tag", new() { ["tagId"] = tags[3].Id });
+        await AskAsync("list_tag_rules", []);
+        foreach (var rule in JsonDocument.Parse(answers[^1][answers[^1].IndexOf('{')..]).RootElement.GetProperty("items").EnumerateArray().ToList())
+        {
+            await AskAsync("remove_tag_rule", new() { ["kind"] = rule.GetProperty("kind").GetString(), ["ruleId"] = rule.GetProperty("ruleId").GetInt32() });
+        }
+        Assert.Contains("Removed the rule that replaced Merged tag with Kept tag.", answers[^1]);
         // How far the run already is, is up to chance, so only its result is compared.
         Assert.Equal("Queued Library Rescan.", Text(await CallAsync(client, "run_task", new() { ["slug"] = "library-rescan" })));
         await app.Services.GetRequiredService<ScheduledTaskRunTracker>().WaitUntilIdleAsync("Library Rescan").WaitAsync(TimeSpan.FromSeconds(60));

@@ -94,6 +94,20 @@ public static partial class ApiMappers
         tag.SubtagCount,
         Utc(tag.CreatedAt));
 
+    public static TagRuleItem ToTagRuleItem(TagRuleRow rule) => new(
+        rule.Target is null ? TagRuleKind.Ignored : TagRuleKind.Replacement,
+        rule.Id,
+        rule.Value,
+        ToTagRuleMatchMode(rule.MatchMode),
+        rule.Target?.TagId,
+        rule.Target is { } target ? TagLabel.Format(target.ParentName, target.Name) : null);
+
+    public static TagRuleMatchMode ToTagRuleMatchMode(TagMatchMode mode) => mode switch
+    {
+        TagMatchMode.Exact => TagRuleMatchMode.Exact,
+        _ => TagRuleMatchMode.CaseInsensitive,
+    };
+
     public static TagTreeItem ToTagTreeItem(TagTreeNode node) => new(
         node.Id,
         node.Name,
