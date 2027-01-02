@@ -416,6 +416,19 @@ public static partial class ApiMappers
         ? null
         : UnquotedAbsolutePathRegex().Replace(QuotedAbsolutePathRegex().Replace(message, "$1…$1"), "…");
 
+    /// <summary>The same for a message that may name one of these folders without quotes. Their spaces then don't end the path,
+    /// only one after them does. Never leaves more than <see cref="RedactPaths(string?)"/>.</summary>
+    /// <param name="folders">The longest first, without a separator at the end.</param>
+    private static string RedactPaths(string message, IReadOnlyList<string> folders)
+    {
+        // A quoted path ends at its quote, whatever folder it starts with.
+        message = QuotedAbsolutePathRegex().Replace(message, "$1…$1");
+        // Only the folder itself or something in it: "/data" isn't the start of "/data-vr".
+        message = folders.Aggregate(message, (text, folder) =>
+            Regex.Replace(text, $@"(?<![\w.~:/\\…]){Regex.Escape(folder)}(?:[\\/][^\s""'“”]*|[.,:;!?)\]]*(?=[\s""'“”]|$))", "…"));
+        return RedactPaths(message)!;
+    }
+
     // A Unix path ("/media/x") or a Windows one ("D:\x", "\\server\share") inside quotes.
     [GeneratedRegex(@"(['""“”])(?:[A-Za-z]:[\\/]|\\\\|/)[^'""“”\r\n]*\1")]
     private static partial Regex QuotedAbsolutePathRegex();

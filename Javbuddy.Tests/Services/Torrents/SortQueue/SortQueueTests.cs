@@ -251,6 +251,41 @@ public sealed class SortQueueTests : IDisposable
         Assert.True((await queue.AddAsync(Request(id))).Success); // sorted before: may be sorted again
     }
 
+    /// <summary>Its sort page asks for it on purpose. Something that only checked it doesn't know what happened since.</summary>
+    [Theory]
+    [InlineData("sorted", "This download has already been sorted.")]
+    [InlineData("removed", "This download is no longer in the queue.")]
+    [InlineData("failed", "Sorting this download failed before. Look at the reason before you try again.")]
+    public async Task Add_Unseen_RefusesWhatChangedSinceTheCheck(string change, string refusal)
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var download = await db.TorrentDownloads.SingleAsync();
+            if (change == "sorted") download.SortedAt = DateTime.UtcNow;
+            if (change == "removed") download.RemovedFromClientAt = DateTime.UtcNow;
+            if (change == "failed") db.QueuedSorts.Add(new QueuedSort { TorrentDownloadId = id, JavinizerJobId = "job-1", Destination = "/media", Stage = SortStage.Failed, Error = "disk full" });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(OperationResult.Fail(refusal), await queue.AddAsync(Request(id) with { Unseen = true }));
+        Assert.Equal(change == "failed" ? "disk full" : null, (await queue.FindAsync(id))?.Error);
+
+        Assert.True((await queue.AddAsync(Request(id))).Success);
+    }
+
+    [Fact]
+    public async Task GetUnfinished_LeavesOutTheSortedOnes()
+    {
+        foreach (var stage in Enum.GetValues<SortStage>())
+        {
+            var id = await DownloadAsync($"ABCD-00{(int)stage}");
+            await factory.AddAsync(new QueuedSort { TorrentDownloadId = id, JavinizerJobId = "job-1", Destination = "/media", Stage = stage });
+        }
+
+        Assert.Equal(Enum.GetValues<SortStage>().Where(s => s != SortStage.Sorted), (await queue.GetUnfinishedAsync()).Select(s => s.Stage).Order());
+    }
+
     [Fact]
     public async Task TakenOutByTheUser_IsLeftToThem_UntilTheyAddItAgain()
     {

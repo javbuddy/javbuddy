@@ -6,7 +6,7 @@ namespace Javbuddy.Services.Api;
 // The /api/v1 release and download contracts: Prowlarr searches and grabs, the download queue, its history, the
 // deleted-movie history and qBittorrent's own torrent list (see ApiContracts.cs for the conventions). They never carry
 // a release's or download's URL (a Prowlarr download link holds Prowlarr's API key) or a server path (save or content
-// path): a release is grabbed by its opaque releaseId, and sorting stays in the app.
+// path): a release is grabbed by its opaque releaseId, and a download's destination is a name.
 
 /// <summary>Where a download stands: <c>queued</c> (sent to qBittorrent, not yet seen there), <c>downloading</c>,
 /// <c>seeding</c> (finished and uploading), <c>completed</c> (finished and stopped), <c>error</c>, or <c>removed</c>
@@ -20,6 +20,22 @@ public enum DownloadStatus
     [JsonStringEnumMemberName("completed")] Completed,
     [JsonStringEnumMemberName("removed")] Removed,
     [JsonStringEnumMemberName("error")] Error,
+}
+
+/// <summary>Whether a finished download can be sorted into the library: <c>notLookedUp</c> (nobody has looked up its movie),
+/// <c>lookingUp</c>, <c>ready</c> (every check passes), <c>needsYou</c> (the user has to settle something, or the sort
+/// failed), <c>unavailable</c> (it couldn't be looked up or checked, or hasn't been checked since Javbuddy
+/// started), <c>queued</c> (in the sort queue) or <c>sorting</c>.</summary>
+[JsonConverter(typeof(ApiEnumConverter<DownloadSortState>))]
+public enum DownloadSortState
+{
+    [JsonStringEnumMemberName("notLookedUp")] NotLookedUp,
+    [JsonStringEnumMemberName("lookingUp")] LookingUp,
+    [JsonStringEnumMemberName("ready")] Ready,
+    [JsonStringEnumMemberName("needsYou")] NeedsYou,
+    [JsonStringEnumMemberName("unavailable")] Unavailable,
+    [JsonStringEnumMemberName("queued")] Queued,
+    [JsonStringEnumMemberName("sorting")] Sorting,
 }
 
 /// <summary>A qBittorrent torrent's state, grouped as Activity › Torrents filters it: <c>downloading</c>,
@@ -105,7 +121,9 @@ public sealed record ReleaseGrab(
 /// answered, else as of the last sync; <c>etaSeconds</c> is null when there's no estimate. <c>hash</c> is null until
 /// the sync finds the torrent. <c>addedOutsideJavbuddy</c> marks a taken-over torrent, which removing only stops
 /// tracking. <c>error</c> says what went wrong with the download, null when nothing did.
-/// <c>webUrl</c> is the movie's Javbuddy page.</summary>
+/// <c>webUrl</c> is the movie's Javbuddy page. <c>sortState</c> and <c>sortQuestions</c> are only there for a finished download
+/// or one in the sort queue: whether it can be sorted, and everything that is in the way, as sentences for the user (empty when
+/// nothing is). They are as of the last check; reading the queue starts none.</summary>
 public sealed record QueueItem(
     int Id,
     int MovieId,
@@ -122,7 +140,22 @@ public sealed record QueueItem(
     string? Hash,
     bool AddedOutsideJavbuddy,
     string? Error,
-    string WebUrl);
+    string WebUrl,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Only for a download that has finished or is in the sort queue: whether it can be sorted into the library.")] DownloadSortState? SortState = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Comes with sortState: what the user has to settle first, or why it couldn't be looked up or checked.")] IReadOnlyList<string>? SortQuestions = null);
+
+/// <summary>A download added to the sort queue, with what it was queued with. <c>destination</c> is the name of the library
+/// folder its files go to, never a path. With <c>deletesDownload</c> the torrent and its files are deleted once it is sorted and
+/// Javbuddy's checks allow it; with <c>keepsSeeding</c> the library gets copies, and that waits for the seeding goal.
+/// <c>warning</c> is only there when something speaks against sorting it unattended. No route returns this, only the MCP tool
+/// sort_download.</summary>
+public sealed record DownloadSort(
+    int DownloadId,
+    string Code,
+    [property: Description("The library folder's name.")] string Destination,
+    [property: Description("The torrent and its downloaded files are deleted after the sort.")] bool DeletesDownload,
+    [property: Description("The library gets copies, and the torrent seeds on.")] bool KeepsSeeding,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Warning = null);
 
 /// <summary>GET /queue: the queue, newest grab first. <c>liveProgress</c> is false when qBittorrent couldn't be asked
 /// (not configured or unreachable), so progress is as of the last sync.</summary>
@@ -212,7 +245,7 @@ public sealed record ClientTorrentItem(
 public sealed record TorrentTakeoverRequest([ApiNotNull, ApiLimits(Max = ApiMovieWriteOperations.MaxCodeLength)] string? Code);
 
 /// <summary>The download that follows the torrent: the new one, or the one that already did. Its fields are those of a download in
-/// GET /queue. <c>sortedAt</c> is set when the torrent was already sorted: the download is then in GET /history and not in the
+/// GET /queue, without <c>sortState</c> and <c>sortQuestions</c>. <c>sortedAt</c> is set when the torrent was already sorted: the download is then in GET /history and not in the
 /// queue, and nothing was changed. <c>added</c> is whether the movie was newly added to the library. <c>warning</c> is only there
 /// when the torrent already followed a download that isn't of the code's movie, and names the download's. A pack is also of its
 /// other movies, unless they were left out of the sort.</summary>

@@ -4,6 +4,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -11,8 +12,8 @@ namespace Javbuddy.Services.Mcp;
 
 /// <summary>MCP tools for releases and downloads that start or remove nothing: Prowlarr search, the queue and its
 /// counts, the download and deleted-movie history, qBittorrent's torrent list, and taking a finished torrent over (which
-/// only reads qBittorrent). Thin over <see cref="ApiDownloadOperations"/>, as the REST routes are. Grabbing and removing
-/// are in <see cref="McpDownloadDestructiveTools"/>.</summary>
+/// only reads qBittorrent). Thin over <see cref="ApiDownloadOperations"/>, as the REST routes are. Grabbing, sorting and
+/// removing are in <see cref="McpDownloadDestructiveTools"/>.</summary>
 [McpServerToolType]
 public sealed class McpDownloadTools(
     ILibraryCodeMatcher matcher,
@@ -23,6 +24,8 @@ public sealed class McpDownloadTools(
     ITorrentHistoryService history,
     IDeletedMovieService deleted,
     ITorrentTakeoverService takeover,
+    ISortQueueService sorts,
+    SortReadinessTracker sortReadiness,
     ApiHandoffCache handoffs)
 {
     /// <summary>The most releases one search_releases call returns (and holds for a grab): the ones with the most
@@ -63,11 +66,13 @@ public sealed class McpDownloadTools(
 
     [McpServerTool(Name = "get_download_queue", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(QueueList))]
-    [Description("The download queue (grabbed or taken-over downloads not yet sorted or removed), newest first, with qBittorrent's live progress, speed and ETA when it answers.")]
+    [Description("The download queue (grabbed or taken-over downloads not yet sorted or removed), newest first, with qBittorrent's live progress, speed and ETA when it answers. A finished download has sortState, whether it can be sorted into the library as of Javbuddy's last check (this starts none): notLookedUp, lookingUp, ready, needsYou, unavailable, queued or sorting. sortQuestions says what the user has to settle first, mostly in the web UI under Activity > Queue, or why it couldn't be looked up or checked. A sorted download leaves the queue and is in get_download_history.")]
     public async Task<CallToolResult> GetDownloadQueue(CancellationToken ct = default)
     {
-        var list = await ApiDownloadOperations.GetQueueAsync(queue, ct);
-        return McpToolResults.Ok(list, $"{McpSummary.Count(list.Items.Count, "download")} in the queue{(list.LiveProgress ? "" : "; qBittorrent didn't answer, so progress is as of the last sync")}.");
+        var list = await ApiDownloadOperations.GetQueueAsync(queue, sorts, sortReadiness, ct);
+        var ready = list.Items.Count(i => i.SortState == DownloadSortState.Ready);
+        var open = list.Items.Count(i => i.SortState == DownloadSortState.NeedsYou);
+        return McpToolResults.Ok(list, $"{McpSummary.Count(list.Items.Count, "download")} in the queue{(ready > 0 ? $", {ready} ready to sort" : "")}{(open > 0 ? $", {open} waiting for the user" : "")}{(list.LiveProgress ? "" : "; qBittorrent didn't answer, so progress is as of the last sync")}.");
     }
 
     [McpServerTool(Name = "get_queue_status", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,

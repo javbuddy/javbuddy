@@ -200,8 +200,8 @@ public interface IMovieService
     /// writes to the .nfo itself), mirroring AddActorToMovieAsync/RemoveActorFromMovieAsync's
     /// immediate-recheck pattern. For a movie whose folder has no .nfo it also creates one; when that fails
     /// the edits are still saved and the result is a success whose <see cref="OperationResult.ErrorMessage"/> is the
-    /// warning to show. With <paramref name="createMissingNfo"/> false it writes no file at all (the MCP server, which
-    /// never writes into the library).</summary>
+    /// warning to show. With <paramref name="createMissingNfo"/> false it writes no file at all (the MCP server, whose
+    /// metadata edits create no .nfo).</summary>
     /// <param name="loaded">The values the edit started from (the modal's when it opened, a PATCH's when it was read).
     /// Only the fields that differ from them are written, and when one of those was changed elsewhere since, nothing is
     /// saved and the result is a <see cref="MovieMetadataConflict"/> with the newer values, unless

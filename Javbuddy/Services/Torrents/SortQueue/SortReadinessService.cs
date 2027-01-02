@@ -19,7 +19,7 @@ public interface ISortReadinessService
     Task<SortReadiness> PrepareAsync(int torrentDownloadId, CancellationToken ct = default);
 
     /// <summary>Checks the download again and adds it to the sort queue if it is ready. The settings say whether it is deleted
-    /// afterwards.</summary>
+    /// afterwards. The result is a <see cref="SortAttempt"/>.</summary>
     Task<OperationResult> SortAsync(int torrentDownloadId, CancellationToken ct = default);
 
     /// <summary>Settles the download's <see cref="SortReadiness.ActorConflict"/>: both names are the same person.</summary>
@@ -65,12 +65,23 @@ public sealed class SortReadinessService(
         if (poll.NotFound) return new SortReadiness(jobId, SortReadinessState.NotLookedUp, []);
         if (poll.Data?.Status is JavinizerJobStatus.Pending or JavinizerJobStatus.Running) return new SortReadiness(jobId, SortReadinessState.LookingUp, []);
 
-        // Before reading the results, whose cast this can change.
+        // The poll above and the one below don't only look: when javinizer-go has organized part of a pack by itself, they mark that
+        // part as sorted and have the rest looked up (TorrentSortService.PollJobAsync), as the qBittorrent sync does. That is the
+        // only way a check starts a lookup.
+        // Settled before reading the results, whose cast this can change.
         var conflicts = poll.Success ? await torrentSortService.SettleActorConflictsAsync(id, ct) : [];
         var full = poll.Success ? await torrentSortService.PollJobAsync(id, includeData: true, ct) : poll;
         if (!full.Success || full.Data is not { } job)
         {
             return new SortReadiness(jobId, SortReadinessState.Unavailable, [full.ErrorMessage ?? "javinizer-go can't be reached."]);
+        }
+
+        // The new job of such a rest. It has nothing chosen yet. Nobody follows it if this check wasn't the background worker's;
+        // the worker's next one stops at the first poll, so it doesn't ask again at once.
+        if (job.Status is JavinizerJobStatus.Pending or JavinizerJobStatus.Running)
+        {
+            tracker.Request(id);
+            return new SortReadiness((await FindAsync(id, ct))?.JavinizerBatchJobId, SortReadinessState.LookingUp, []);
         }
 
         if (job.Status is JavinizerJobStatus.Organized or JavinizerJobStatus.Reverted)
@@ -111,7 +122,7 @@ public sealed class SortReadinessService(
             // Without its merge, which isn't planned any more: the parts then keep the download from being deleted.
             LeftOut = [.. (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Where(r => job.IsExcluded(r) && r.FilePath is not null).Select(r => new SortMovieRequest(r.Movie?.Id, [r.FilePath!]))],
             KeepsSeeding = await settings.FindSeedRuleAsync(download, ct) is not null,
-            HasMovie = tracked.Values.Any(m => m.Status == MovieStatus.Got),
+            OwnedCodes = [.. tracked.Values.Where(m => m.Status == MovieStatus.Got).Select(m => m.Code).Distinct()],
         };
     }
 
@@ -243,16 +254,24 @@ public sealed class SortReadinessService(
         var readiness = await CheckAsync(torrentDownloadId, ct);
         if (readiness.State != SortReadinessState.Ready || await FindAsync(torrentDownloadId, ct) is not { } download)
         {
-            return OperationResult.Fail(readiness.Questions.FirstOrDefault() ?? "This download isn't ready to be sorted yet.");
+            return new SortAttempt(false, readiness.Questions.FirstOrDefault() ?? "This download isn't ready to be sorted yet.", readiness);
         }
 
         var delete = await settings.DeletesAfterSortingAsync(download, ct);
-        return await sortQueue.AddAsync(new SortRequest(torrentDownloadId, readiness.JobId, readiness.Destination, delete, readiness.Merges)
+        var request = new SortRequest(torrentDownloadId, readiness.JobId, readiness.Destination, delete, readiness.Merges)
         {
             Movies = readiness.Movies,
             LeftOut = readiness.LeftOut,
             KeepSeeding = await settings.FindSeedRuleAsync(download, ct),
-        }, ct);
+            Unseen = true,
+        };
+        var reservations = AutomaticSortSettingsService.FindReservations(download, readiness.HasMovie, await settings.GetEffectiveAsync(ct));
+        var added = await sortQueue.AddAsync(request, ct);
+        return new SortAttempt(added.Success, added.ErrorMessage, readiness)
+        {
+            Queued = added.Success ? request : null,
+            Reservations = reservations,
+        };
     }
 
     public async Task<OperationResult> ConfirmSamePersonAsync(int torrentDownloadId, SortActorConflict conflict, CancellationToken ct = default)
@@ -263,7 +282,8 @@ public sealed class SortReadinessService(
         return result;
     }
 
-    private const string NoDestination = "Javbuddy doesn't know where to sort to. Set the Javinizer__DestinationAliases environment variables first.";
+    /// <summary>The one question that isn't settled in the web UI.</summary>
+    internal const string NoDestination = "Javbuddy doesn't know where to sort to. Set the Javinizer__DestinationAliases environment variables first.";
 
     private async Task<TorrentDownload?> FindAsync(int id, CancellationToken ct)
     {

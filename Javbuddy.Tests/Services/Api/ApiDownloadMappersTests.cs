@@ -4,6 +4,7 @@ using Javbuddy.Services.Api;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
 
 namespace Javbuddy.Tests.Services.Api;
 
@@ -63,7 +64,7 @@ public class ApiDownloadMappersTests
     [Fact]
     public void ToQueueItem_CarriesNoServerPath_AndRedactsTheError()
     {
-        var item = ApiMappers.ToQueueItem(Row());
+        var item = ApiMappers.ToQueueItem(Row(), null, null);
 
         var json = JsonSerializer.Serialize(item);
         Assert.DoesNotContain("secret", json);
@@ -72,6 +73,99 @@ public class ApiDownloadMappersTests
         Assert.Null(item.EtaSeconds);
         Assert.Equal(DateTimeKind.Utc, item.GrabbedAt.Kind);
         Assert.Equal("/movies/ABP-123", item.WebUrl);
+    }
+
+    [Fact]
+    public void ToSortState_IsTheLastCheckOfAFinishedDownload()
+    {
+        static SortReadiness Checked(SortReadinessState state, params string[] questions) => new("job", state, questions);
+        var row = Row();
+        row.JavinizerBatchJobId = "job";
+        Assert.Null(ApiMappers.ToSortState(row, null, Checked(SortReadinessState.Ready)));
+        Assert.DoesNotContain("sort", JsonSerializer.Serialize(ApiMappers.ToQueueItem(row, null, null)), StringComparison.OrdinalIgnoreCase);
+
+        foreach (var status in new[] { TorrentDownloadStatus.Completed, TorrentDownloadStatus.Seeding })
+        {
+            row.Status = status;
+            Assert.All(Enum.GetValues<SortReadinessState>(), s =>
+            {
+                var (state, questions) = ApiMappers.ToSortState(row, null, Checked(s, "One?", "Two?"))!.Value;
+                Assert.Equal(s.ToString(), state.ToString());
+                Assert.Equal(["One?", "Two?"], questions);
+            });
+        }
+
+        // After a restart.
+        var unknown = ApiMappers.ToSortState(row, null, null)!.Value;
+        Assert.Equal((DownloadSortState.Unavailable, ApiMappers.SortNotChecked), (unknown.State, Assert.Single(unknown.Questions)));
+        row.JavinizerBatchJobId = null;
+        var never = ApiMappers.ToSortState(row, null, null)!.Value;
+        Assert.Equal(DownloadSortState.NotLookedUp, never.State);
+        Assert.Empty(never.Questions);
+    }
+
+    /// <summary>Also when qBittorrent misses the files that were moved.</summary>
+    [Theory]
+    [InlineData(SortStage.Waiting, DownloadSortState.Queued, null)]
+    [InlineData(SortStage.Merging, DownloadSortState.Sorting, null)]
+    [InlineData(SortStage.Organizing, DownloadSortState.Sorting, null)]
+    [InlineData(SortStage.Deleting, DownloadSortState.Sorting, null)]
+    [InlineData(SortStage.Failed, DownloadSortState.NeedsYou, "disk full")]
+    public void ToSortState_ASortComesBeforeTheCheck(SortStage stage, DownloadSortState expected, string? question)
+    {
+        var row = Row();
+        foreach (var status in new[] { TorrentDownloadStatus.Seeding, TorrentDownloadStatus.Error })
+        {
+            row.Status = status;
+            var (state, questions) = ApiMappers.ToSortState(row, new QueuedSort { Stage = stage, Error = question }, new SortReadiness("job", SortReadinessState.Ready, []))!.Value;
+            Assert.Equal(expected, state);
+            Assert.Equal(question is null ? [] : [question], questions);
+        }
+    }
+
+    [Fact]
+    public void ToSortQuestions_HasNoServerPath_AndIsCut()
+    {
+        var questions = ApiMappers.ToSortQuestions(
+            ["No room in /media/secret library/sub.", "Gone: /downloads/secret-content/a b.mp4", $"{new string('x', ApiMappers.MaxSortQuestionLength - 2)}\U0001F3AC tail"],
+            Row(),
+            "/media/secret library/");
+
+        Assert.Equal(["No room in …", "Gone: … b.mp4", $"{new string('x', ApiMappers.MaxSortQuestionLength - 2)}…"], questions);
+    }
+
+    /// <summary>A known folder is only replaced with all of the path it starts, as far as one can tell.</summary>
+    [Theory]
+    [InlineData("/data", "Locked: /data/private/x.nfo", "Locked: …")]
+    [InlineData("/data", "Locked: '/data/private folder/x.nfo'.", "Locked: '…'.")]
+    [InlineData("/library/jav", "Not in /library/jav-vr/Studio/x but in /library/jav", "Not in … but in …")]
+    [InlineData("/library/jav", "Not in /mnt/library/jav/x.", "Not in …")]
+    [InlineData("/library/jav", "See https://example.test/library/jav/x", "See https://example.test/library/jav/x")]
+    [InlineData("/media/My Movies/", "No room in /media/My Movies, or /media/My Movies/Studio/x is locked", "No room in … or … is locked")]
+    [InlineData("/media/My Movies", "No room in /media/My Movies", "No room in …")]
+    [InlineData("/media/My Movies", "Locked: \"/media/My Movies/Some Studio/x y.nfo\"", "Locked: \"…\"")]
+    // Another folder: only as much as without knowing any.
+    [InlineData("/media/My Movies", "Locked: /media/My Movies-vr/x", "Locked: … Movies-vr/x")]
+    [InlineData(@"D:\My Movies", @"Locked: D:\My Movies\Studio\x.nfo", "Locked: …")]
+    public void ToSortQuestions_LeavesNoMoreOfAPathThanRedactingItWould(string folder, string question, string expected)
+    {
+        var said = Assert.Single(ApiMappers.ToSortQuestions([question], Row(), folder));
+
+        Assert.Equal(expected, said);
+        Assert.True(said.Length <= ApiMappers.RedactPaths(question)!.Length);
+    }
+
+    /// <summary>It has no job, so nothing checks it again.</summary>
+    [Fact]
+    public void ToSortState_OfOneWhoseLookupNeverStarted_KeepsTheReason_AndSaysHowToTryAgain()
+    {
+        var row = Row();
+        (row.Status, row.JavinizerBatchJobId) = (TorrentDownloadStatus.Completed, null);
+
+        var (state, questions) = ApiMappers.ToSortState(row, null, new SortReadiness(null, SortReadinessState.Unavailable, ["refused"]))!.Value;
+
+        Assert.Equal(DownloadSortState.Unavailable, state);
+        Assert.Equal(["refused", ApiMappers.SortLookupFailed], questions);
     }
 
     [Fact]

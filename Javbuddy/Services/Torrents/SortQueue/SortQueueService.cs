@@ -29,12 +29,17 @@ public sealed record SortRequest(int TorrentDownloadId, string? JobId, string De
 
     /// <summary>How long the download keeps seeding afterwards. The library then gets copies instead of the files.</summary>
     public SeedRule? KeepSeeding { get; init; }
+
+    /// <summary>It was only checked; nobody reviewed it on its sort page. So a download that was sorted or removed since the
+    /// check is refused, and so is one whose sort failed.</summary>
+    public bool Unseen { get; init; }
 }
 
 public interface ISortQueueService
 {
     /// <summary>Queues the download's reviewed javinizer-go job. Replaces a failed or finished sort of the same download, and
-    /// refuses while one is waiting or running, or when the download was looked up again since the review.</summary>
+    /// refuses while one is waiting or running, while the download is being removed, or when it was looked up again since the
+    /// review.</summary>
     Task<OperationResult> AddAsync(SortRequest request, CancellationToken ct = default);
 
     /// <summary>Calls a download sorted whose other movies are all left out, after some were sorted before. Nothing is moved; the
@@ -42,6 +47,9 @@ public interface ISortQueueService
     Task<OperationResult> FinishAsync(SortRequest request, CancellationToken ct = default);
 
     Task<QueuedSort?> FindAsync(int torrentDownloadId, CancellationToken ct = default);
+
+    /// <summary>Every sort that isn't done: waiting, running or failed.</summary>
+    Task<IReadOnlyList<QueuedSort>> GetUnfinishedAsync(CancellationToken ct = default);
 
     /// <summary>Takes a sort that isn't running out of the queue. The download, the looked-up movie and its planned merges are
     /// left alone, so it can be added again.</summary>
@@ -71,6 +79,7 @@ public sealed class SortQueueService(
     TimeProvider timeProvider) : ISortQueueService
 {
     private const string NotQueued = "This download isn't in the sort queue.";
+    private const string BeingRemoved = "This download is being removed right now.";
 
     internal static readonly SortStage[] RunningStages = [SortStage.Merging, SortStage.Organizing, SortStage.Deleting];
 
@@ -106,16 +115,21 @@ public sealed class SortQueueService(
     }
 
     /// <summary>The request's download, without the failed or finished sort it had; or why it can't be sorted now.</summary>
-    private static async Task<(TorrentDownload? Download, string? Refusal)> TakeForAsync(AppDbContext db, SortRequest request, CancellationToken ct)
+    private async Task<(TorrentDownload? Download, string? Refusal)> TakeForAsync(AppDbContext db, SortRequest request, CancellationToken ct)
     {
+        if (signal.IsBeingRemoved(request.TorrentDownloadId)) return (null, BeingRemoved);
+
         var download = await db.TorrentDownloads.FirstOrDefaultAsync(d => d.Id == request.TorrentDownloadId, ct);
         if (download?.JavinizerBatchJobId is not { Length: > 0 } jobId) return (null, "Look up the movie before sorting this download.");
+        if (request.Unseen && download.SortedAt is not null) return (null, "This download has already been sorted.");
+        if (request.Unseen && download.RemovedFromClientAt is not null) return (null, "This download is no longer in the queue.");
         if (request.JobId != jobId) return (null, "This download was looked up again in the meantime. Check the result before you sort it.");
 
         var existing = await db.QueuedSorts.FirstOrDefaultAsync(s => s.TorrentDownloadId == request.TorrentDownloadId, ct);
         if (existing is not null)
         {
             if (existing.Stage is not (SortStage.Failed or SortStage.Sorted)) return (null, "This download is already in the sort queue.");
+            if (request.Unseen && existing.Stage == SortStage.Failed) return (null, "Sorting this download failed before. Look at the reason before you try again.");
             db.QueuedSorts.Remove(existing);
         }
 
@@ -209,6 +223,12 @@ public sealed class SortQueueService(
         return await db.QueuedSorts.AsNoTracking().FirstOrDefaultAsync(s => s.TorrentDownloadId == torrentDownloadId, ct);
     }
 
+    public async Task<IReadOnlyList<QueuedSort>> GetUnfinishedAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.QueuedSorts.AsNoTracking().Where(s => s.Stage != SortStage.Sorted).ToListAsync(ct);
+    }
+
     internal static Task ForgetWaitingMoviesAsync(AppDbContext db, int torrentDownloadId, CancellationToken ct) =>
         db.TorrentDownloadMovies.Where(m => m.TorrentDownloadId == torrentDownloadId && !m.LeftOut && m.SortedAt == null).ExecuteDeleteAsync(ct);
 
@@ -265,6 +285,8 @@ public sealed class SortQueueService(
     public async Task<OperationResult> RetryAsync(int torrentDownloadId, CancellationToken ct = default)
     {
         using var order = await signal.LockOrderAsync(ct);
+        if (signal.IsBeingRemoved(torrentDownloadId)) return OperationResult.Fail(BeingRemoved);
+
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var position = await NextPositionAsync(db, ct);
         var updated = await db.QueuedSorts

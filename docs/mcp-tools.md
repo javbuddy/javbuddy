@@ -15,6 +15,7 @@ Ask in your own words; the assistant picks the tools. For example:
 - **"Fetch the metadata of ABCD-123 and show me what differs. Then take only the release date and the cast."** Fetching changes nothing. Only the fields you choose are applied.
 - **"Do I have ABCD-123, ABCD-124 or ABCD-125?"** It can check up to 500 codes at once.
 - **"What is downloading, and how long will it take?"**
+- **"Which finished downloads can be sorted, and what do the others need from me?"** It sees the same checks as **Activity > Queue**. With [`Mcp__AllowDestructive=true`](configuration.md#mcp-server) it can also sort the ones that are ready.
 - **"Which new tags are waiting for my review?"**
 - **"Why does no import add the tag Rooftop any more? Let it through again."** It lists the names metadata may not add as tags and the ones replaced with another tag, and can remove such a rule.
 - **"Rescan my library and tell me when it's done."** It starts the task and then looks at that task alone until the run has ended.
@@ -24,7 +25,8 @@ Ask in your own words; the assistant picks the tools. For example:
 
 Some things have no tool, so you do them in the web UI:
 
-- sorting a finished download into your library;
+- settling what keeps a finished download from being sorted: choosing its files, merging VR parts, editing its metadata, or telling two actors apart;
+- looking up the movie of a finished download, trying a failed sort again, and taking a sort out of the queue;
 - adding and editing scenes, highlights and apexes;
 - creating, editing and assigning actor tags (the tools can only list them and filter movies and clips by them);
 - uploading files from your computer (the [JSON API](configuration.md#public-api) can upload an actor's photos and portrait, but no pictures of a movie);
@@ -38,13 +40,26 @@ Some things have no tool, so you do them in the web UI:
 - `search_releases` helps to check a release before grabbing it:
   - It says once whether the movie is already owned (`movieStatus`) and which downloads of it are active (`activeDownloadIds`, the ids in `get_download_queue`, newest first). A download counts as active when it is in the queue without an error.
   - Each release has the code found in its title (`parsedCode`), whether that is this movie's (`matchesMovie`) and its `resolution`: `2160p` (also for 4K and UHD), `1080p` (also for FHD), `720p` or `480p`. Each is empty (`null`) when the title doesn't say. When a title has several codes, the first one counts.
+- `get_download_queue` says for each finished download whether it can be sorted into the library (`sortState`), with or without `Mcp__AllowDestructive=true`. It shows what Javbuddy found at its last check and starts none:
+  - `notLookedUp`: nobody has looked up its movie. **Get finished downloads ready** in **Settings > Automatic sorting** does that by itself, except for torrents you added to qBittorrent. For those, press **Look up** in **Activity > Queue**.
+  - `lookingUp`: javinizer-go is looking it up.
+  - `ready`: every check passes.
+  - `needsYou`: `sortQuestions` lists everything you have to settle first, most of it in **Activity > Queue**, or says why the sort failed.
+  - `unavailable`: it couldn't be checked, for example because javinizer-go can't be reached, or hasn't been since Javbuddy started. Opening **Activity > Queue** has it checked. If `sortQuestions` says that its movie isn't looked up, the lookup itself couldn't start, and there is nothing to check yet: press **Look up** there.
+  - `queued` or `sorting`: it is in the sort queue.
+- `sort_download` sorts one download, as **Quick sort** in **Activity > Queue** does. It needs `Mcp__AllowDestructive=true`.
+  - It checks the download again first. If it isn't ready, nothing is moved or queued, and the error lists everything that is open. It never starts a lookup, except when part of a pack was sorted in javinizer-go itself: Javbuddy then has the rest looked up as soon as it notices.
+  - Your settings decide how it is sorted, and the answer says what they came to: `destination` is the name of the library folder, `keepsSeeding` means that the library gets copies because the torrent has a seeding goal, and `deletesDownload` means that **the torrent and its downloaded files are deleted afterwards**.
+  - A `warning` says that the movie is in the library already, that its indexer is one you left to yourself, that you added the torrent to qBittorrent, that you took it out of the sort queue before, or that its sort page is open. Automatic sorting leaves such downloads to you; here you asked for it, so it is sorted all the same. The warning comes whether or not automatic sorting is on.
+  - A video that is in the library already isn't replaced. The new one is added next to it, or the sort fails if its file name is taken. The `.nfo` file in the movie's folder may be rewritten, and a landscape `poster.jpg` there is [replaced with a portrait crop](local-library-format.md#landscape-posters).
+  - It answers as soon as the sort is queued. Until it is done, `get_download_queue` shows how it stands; then it is in `get_download_history`.
 - `list_movies` takes a studio or genre as `list_filter_options` lists it: a studio's whole name, in any case, or a genre's, which is `Parent##Name` for a subtag. One that no movie has is an error that names up to five similar ones. Each comes with the number of movies `list_movies` finds for it without another filter. `list_filter_options` lists the video codecs too, but no tool filters by them; in the JSON API, `codecs` in the filter of `POST /movies/query` takes them.
 - Each movie `list_movies` returns has its size, runtime, `.nfo` drift and whether it is downloading. A downloading movie's `status` is still `wanted`. The `.nfo` drift, also as the filter `nfoDrift`, is the one last recorded; `get_movie_nfo_status` looks at the file itself.
 - `list_cleanup_queue` lists the movies the **Cleanup** page would go through, in the same order: the ones you own that are neither snoozed nor blacklisted. A favorite actor's movies are left out, unless you ask for the movies of one actor.
   - `order` is `largest` or `oldest`, by the date in `addedAt`. Movies with the same size or date come by id. The page's other two orders aren't offered.
   - `cumulativeSizeBytes` is the size of the queue from its start up to and including that movie, also on a later page. `totalSizeBytes` is the size of the whole queue. A movie whose size isn't known has an empty `sizeBytes` (`null`) and counts as 0.
   - `castNames` has at most 10 names, as the page shows them; `castCount` says how many there are. `get_movie` doesn't cut the cast, but leaves out an identified actor linked to the movie whom its cast text doesn't name.
-  - It changes nothing, and a review you have under way on the page stays as it is. `review_movie` can snooze or blacklist a movie. The queue then moves up, so list again from the start, or lower `skip` by the number of movies taken out. No tool deletes the files: `delete_movie` only removes the movie from Javbuddy.
+  - It changes nothing, and a review you have under way on the page stays as it is. `review_movie` can snooze or blacklist a movie. The queue then moves up, so list again from the start, or lower `skip` by the number of movies taken out. No tool deletes the files of a movie: `delete_movie` only removes the movie from Javbuddy.
 - `list_tag_rules` lists the rules of **Movies > Tags**, under Ignored Tags and Replacement Rules. `remove_tag_rule` removes one, by its `kind` and `ruleId`; an ignored name and a replacement can have the same `ruleId`.
   - A rule is for a whole name, never a pattern. `matchMode` says whether its case counts: `exact` or `caseInsensitive`. `query` looks in the rule's name, in the name of the tag a replacement adds and in that tag's parent.
   - Removing a rule only affects metadata read from then on. Tags already taken off movies don't come back by themselves, but the next import of a movie's genres can add them. A rescan is only enough for a movie without genres whose metadata didn't come from its library folder. For any other movie, fetch the metadata and apply the field `genres`. A tag that was merged away isn't restored: an import that names it creates it anew.
@@ -187,11 +202,12 @@ Some things have no tool, so you do them in the web UI:
 | `list_client_torrents` | Every torrent in qBittorrent, whoever added it, newest first, each with the download following it (if any, in the queue or already sorted) and the code its name suggests. | read |
 | `take_over_torrent` | Take a finished qBittorrent torrent over for a movie, so it shows in the queue and can be sorted. | write |
 
-### Grabbing releases and removing downloads
+### Grabbing, sorting and removing downloads
 
 | Tool | What it does | Access |
 |---|---|---|
 | `grab_release` | Send a release from search_releases to qBittorrent: starts a real download. | needs `Mcp__AllowDestructive` |
+| `sort_download` | Sort a finished download into the library: its files are moved there and get new names, metadata and an .nfo, as Quick sort on the Queue page does. | needs `Mcp__AllowDestructive` |
 | `remove_download` | Take downloads out of the queue and their torrents out of qBittorrent. | needs `Mcp__AllowDestructive` |
 
 ### Deleting, merging and ignoring

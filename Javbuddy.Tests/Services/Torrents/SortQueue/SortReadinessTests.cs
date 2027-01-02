@@ -78,8 +78,73 @@ public sealed class SortReadinessTests : IDisposable
         // Looked up again since.
         Assert.Null(tracker.Get(page.TorrentId, "job-124"));
 
-        Assert.True((await service.SortAsync(page.TorrentId)).Success);
-        await page.SortQueue.Received(1).AddAsync(Arg.Is<SortRequest>(r => r.Destination == "/media/jav" && !r.DeleteAfterwards && r.Merges.Count == 0), Arg.Any<CancellationToken>());
+        var result = Assert.IsType<SortAttempt>(await service.SortAsync(page.TorrentId));
+        Assert.True(result.Success);
+        await page.SortQueue.Received(1).AddAsync(Arg.Is<SortRequest>(r => r.Destination == "/media/jav" && !r.DeleteAfterwards && r.Merges.Count == 0 && r.Unseen), Arg.Any<CancellationToken>());
+        Assert.Same(Assert.Single(page.SortQueue.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(ISortQueueService.AddAsync)).GetArguments()[0], result.Queued);
+        Assert.Empty(result.Reservations);
+    }
+
+    /// <summary>The page shows one reason, and the rest of the result has all of them.</summary>
+    [Fact]
+    public async Task ASortThatIsRefused_HasEveryQuestion_AndQueuedNothing()
+    {
+        var movie = Movie();
+        (movie.Actresses, movie.Maker) = (null, null);
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", movie));
+
+        var result = Assert.IsType<SortAttempt>(await service.SortAsync(page.TorrentId));
+
+        Assert.Equal((false, "No actresses.", null), (result.Success, result.ErrorMessage, result.Queued));
+        Assert.Equal(["No actresses.", "No maker / studio."], result.Readiness.Questions);
+        await page.SortQueue.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+    }
+
+    /// <summary>Only Prepare looks up movies.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(JavinizerJobStatus.Running)]
+    [InlineData(JavinizerJobStatus.Completed)]
+    [InlineData(JavinizerJobStatus.Reverted)]
+    public async Task ACheckOrASort_StartsNoLookup(string? status)
+    {
+        if (status is not null) page.SetJob(status, SortPageFixture.Result("r1", Movie()));
+
+        await service.CheckAsync(page.TorrentId);
+        await service.SortAsync(page.TorrentId);
+
+        await page.PlanService.DidNotReceiveWithAnyArgs().LookUpAsync(default, default!, default!, default);
+        await page.SortService.DidNotReceiveWithAnyArgs().ScanAsync(default, default!, default, default);
+        await page.SortService.DidNotReceiveWithAnyArgs().RescrapeAsync(default, default!, default!, default);
+    }
+
+    /// <summary>javinizer-go organized part of a pack by itself. Asking for its job then marks that part as sorted and has the
+    /// rest looked up, so the next answer is about a new job.</summary>
+    [Fact]
+    public async Task WhenTheRestOfAPackIsLookedUpMeanwhile_ItIsLookingUp()
+    {
+        page.SetJob(JavinizerJobStatus.Organized, SortPageFixture.Result("r1", Movie()));
+        page.SortService.SettleActorConflictsAsync(page.TorrentId, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            page.SetJob("job-124", JavinizerJobStatus.Running);
+            return [];
+        });
+
+        var result = await service.CheckAsync(page.TorrentId);
+
+        Assert.Equal(("job-124", SortReadinessState.LookingUp), (result.JobId, result.State));
+        Assert.Empty(result.Questions);
+        Assert.Same(result, tracker.Get(page.TorrentId, "job-124"));
+        // The background worker follows it, and not by asking again at once: that is up to its own interval.
+        using var stop = new CancellationTokenSource();
+        var followed = tracker.NextAsync(stop.Token);
+        Assert.True(followed.IsCompletedSuccessfully);
+        Assert.Equal(page.TorrentId, await followed);
+        Assert.Equal(SortReadinessState.LookingUp, (await service.CheckAsync(page.TorrentId)).State);
+        var next = tracker.NextAsync(stop.Token);
+        Assert.False(next.IsCompleted);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => next);
     }
 
     [Fact]

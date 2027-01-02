@@ -1,4 +1,5 @@
 using System.Globalization;
+using Javbuddy.Services.Common;
 
 namespace Javbuddy.Services.Mcp;
 
@@ -18,7 +19,7 @@ public static class McpSummary
     public static string Noun(int count, string singular, string? plural = null) => count == 1 ? singular : plural ?? $"{singular}s";
 
     /// <summary>In decimal units (1 TB is 1,000,000,000,000 bytes), so that it can be compared with the bytes in the JSON. The
-    /// web UI's <see cref="Common.ByteSizeFormatter"/> counts in 1024s.</summary>
+    /// web UI's <see cref="ByteSizeFormatter"/> counts in 1024s.</summary>
     public static string Size(long bytes)
     {
         var (value, unit) = ((double)bytes, 0);
@@ -33,16 +34,7 @@ public static class McpSummary
 
     /// <summary>A name on one line, cut to <see cref="MaxNameLength"/> characters. Only for a summary: the JSON keeps the whole
     /// value.</summary>
-    public static string Name(string name)
-    {
-        var line = OneLine(name).Trim();
-        if (line.Length <= MaxNameLength) return line;
-
-        var end = MaxNameLength - 1;
-        // Not between the two halves of a character outside the BMP (an emoji, a rare kanji).
-        if (char.IsHighSurrogate(line[end - 1])) end--;
-        return $"{line[..end]}…";
-    }
+    public static string Name(string name) => TextCut.To(OneLine(name).Trim(), MaxNameLength);
 
     /// <summary>A movie's or release's title, which it may not have.</summary>
     public static string Title(string? title) => string.IsNullOrWhiteSpace(title) ? "(no title)" : Name(title);

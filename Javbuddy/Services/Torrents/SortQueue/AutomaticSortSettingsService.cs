@@ -13,6 +13,22 @@ public static class AutomaticSortEnvConfig
         EnvConfig.GetBool(configuration, $"AutomaticSorting:{field}");
 }
 
+/// <summary>A reason to leave a download to the user although every check passes.</summary>
+public enum SortReservation
+{
+    /// <summary>A movie of it is in the library already. Only counts while the setting for that is on.</summary>
+    Owned,
+
+    /// <summary>The user ticked its indexer under "Leave these indexers to me".</summary>
+    ExcludedIndexer,
+
+    /// <summary>The user added the torrent to qBittorrent. Nothing says where it came from, so it may have to keep seeding.</summary>
+    AddedByHand,
+
+    /// <summary>The user took it out of the sort queue.</summary>
+    TakenOut,
+}
+
 public interface IAutomaticSortSettingsService
 {
     /// <summary>The settings in effect: each field from its environment variable when set, else the saved row, else the defaults.</summary>
@@ -111,8 +127,18 @@ public sealed class AutomaticSortSettingsService(IDbContextFactory<AppDbContext>
         download.RemovedFromClientAt is not null ? []
         : SeedGoals.FindUnclear((await GetStoredAsync(ct)).SeedRules, download.Indexer, download.TrackerHost);
 
-    /// <summary>Whether Javbuddy may sort or delete the download by itself. Not one the user added to qBittorrent: nothing says
-    /// where it came from, so it may have to keep seeding.</summary>
+    /// <summary>Whether Javbuddy may sort or delete the download by itself.</summary>
     public static bool IsLeftToJavbuddy(TorrentDownload download, AutomaticSortSettings settings) =>
-        !download.AddedOutsideJavbuddy && !settings.ExcludedIndexers.Contains(download.Indexer ?? "", StringComparer.OrdinalIgnoreCase);
+        !FindReservations(download, hasMovie: false, settings).Any(r => r is SortReservation.ExcludedIndexer or SortReservation.AddedByHand);
+
+    /// <summary>Everything that speaks against sorting the download unattended, whether or not that is switched on.</summary>
+    public static IReadOnlyList<SortReservation> FindReservations(TorrentDownload download, bool hasMovie, AutomaticSortSettings settings)
+    {
+        List<SortReservation> found = [];
+        if (hasMovie) found.Add(SortReservation.Owned);
+        if (settings.ExcludedIndexers.Contains(download.Indexer ?? "", StringComparer.OrdinalIgnoreCase)) found.Add(SortReservation.ExcludedIndexer);
+        if (download.AddedOutsideJavbuddy) found.Add(SortReservation.AddedByHand);
+        if (download.SortByHand) found.Add(SortReservation.TakenOut);
+        return found;
+    }
 }

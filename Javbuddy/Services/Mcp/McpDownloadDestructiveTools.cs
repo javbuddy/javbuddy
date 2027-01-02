@@ -1,23 +1,30 @@
 using System.ComponentModel;
 using Javbuddy.Services.Api;
+using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace Javbuddy.Services.Mcp;
 
-/// <summary>The download tools that act on qBittorrent: grabbing a release starts a real download, and removing a
-/// download takes its torrent out of qBittorrent (its downloaded files are kept; no tool deletes files). Offered only
-/// with <c>Mcp__AllowDestructive=true</c> (<c>McpEndpoints.DestructiveToolTypes</c>).</summary>
+/// <summary>The download tools that act on qBittorrent or on files: grabbing a release starts a real download, sorting a
+/// finished download moves its files into the library and, if the user's settings say so, deletes the download with what is left
+/// of it, and removing a download takes its torrent out of qBittorrent (its downloaded files are kept). Offered only with
+/// <c>Mcp__AllowDestructive=true</c> (<c>McpEndpoints.DestructiveToolTypes</c>).</summary>
 [McpServerToolType]
 public sealed class McpDownloadDestructiveTools(
     IMovieDetailQueryService details,
     IQBittorrentClient qBittorrent,
     ITorrentGrabService grabs,
     ITorrentQueueService queue,
+    ISortQueueService sorts,
+    ISortReadinessService sortReadiness,
+    SortReadinessTracker sortTracker,
+    IConfiguration configuration,
     ApiHandoffCache handoffs)
 {
     /// <summary>The most downloads one remove_download call may remove.</summary>
@@ -66,6 +73,28 @@ public sealed class McpDownloadDestructiveTools(
 
     private static ApiError BeingGrabbed() =>
         ApiError.Conflict("That release is being grabbed right now. Check get_download_queue for its download; if it isn't there, try again.");
+
+    [McpServerTool(Name = "sort_download", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true,
+        UseStructuredContent = true, OutputSchemaType = typeof(DownloadSort))]
+    [Description("Sort a finished download into the library: its files are moved there and get new names, metadata and an .nfo, as Quick sort on the Queue page does. The .nfo of a movie already owned may be rewritten. There is no undo over MCP. Only for a download whose sortState in get_download_queue is ready. It is checked again first, so one that is unavailable may work too, unless its movie isn't looked up. For any other, nothing is moved or queued, and the error says why and what the user has to settle in the web UI. The user's settings decide where the files go (destination), whether the library gets copies because the torrent has to keep seeding (keepsSeeding), and whether the torrent and its downloaded files are deleted afterwards (deletesDownload). A warning says that the movie was already owned, or why Javbuddy leaves such a download to the user; it is sorted all the same. This returns once the sort is queued: follow it with get_download_queue, where a failed sort is needsYou, and then get_download_history, which has it once it is sorted.")]
+    public async Task<CallToolResult> SortDownload(
+        [Description("The download's id in get_download_queue.")] int downloadId,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiSortOperations.SortAsync(downloadId, queue, sorts, sortReadiness, sortTracker, JavinizerEnvConfig.GetDestinationAliases(configuration), ct),
+            SummarizeSort);
+
+    private static string SummarizeSort(DownloadSort sort)
+    {
+        var what = (sort.KeepsSeeding, sort.DeletesDownload) switch
+        {
+            (true, true) => "get copies of its files, and the download is deleted once it has seeded long enough",
+            (true, false) => "get copies of its files, and the download keeps seeding",
+            (false, true) => "get its files, and the download is then deleted",
+            (false, false) => "get its files, and the download isn't deleted",
+        };
+        return $"Added download {sort.DownloadId} ({McpSummary.Name(sort.Code)}) to the sort queue: {McpSummary.Name(sort.Destination)} will {what}. Follow it with get_download_queue, then get_download_history.{McpSummary.Warning(sort.Warning, sort.Code)}";
+    }
 
     [McpServerTool(Name = "remove_download", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(QueueRemoval))]

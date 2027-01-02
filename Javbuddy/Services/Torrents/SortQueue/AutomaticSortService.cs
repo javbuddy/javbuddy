@@ -79,7 +79,7 @@ public sealed class AutomaticSortService(
     private SortReadiness? ReadinessOf(TorrentDownload download) => tracker.Get(download.Id, download.JavinizerBatchJobId);
 
     private static bool MaySort(TorrentDownload download, bool hasMovie, AutomaticSortSettings settings) =>
-        !download.SortByHand && !(hasMovie && settings.OnlyMissingMovies) && AutomaticSortSettingsService.IsLeftToJavbuddy(download, settings);
+        AutomaticSortSettingsService.FindReservations(download, hasMovie, settings).All(r => r == SortReservation.Owned && !settings.OnlyMissingMovies);
 
     private async Task SortAsync(TorrentDownload download, string jobId, CancellationToken ct)
     {

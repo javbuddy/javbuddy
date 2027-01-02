@@ -655,9 +655,9 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         Assert.Equal(("APIADD-101", true, false), (item.GetProperty("movieCode").GetString(), item.GetProperty("added").GetBoolean(), again.GetProperty("added").GetBoolean()));
         Assert.All([item, again], i => Assert.Equal(JsonValueKind.Null, i.GetProperty("sortedAt").ValueKind));
         Assert.All([item, again], i => Assert.False(i.TryGetProperty("warning", out _)));
-        // The same values as in the queue.
+        // The same values as in the queue, which also says whether a finished download can be sorted.
         var queued = (await (await client.GetAsync("/api/v1/queue")).JsonAsync()).GetProperty("items").EnumerateArray().Single(i => i.GetProperty("hash").GetString() == "apiaddhash");
-        Assert.All(queued.EnumerateObject(), field => Assert.Equal(field.Value.GetRawText(), item.GetProperty(field.Name).GetRawText()));
+        Assert.All(queued.EnumerateObject().Where(f => f.Name is not ("sortState" or "sortQuestions")), field => Assert.Equal(field.Value.GetRawText(), item.GetProperty(field.Name).GetRawText()));
     }
 
     [Fact]
