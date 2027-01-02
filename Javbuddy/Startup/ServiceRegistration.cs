@@ -468,6 +468,7 @@ public static class ServiceRegistration
         services.AddSingleton<ActorDiscoveryLauncher>();
         services.AddSingleton<MovieDiscoveryLauncher>();
         services.AddSingleton<DiscoverDecisionSaver>();
+        services.AddHostedService(sp => sp.GetRequiredService<DiscoverDecisionSaver>());
         services.AddSingleton<JavbuddyMetrics>();
         services.AddHostedService<MetricsGaugeRefreshService>();
 
