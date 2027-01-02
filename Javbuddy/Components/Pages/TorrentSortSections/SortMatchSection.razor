@@ -288,7 +288,7 @@
     {
         if (focusCode is not { } id || !codeInputs.TryGetValue(id, out var input)) return;
         focusCode = null;
-        await input.FocusAsync();
+        await input.TryFocusAsync();
     }
 
     /// <summary>The cards are shown while something about them can be changed.</summary>

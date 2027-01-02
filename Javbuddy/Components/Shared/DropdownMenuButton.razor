@@ -65,7 +65,7 @@ else
     private DotNetObjectReference<DropdownMenuButton>? selfRef;
 
     /// <summary>Puts the focus on the toggle, for a caller that removes the element that had it.</summary>
-    public ValueTask FocusToggleAsync() => toggleButton.FocusAsync();
+    public Task FocusToggleAsync() => toggleButton.TryFocusAsync();
 
     // The menu element is rendered fresh each time it opens, so it's bound each time; data-escape-menu keeps an
     // Escape pressed before that. In a dialog, its Escape closes only the menu.
@@ -101,7 +101,7 @@ else
         if (!ShowMenu || !OnClose.HasDelegate)
             return;
         await OnClose.InvokeAsync();
-        await toggleButton.FocusAsync();
+        await FocusToggleAsync();
     }
 
     public void Dispose() => selfRef?.Dispose();

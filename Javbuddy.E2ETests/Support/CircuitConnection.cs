@@ -98,10 +98,10 @@ public sealed class CircuitConnection
     /// <see cref="ReleaseReplies"/>. The task completes once the server has made that call.</summary>
     public Task HoldRepliesFromCall(string function)
     {
-        // MessagePack puts a short text's length in front of it, so "bind" doesn't match "bindEscape". A longer one's is
-        // written differently.
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(function.Length, 31);
-        var call = new Call([(byte)(0xa0 | function.Length), .. Encoding.UTF8.GetBytes(function)], new(TaskCreationOptions.RunContinuationsAsynchronously));
+        // MessagePack puts a text's length in front of it, so "bind" doesn't match "bindEscape": in one byte up to 31, after
+        // a byte of its own up to 255.
+        byte[] length = function.Length <= 31 ? [(byte)(0xa0 | function.Length)] : [0xd9, checked((byte)function.Length)];
+        var call = new Call([.. length, .. Encoding.UTF8.GetBytes(function)], new(TaskCreationOptions.RunContinuationsAsynchronously));
         firstHeld = call;
         return call.Sent.Task.WaitAsync(TimeSpan.FromSeconds(20));
     }
