@@ -66,14 +66,27 @@ public sealed class McpResolversTests
     }
 
     [Theory]
-    [InlineData(1, "ABP-1")]
-    [InlineData(null, null)]
-    [InlineData(null, " ")]
-    public async Task ResolveMovie_NeedsExactlyOneOfIdAndCode(int? id, string? code)
+    [InlineData(1, "ABP-1", "Send either movieId or code, not both.")]
+    [InlineData(null, null, "Send movieId or code.")]
+    [InlineData(null, " ", "Send movieId or code.")]
+    public async Task ResolveMovie_NeedsExactlyOneOfIdAndCode(int? id, string? code, string message)
     {
         var outcome = await McpResolvers.ResolveMovieAsync(id, code, matcher, details, default);
 
         Assert.Equal(ApiErrorKind.Invalid, outcome.Error!.Kind);
+        Assert.Equal(message, outcome.Error.Message);
+    }
+
+    [Fact]
+    public async Task ABlankTextBesideAnId_CountsAsNotSent()
+    {
+        details.GetByIdAsync(7, Arg.Any<CancellationToken>()).Returns(new Movie { Id = 7, Code = "ABP-7" });
+        actors.GetByIdAsync(3, Arg.Any<CancellationToken>()).Returns(new Actor { Id = 3 });
+        tags.GetTagItemAsync(4, Arg.Any<CancellationToken>()).Returns(TagItem(4, "Drama"));
+
+        Assert.Equal(7, (await McpResolvers.ResolveMovieAsync(7, " ", matcher, details, default)).Value!.Movie.Id);
+        Assert.Equal(3, (await McpResolvers.ResolveActorAsync(3, "", actors, default)).Value!.Id);
+        Assert.Equal(4, (await McpResolvers.ResolveTagAsync(4, " ", approvedOnly: true, tags, default)).Value!.Id);
     }
 
     // ---- actors ----
@@ -124,12 +137,16 @@ public sealed class McpResolversTests
         Assert.Equal(ApiErrorKind.NotFound, outcome.Error!.Kind);
     }
 
-    [Fact]
-    public async Task ResolveActor_ByIdAndNameTogether_IsInvalid()
+    [Theory]
+    [InlineData(3, "Mikami Yua", "Send either actorId or the actor's name, not both.")]
+    [InlineData(null, null, "Send actorId or the actor's name.")]
+    [InlineData(null, " ", "Send actorId or the actor's name.")]
+    public async Task ResolveActor_NeedsExactlyOneOfIdAndName(int? id, string? name, string message)
     {
-        var outcome = await McpResolvers.ResolveActorAsync(3, "Mikami Yua", actors, default);
+        var outcome = await McpResolvers.ResolveActorAsync(id, name, actors, default);
 
         Assert.Equal(ApiErrorKind.Invalid, outcome.Error!.Kind);
+        Assert.Equal(message, outcome.Error.Message);
     }
 
     // ---- tags ----
@@ -192,7 +209,31 @@ public sealed class McpResolversTests
         Assert.Equal(ApiErrorKind.Invalid, (await McpResolvers.ResolveTagAsync(4, "Drama", approvedOnly: false, tags, default)).Error!.Kind);
     }
 
+    [Theory]
+    [InlineData(4, "Drama", "Send either tagId or the tag's name, not both.")]
+    [InlineData(null, null, "Send tagId or the tag's name.")]
+    [InlineData(null, " ", "Send tagId or the tag's name.")]
+    public async Task ResolveTag_NeedsExactlyOneOfIdAndName(int? id, string? name, string message)
+    {
+        var outcome = await McpResolvers.ResolveTagAsync(id, name, approvedOnly: false, tags, default);
+
+        Assert.Equal(ApiErrorKind.Invalid, outcome.Error!.Kind);
+        Assert.Equal(message, outcome.Error.Message);
+    }
+
     // ---- list filters ----
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(7, 4)]
+    public async Task ResolveFilter_ABlankName_IsNoFilter(int? actorId, int? tagId)
+    {
+        var outcome = await McpResolvers.ResolveFilterAsync(actorId, " ", tagId, "", actors, tags, default);
+
+        Assert.Equal(new ResolvedFilter(actorId, tagId), outcome.Value);
+        Assert.Empty(actors.ReceivedCalls());
+        Assert.Empty(tags.ReceivedCalls());
+    }
 
     [Fact]
     public async Task ResolveFilter_LooksUpNames_ATagAwaitingReviewIncluded()

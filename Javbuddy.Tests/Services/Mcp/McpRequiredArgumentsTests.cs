@@ -4,7 +4,7 @@ using ModelContextProtocol.Protocol;
 
 namespace Javbuddy.Tests.Services.Mcp;
 
-public sealed class McpRequiredArgumentFilterTests
+public sealed class McpRequiredArgumentsTests
 {
     private static readonly Tool Move = new()
     {
@@ -26,7 +26,7 @@ public sealed class McpRequiredArgumentFilterTests
     [InlineData("""{"photoId": 1}""")]
     [InlineData("""{"photoId": 1, "albumId": 2}""")]
     [InlineData("""{"photoId": 1, "albumId": null}""")]
-    public void KnownArguments_WithTheRequiredOnes_Pass(string json) => Assert.Null(McpRequiredArgumentFilter.Check(Move, Args(json)));
+    public void KnownArguments_WithTheRequiredOnes_Pass(string json) => Assert.Null(McpRequiredArguments.Check(Move, Args(json)));
 
     // n8n's AI Agent adds its own arguments to every call unless the schema has additionalProperties false.
     [Theory]
@@ -34,8 +34,8 @@ public sealed class McpRequiredArgumentFilterTests
     [InlineData("""{"photoId": 1, "_meta": {}}""")]
     public void AnArgumentTheToolDoesntHave_IsIgnored(string json)
     {
-        Assert.Null(McpRequiredArgumentFilter.Check(Move, Args(json)));
-        Assert.Null(McpRequiredArgumentFilter.Check(NoArguments, Args(json)));
+        Assert.Null(McpRequiredArguments.Check(Move, Args(json)));
+        Assert.Null(McpRequiredArguments.Check(NoArguments, Args(json)));
     }
 
     // Names match exactly, as the SDK binds them. What the caller sent is never repeated.
@@ -47,7 +47,7 @@ public sealed class McpRequiredArgumentFilterTests
     [InlineData("""{"id": 1}""")]
     public void AMissingRequiredArgument_IsNamed_WithTheOnesTheToolTakes(string json)
     {
-        var error = McpRequiredArgumentFilter.Check(Move, Args(json))!;
+        var error = McpRequiredArguments.Check(Move, Args(json))!;
 
         Assert.Equal("move requires photoId; it takes photoId, albumId.", error.Message);
         Assert.Equal(["photoId"], error.FieldErrors!.Keys);
@@ -56,7 +56,7 @@ public sealed class McpRequiredArgumentFilterTests
     [Fact]
     public void NoArgumentsAtAll_AreCheckedToo()
     {
-        Assert.NotNull(McpRequiredArgumentFilter.Check(Move, null));
-        Assert.Null(McpRequiredArgumentFilter.Check(NoArguments, null));
+        Assert.NotNull(McpRequiredArguments.Check(Move, null));
+        Assert.Null(McpRequiredArguments.Check(NoArguments, null));
     }
 }

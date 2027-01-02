@@ -1139,20 +1139,20 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Structured(await MoveAsync(new() { ["albumId"] = albumId }));
 
         const string Rest = "albumId moves the photo into that album; removeFromAlbum: true takes it out of its album. Nothing was changed. (arguments: albumId, removeFromAlbum)";
-        Dictionary<string, object?>[] neither =
+        (Dictionary<string, object?> Arguments, string Note)[] neither =
         [
-            [],
-            new() { ["album_id"] = otherAlbumId },
-            new() { ["targetAlbumId"] = otherAlbumId, ["toolCallId"] = "call_1" },
-            new() { ["albumId"] = null },
-            new() { ["removeFromAlbum"] = false },
-            new() { ["albumId"] = null, ["removeFromAlbum"] = null },
+            ([], ""),
+            (new() { ["album_id"] = otherAlbumId }, " Ignored unknown arguments: album_id (did you mean albumId?)."),
+            (new() { ["targetAlbumId"] = otherAlbumId, ["toolCallId"] = "call_1" }, " Ignored unknown arguments: targetAlbumId."),
+            (new() { ["albumId"] = null }, ""),
+            (new() { ["removeFromAlbum"] = false }, ""),
+            (new() { ["albumId"] = null, ["removeFromAlbum"] = null }, ""),
         ];
-        foreach (var arguments in neither)
+        foreach (var (arguments, note) in neither)
         {
             var result = await MoveAsync(arguments);
             Assert.True(result.IsError);
-            Assert.Equal($"Invalid arguments: move_actor_photo needs albumId or removeFromAlbum: true. {Rest}", Text(result));
+            Assert.Equal($"Invalid arguments: move_actor_photo needs albumId or removeFromAlbum: true. {Rest}{note}", Text(result));
             Assert.Equal(albumId, await AlbumNowAsync());
         }
 
@@ -1224,8 +1224,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var both = await CallAsync(client, "set_actor_portrait", new() { ["actorId"] = actor.Id, ["url"] = "https://example.com/p.png", ["photoId"] = photoId });
         var json = Structured(await CallAsync(client, "set_actor_portrait", new() { ["actorId"] = actor.Id, ["photoId"] = photoId }));
 
-        Assert.StartsWith("Invalid arguments:", Text(neither));
-        Assert.StartsWith("Invalid arguments:", Text(both));
+        Assert.Equal("Invalid arguments: Send url or photoId. (arguments: url)", Text(neither));
+        Assert.Equal("Invalid arguments: Send url or photoId, not both. (arguments: photoId)", Text(both));
         Assert.Equal($"/actor-image/{actor.Id}/thumb", json.GetProperty("imageUrl").GetString());
         Assert.True(await ReadAsync(db => db.ActorImages.AnyAsync(i => i.ActorId == actor.Id && i.SourceMovieCode == "custom")));
     }
@@ -1704,8 +1704,8 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
     [InlineData("update_tag", "id", "update_tag requires tagId; it takes tagId, name, parentTagId, topLevel. (arguments: tagId)")]
     [InlineData("dismiss_discovery_candidate", "id", "dismiss_discovery_candidate requires candidateId; it takes candidateId. (arguments: candidateId)")]
     [InlineData("merge_actors", "sourceId", "merge_actors requires sourceActorId, targetActorId; it takes sourceActorId, targetActorId. (arguments: sourceActorId, targetActorId)")]
-    [InlineData("get_movie", "id", "Send either movieId or code, not both.")]
-    [InlineData("get_actor", "id", "Send either actorId or the actor's name, not both.")]
+    [InlineData("get_movie", "id", "Send movieId or code.")]
+    [InlineData("get_actor", "id", "Send actorId or the actor's name.")]
     public async Task AnOldArgumentName_IsAToolErrorNamingTheRightOnes(string tool, string old, string error)
     {
         await using var client = await ConnectAsync();
@@ -1713,7 +1713,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var result = await CallAsync(client, tool, new() { [old] = 1 });
 
         Assert.True(result.IsError);
-        Assert.Equal($"Invalid arguments: {error}", Text(result));
+        Assert.Equal($"Invalid arguments: {error} Ignored unknown arguments: {old}.", Text(result));
     }
 
     [Fact]
@@ -1723,11 +1723,130 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         await using var client = await ConnectAsync();
 
         // What n8n's AI Agent sends along with the tool's own arguments.
-        var status = await CallAsync(client, "get_queue_status", new() { ["toolCallId"] = "call_1", ["sessionId"] = "s" });
-        var detail = Structured(await CallAsync(client, "get_movie", new() { ["movieId"] = movie.Id, ["toolCallId"] = "call_2", ["chatInput"] = "hi" }));
+        var added = McpUnknownArgumentFilter.AddedByN8n.ToDictionary(name => name, _ => (object?)"x");
+        var status = await CallAsync(client, "get_queue_status", added);
+        var detail = await CallAsync(client, "get_movie", new(added) { ["movieId"] = movie.Id });
+        var error = await CallAsync(client, "get_movie", added);
 
         Assert.True(status.IsError is not true, Text(status));
-        Assert.Equal(movie.Id, detail.GetProperty("id").GetInt32());
+        Assert.Equal(movie.Id, Structured(detail).GetProperty("id").GetInt32());
+        Assert.Equal("Invalid arguments: Send movieId or code.", Text(error));
+        Assert.All([status, detail, error], r => Assert.DoesNotContain("unknown argument", Text(r)));
+    }
+
+    /// <summary>Wrong values for an argument, by the type its schema has, with what the error says about them.</summary>
+    private static (object?[] Values, string Message) WrongValues(string argument, JsonElement schema)
+    {
+        static string TypeOf(JsonElement s) => s.GetProperty("type") is { ValueKind: JsonValueKind.Array } types
+            ? types.EnumerateArray().Select(t => t.GetString()!).First(t => t != "null")
+            : s.GetProperty("type").GetString()!;
+        static string? Names(JsonElement s) => s.TryGetProperty("enum", out var values)
+            ? string.Join(", ", values.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()))
+            : null;
+
+        var wrongObject = new Dictionary<string, object?> { ["a"] = 1 };
+        if (Names(schema) is { } names)
+        {
+            return ([1, true, "no such name", wrongObject, new[] { "x" }], $"{argument} must be one of {names}.");
+        }
+        switch (TypeOf(schema))
+        {
+            case "string": return ([1, true, wrongObject, new[] { "x" }], $"{argument} must be text.");
+            case "integer": return ([1.5, true, "x", wrongObject, new[] { 1 }], $"{argument} must be a whole number, such as 12.");
+            case "boolean": return ([1, wrongObject, new[] { true }], $"{argument} must be true or false.");
+            case "array":
+                var items = schema.GetProperty("items");
+                var what = Names(items) is { } itemNames ? $", each item one of {itemNames}" : TypeOf(items) == "integer" ? " of whole numbers" : " of text";
+                return ([1, true, "x", wrongObject], $"{argument} must be a list{what}.");
+            default: throw new InvalidOperationException($"{argument}'s type has no wrong values here; add some.");
+        }
+    }
+
+    // Nothing is called for real: every call is refused before its tool runs, and the integrations are substitutes.
+    [Fact]
+    public async Task EveryTool_WithAnArgumentOfAWrongType_NamesIt_AndNeverRuns()
+    {
+        await using var client = await ConnectAsync();
+        var calls = 0;
+
+        // With Mcp__AllowDestructive=true, so every tool there is.
+        foreach (var tool in await client.ListToolsAsync(cancellationToken: CancellationToken.None))
+        {
+            var arguments = tool.JsonSchema.TryGetProperty("properties", out var properties) ? properties.EnumerateObject().ToList() : [];
+            var required = tool.JsonSchema.TryGetProperty("required", out var names) ? names.EnumerateArray().Select(n => n.GetString()!).ToList() : [];
+            foreach (var argument in arguments)
+            {
+                var (values, message) = WrongValues(argument.Name, argument.Value);
+                var missing = required.Where(name => name != argument.Name).ToList();
+                var expected = missing.Count == 0
+                    ? $"Invalid arguments: {message} (arguments: {argument.Name})"
+                    : $"Invalid arguments: {tool.Name} requires {string.Join(", ", missing)}; it takes {string.Join(", ", arguments.Select(a => a.Name))}. {message} (arguments: {string.Join(", ", missing.Append(argument.Name))})";
+                foreach (var value in values)
+                {
+                    var result = await CallAsync(client, tool.Name, new() { [argument.Name] = value });
+                    calls++;
+
+                    Assert.True(result.IsError, $"{tool.Name} took {argument.Name} = {JsonSerializer.Serialize(value)}");
+                    Assert.Equal(expected, Text(result));
+                }
+            }
+
+            if (arguments.Count > 0)
+            {
+                // All of them wrong at once: each is named.
+                var all = await CallAsync(client, tool.Name, arguments.ToDictionary(a => a.Name, a => WrongValues(a.Name, a.Value).Values[0]));
+                Assert.Equal(
+                    $"Invalid arguments: {string.Join(" ", arguments.Select(a => WrongValues(a.Name, a.Value).Message))} (arguments: {string.Join(", ", arguments.Select(a => a.Name))})",
+                    Text(all));
+            }
+        }
+
+        Assert.True(calls > 500, $"Only {calls} calls were made.");
+        await factory.QBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task AMisspelledFilter_IsNamed_WithASuggestion_AndTheStructuredContentIsUnchanged()
+    {
+        await SeedAsync(new Movie { Code = "MCPTYPO-1" });
+        await using var client = await ConnectAsync();
+
+        var plain = await CallAsync(client, "list_movies", new() { ["query"] = "MCPTYPO", ["take"] = 1 });
+        var typo = await CallAsync(client, "list_movies", new() { ["query"] = "MCPTYPO", ["take"] = "1", ["statuss"] = "got", ["page"] = 2 });
+
+        Assert.Equal($"{Text(plain)} Ignored unknown arguments: statuss (did you mean status?), page.", Text(typo));
+        Assert.Equal(Structured(plain).GetRawText(), Structured(typo).GetRawText());
+        Assert.Equal(Structured(typo).GetRawText(), Assert.IsType<TextContentBlock>(typo.Content[1]).Text);
+    }
+
+    [Theory]
+    [InlineData("get_movie")]
+    [InlineData("get_movie_nfo_status")]
+    [InlineData("get_movie_clips")]
+    [InlineData("search_releases")]
+    public async Task MovieIdOrCode_NeitherAndBoth_AreToldApart(string tool)
+    {
+        await using var client = await ConnectAsync();
+
+        var none = await CallAsync(client, tool, []);
+        var blank = await CallAsync(client, tool, new() { ["code"] = " " });
+        var both = await CallAsync(client, tool, new() { ["movieId"] = 1, ["code"] = "MCPEITHER-1" });
+
+        Assert.All([none, blank], r => Assert.Equal("Invalid arguments: Send movieId or code.", Text(r)));
+        Assert.Equal("Invalid arguments: Send either movieId or code, not both.", Text(both));
+    }
+
+    [Fact]
+    public async Task ListFilters_ABlankName_IsNoFilter()
+    {
+        await SeedAsync(new Movie { Code = "MCPBLANK-1" });
+        await using var client = await ConnectAsync();
+
+        var movies = Structured(await CallAsync(client, "list_movies", new() { ["query"] = "MCPBLANK", ["actorName"] = "", ["tagName"] = " " }));
+        var clips = await CallAsync(client, "find_clips", new() { ["kind"] = "scene", ["actorName"] = " ", ["tagName"] = "" });
+
+        Assert.Equal(1, movies.GetProperty("total").GetInt32());
+        Assert.True(clips.IsError is not true, Text(clips));
     }
 
     [Fact]
@@ -1744,7 +1863,9 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var nothing = await CallAsync(client, "remove_download", new() { ["downloadIds"] = null });
         var empty = await CallAsync(client, "remove_download", new() { ["downloadIds"] = Array.Empty<int>() });
 
-        Assert.All([old, none, nothing], r => Assert.Equal("Invalid arguments: remove_download requires downloadIds; it takes downloadIds. (arguments: downloadIds)", Text(r)));
+        const string Required = "Invalid arguments: remove_download requires downloadIds; it takes downloadIds. (arguments: downloadIds)";
+        Assert.Equal($"{Required} Ignored unknown arguments: ids.", Text(old));
+        Assert.All([none, nothing], r => Assert.Equal(Required, Text(r)));
         Assert.Equal("Invalid arguments: downloadIds must hold between 1 and 200 ids. (arguments: downloadIds)", Text(empty));
         Assert.All([old, none, nothing, empty], r => Assert.True(r.IsError));
         await factory.QBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);

@@ -221,7 +221,8 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         Structured(await CallAsync(client, "set_movie_version", Args(("vrType", " Flat "))));
         var flat = await FileAsync();
         var both = await CallAsync(client, "set_movie_version", Args(("vrType", "3D SBS"), ("detectVr", true)));
-        Structured(await CallAsync(client, "set_movie_version", Args(("detectVr", true))));
+        // A blank vrType counts as not sent.
+        Structured(await CallAsync(client, "set_movie_version", Args(("vrType", " "), ("detectVr", true))));
         var detected = await FileAsync();
 
         Assert.Equal(("VR180 SBS", true, MovieContentType.Uncensored), (vr.VrType, vr.VrTypePinned, vr.ContentType));

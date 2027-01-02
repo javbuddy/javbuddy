@@ -1,22 +1,14 @@
 using System.Text.Json;
 using Javbuddy.Services.Api;
 using ModelContextProtocol.Protocol;
-using ModelContextProtocol.Server;
 
 namespace Javbuddy.Services.Mcp;
 
-/// <summary>Refuses a call that leaves out an argument its tool's input schema requires (or sends null for it), with an
-/// invalid-arguments tool error naming it and listing the arguments the tool takes, where the SDK's binding would answer
-/// only "An error occurred invoking …". An argument the tool doesn't have is ignored, as the SDK does: some clients
-/// (n8n's AI Agent: toolCallId, sessionId, ...) add their own to every call.</summary>
-public static class McpRequiredArgumentFilter
+/// <summary>Finds the arguments a call leaves out (or sends as null) although its tool's input schema requires them.
+/// <see cref="McpArgumentFilter"/> refuses such a call, naming them and listing the arguments the tool takes, where the
+/// SDK's binding would answer only "An error occurred invoking …".</summary>
+public static class McpRequiredArguments
 {
-    public static McpRequestHandler<CallToolRequestParams, CallToolResult> Apply(McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
-        async (context, ct) =>
-            context.MatchedPrimitive is McpServerTool tool && Check(tool.ProtocolTool, context.Params?.Arguments) is { } error
-                ? McpToolResults.Error(error)
-                : await next(context, ct);
-
     /// <summary>The error for the required arguments of <paramref name="tool"/> that <paramref name="arguments"/> lacks,
     /// or null when it has them all. The text holds only the schema's own names, nothing the caller sent.</summary>
     public static ApiError? Check(Tool tool, IDictionary<string, JsonElement>? arguments)
