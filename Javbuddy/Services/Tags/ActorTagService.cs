@@ -44,7 +44,8 @@ public interface IActorTagService
     Task<IReadOnlyList<ActorTagListItem>> GetCountedActorTagsAsync(string? search = null, CancellationToken ct = default);
 
     /// <summary>Creates a new actor tag, optionally under a parent actor tag (one level of nesting, as plain tags have),
-    /// or fails when a tag of that name exists.</summary>
+    /// and takes its name off the ignore list, or fails when a tag of that name exists or <see cref="TagNames.Refuse"/>
+    /// has a reason against the name.</summary>
     Task<TagOperationResult> CreateActorTagAsync(string name, int? parentTagId = null, CancellationToken ct = default);
 
     /// <summary>Makes a plain tag an actor tag, or an actor tag a plain one again; either way only outside any hierarchy.
@@ -127,6 +128,7 @@ public sealed class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, I
         if (string.IsNullOrWhiteSpace(name)) return TagOperationResult.Fail("Tag name is required.");
         var trimmed = name.Trim();
         if (trimmed.Length > 200) return TagOperationResult.Fail("Tag name cannot exceed 200 characters.");
+        if (TagNames.Refuse(trimmed) is { } refusal) return TagOperationResult.Fail(refusal);
 
         using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -135,15 +137,19 @@ public sealed class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, I
             return TagOperationResult.Duplicate(duplicateId, $"A tag named \"{trimmed}\" already exists.");
         }
 
+        Tag? parent = null;
         if (parentTagId is { } parentId)
         {
-            var parent = await db.Tags.FirstOrDefaultAsync(t => t.Id == parentId, ct);
+            parent = await db.Tags.FirstOrDefaultAsync(t => t.Id == parentId, ct);
             if (parent is null) return TagOperationResult.Fail("Parent tag not found.");
             if (!parent.IsActorTag) return TagOperationResult.Fail("An actor tag nests only under another actor tag.");
             if (parent.ParentTagId is not null) return TagOperationResult.Fail("Cannot nest under a subtag (maximum 2 levels supported).");
         }
 
         var tag = new Tag { Name = trimmed, ParentTagId = parentTagId, IsActorTag = true, NeedsReview = false, CreatedAt = timeProvider.GetUtcNow().UtcDateTime };
+        // Without the warning: metadata never adds an actor tag. Left ignored, the next library pass would delete it while
+        // nothing uses it.
+        var (ignoreLifted, _) = await TagNormalization.LiftIgnoreAsync(db, trimmed, parent?.Name, ct);
         try
         {
             db.Tags.Add(tag);
@@ -153,7 +159,7 @@ public sealed class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, I
         {
             return await TagService.DuplicateNameAsync(db, trimmed, exceptTagId: null, ct);
         }
-        return TagOperationResult.Ok(tag);
+        return TagOperationResult.Ok(tag) with { IgnoreLifted = ignoreLifted };
     }
 
     public async Task<TagOperationResult> SetIsActorTagAsync(int tagId, bool isActorTag, CancellationToken ct = default)

@@ -17,7 +17,7 @@ public static class TagWriteApiEndpoints
 
         tags.MapPost("", CreateAsync)
             .WithSummary("Add a tag, approved; with parentTagId, as a subtag")
-            .WithDescription("A name another tag has is a 409 whose tagId names that tag. An unknown parentTagId, or an actor tag's, is a 404; a parent that is a subtag or still awaiting review a 422.")
+            .WithDescription("A name with ##, ›, a line break or a control character is a 400: make a subtag with parentTagId. If the name was on the ignore list, it is taken off it and the response has ignoreLifted; warning says why metadata still won't add the tag, when it won't. A name another tag has is a 409 whose tagId names that tag. An unknown parentTagId, or an actor tag's, is a 404; a parent that is a subtag or still awaiting review a 422.")
             .Produces<TagItem>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -26,7 +26,7 @@ public static class TagWriteApiEndpoints
 
         tags.MapPatch("/{id:int}", PatchAsync)
             .WithSummary("Rename the tag or change its parent: only the fields sent change")
-            .WithDescription("Renaming also approves the tag. parentTagId null makes it a top-level tag; an unknown one, or an actor tag's, is a 404, and nothing changes. The movies carrying the tag get their genres updated in Javbuddy, and their .nfo drift is re-checked in the background; an .nfo is only rewritten when automatic .nfo drift resolution is set to Always.")
+            .WithDescription("Renaming also approves the tag. A new name with ##, ›, a line break or a control character is a 400; the name the tag already has is fine. parentTagId null makes it a top-level tag; an unknown one, or an actor tag's, is a 404, and nothing changes. The movies carrying the tag get their genres updated in Javbuddy, and their .nfo drift is re-checked in the background; an .nfo is only rewritten when automatic .nfo drift resolution is set to Always.")
             .Accepts<TagPatch>("application/json")
             .Produces<TagItem>()
             .ProducesValidationProblem()

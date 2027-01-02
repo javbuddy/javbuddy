@@ -109,6 +109,158 @@ public class TagServiceTests
         Assert.Equal(0, item.MovieCount);
     }
 
+    private static readonly string[] RefusedNames = ["Play##Radio", "Play › Radio", "Play\nRadio", "Play\u0007Radio"];
+
+    [Fact]
+    public async Task CreateAndRename_RefuseANameWithASeparatorOrControlCharacter_WithoutRepeatingIt()
+    {
+        using var factory = new TestDbContextFactory();
+        var parent = new Tag { Name = "Play" };
+        var tag = new Tag { Name = "Kept", NeedsReview = true };
+        await factory.AddRangeAsync(parent, tag);
+        // The refusal comes before the one for a name that is taken, which repeats the name.
+        await factory.AddRangeAsync([.. RefusedNames.Select(name => new Tag { Name = name })]);
+        var service = CreateService(factory);
+
+        foreach (var name in RefusedNames)
+        {
+            TagOperationResult[] results = [await service.CreateTagAsync(name), await service.CreateTagAsync(name, parent.Id), await service.RenameAsync(tag.Id, name)];
+
+            Assert.All(results, result =>
+            {
+                Assert.False(result.Success);
+                Assert.Null(result.DuplicateOfId);
+                Assert.Equal(TagNames.Refuse(name), result.ErrorMessage);
+            });
+        }
+
+        var kept = (await service.GetTagItemAsync(tag.Id))!;
+        Assert.Equal(("Kept", true), (kept.Name, kept.NeedsReview));
+        Assert.Equal(2 + RefusedNames.Length, (await service.GetTagsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task ATagThatHasSuchAName_CanStillBeSavedMovedApprovedMergedAndIgnored()
+    {
+        using var factory = new TestDbContextFactory();
+        var parent = new Tag { Name = "Play" };
+        var tags = RefusedNames.Select(name => new Tag { Name = name, NeedsReview = true }).ToList();
+        await factory.AddRangeAsync([parent, .. tags]);
+        var service = CreateService(factory);
+
+        foreach (var tag in tags)
+        {
+            Assert.True((await service.ApproveAsync(tag.Id)).Success);
+            Assert.True((await service.SetParentAsync(tag.Id, parent.Id)).Success);
+            Assert.True((await service.RenameAsync(tag.Id, tag.Name)).Success);
+            Assert.Equal(tag.Name, (await service.GetTagItemAsync(tag.Id))!.Name);
+        }
+        Assert.True((await service.RenameAsync(tags[0].Id, "Radio")).Success);
+        Assert.True((await service.MergeAsync(tags[1].Id, tags[2].Id, createReplacementRule: true)).Success);
+        Assert.True((await service.IgnoreAsync(tags[3].Id)).Success);
+    }
+
+    /// <summary>What an import does with a new movie's genres; the names of the tags it ends up with.</summary>
+    private static async Task<List<string>> ImportAsync(TestDbContextFactory factory, string code, params string[] genres)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = new Movie { Code = code };
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync();
+        await TagNormalization.ApplyToMovieAsync(db, movie, genres);
+        return await db.MovieTags.Where(mt => mt.MovieId == movie.Id).Select(mt => mt.Tag.Name).OrderBy(name => name).ToListAsync();
+    }
+
+    [Fact]
+    public async Task CreateTagAsync_AnIgnoredName_ComesOffTheIgnoreList_AndTheNextImportAddsIt()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = CreateService(factory);
+        var old = (await service.CreateTagAsync("Test Genre")).Tag!;
+        await service.IgnoreAsync(old.Id);
+        // An exact entry for another case is for this name, too; one that only contains it isn't.
+        await factory.AddRangeAsync(
+            new IgnoredTag { Value = "TEST GENRE", MatchMode = TagMatchMode.Exact },
+            new IgnoredTag { Value = "Test Genre 2", MatchMode = TagMatchMode.CaseInsensitive });
+        Assert.Empty(await ImportAsync(factory, "ABC-814", "Test Genre"));
+
+        var created = await service.CreateTagAsync("test genre");
+
+        Assert.Equal((true, true, null), (created.Success, created.IgnoreLifted, created.Warning));
+        Assert.Equal(["test genre"], await ImportAsync(factory, "ABC-815", "Test Genre", "Test Genre 2"));
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(["Test Genre 2"], await db.IgnoredTags.Select(i => i.Value).ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreateTagAsync_ASubtag_LiftsTheEntryForItsFullName_AndANameNotIgnoredLiftsNothing()
+    {
+        using var factory = new TestDbContextFactory();
+        var parent = new Tag { Name = "Play" };
+        await factory.AddRangeAsync(parent, new Tag { Name = "Taken" });
+        await factory.AddRangeAsync(
+            new IgnoredTag { Value = "play##radio", MatchMode = TagMatchMode.CaseInsensitive },
+            new IgnoredTag { Value = "Taken", MatchMode = TagMatchMode.CaseInsensitive });
+        var service = CreateService(factory);
+
+        Assert.True((await service.CreateTagAsync("Radio", parent.Id)).IgnoreLifted);
+        Assert.False((await service.CreateTagAsync("Silk", parent.Id)).IgnoreLifted);
+        // Refused, so nothing is created and the entry stays.
+        Assert.False((await service.CreateTagAsync("Taken")).Success);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(["Taken"], await db.IgnoredTags.Select(i => i.Value).ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreateTagAsync_ANameMetadataStillWontAdd_ComesWithAWarning()
+    {
+        using var factory = new TestDbContextFactory();
+        var target = new Tag { Name = "Solo" };
+        await factory.AddAsync(target);
+        await factory.AddRangeAsync(
+            new TagReplacementRule { SourceValue = "Solowork", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = target.Id },
+            new IgnoredTag { Value = "長髪", MatchMode = TagMatchMode.CaseInsensitive });
+        await TestServices.TagRuleService(factory).SetAutoIgnoreNonLatinAsync(true);
+        var service = CreateService(factory);
+
+        var nonLatin = await service.CreateTagAsync("長髪");
+        var replaced = await service.CreateTagAsync("Solowork");
+
+        Assert.Equal((true, "Metadata won't add this tag: names in a non-Latin script are ignored automatically."), (nonLatin.IgnoreLifted, nonLatin.Warning));
+        Assert.Equal((false, "Metadata won't add this tag: a replacement rule turns its name into another tag."), (replaced.IgnoreLifted, replaced.Warning));
+        Assert.Null((await service.CreateTagAsync("Cosplay")).Warning);
+        Assert.Equal(["Cosplay", "Solo"], await ImportAsync(factory, "ABC-816", "長髪", "Solowork", "Cosplay"));
+    }
+
+    /// <summary>Metadata can name a subtag alone or as "Parent##Name". The warning says which of them doesn't add it, and the
+    /// import does just that.</summary>
+    [Theory]
+    [InlineData("Play", "Radio", "Metadata that names this tag without its parent won't add it: a replacement rule turns its name into another tag.", false, true)]
+    [InlineData("Play", "Play##Radio", "Metadata that names this tag together with its parent won't add it: a replacement rule turns its name into another tag.", true, false)]
+    [InlineData("眼鏡", null, "Metadata that names this tag together with its parent won't add it: names in a non-Latin script are ignored automatically.", true, false)]
+    [InlineData("眼鏡", "Radio", "Metadata won't add this tag: a replacement rule turns its name into another tag.", false, false)]
+    public async Task CreateTagAsync_ASubtagBlockedInOneForm_SaysWhichOne(string parentName, string? ruleSource, string warning, bool addedAlone, bool addedWithParent)
+    {
+        using var factory = new TestDbContextFactory();
+        var target = new Tag { Name = "Solo" };
+        var parent = new Tag { Name = parentName };
+        await factory.AddRangeAsync(target, parent);
+        if (ruleSource is not null) await factory.AddAsync(new TagReplacementRule { SourceValue = ruleSource, MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = target.Id });
+        var rules = TestServices.TagRuleService(factory);
+        await rules.SetAutoIgnoreNonLatinAsync(true);
+
+        var created = await CreateService(factory).CreateTagAsync("Radio", parent.Id);
+
+        Assert.Equal(warning, created.Warning);
+        Assert.Equal(addedAlone, (await ImportAsync(factory, "ABC-817", "Radio")).Contains("Radio"));
+        Assert.Equal(addedWithParent, (await ImportAsync(factory, "ABC-818", $"{parentName}##Radio")).Contains("Radio"));
+        // The pass over the library goes by the name with the parent, as the second import did.
+        await rules.ApplyReplacementRulesToLibraryAsync();
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(addedWithParent, await db.MovieTags.AnyAsync(mt => mt.Tag.Name == "Radio"));
+    }
+
     [Fact]
     public async Task RenameAsync_RejectsEmptyName()
     {

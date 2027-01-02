@@ -21,6 +21,10 @@ public interface ISortEditorLookupService
 
     Task<IReadOnlyList<GenreResolution>> ResolveGenresAsync(IEnumerable<string?> names, CancellationToken ct = default);
 
+    /// <summary>Why a typed genre can't be added, or null when it can
+    /// (<see cref="TagNormalization.RefuseGenreAsync"/>).</summary>
+    Task<string?> RefuseGenreAsync(string genre, CancellationToken ct = default);
+
     Task<IReadOnlyList<string>> GetTopTagsAsync(int count, CancellationToken ct = default);
 }
 
@@ -78,6 +82,12 @@ public sealed class SortEditorLookupService(IDbContextFactory<AppDbContext> dbFa
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await TagNormalization.ResolveRawValuesAsync(db, names, ct);
+    }
+
+    public async Task<string?> RefuseGenreAsync(string genre, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await TagNormalization.RefuseGenreAsync(db, genre, ct);
     }
 
     public async Task<IReadOnlyList<string>> GetTopTagsAsync(int count, CancellationToken ct = default)

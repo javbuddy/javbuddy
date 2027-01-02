@@ -57,11 +57,7 @@ public static class TagNormalization
             // and otherwise leaves the save to the caller.
             var context = await LoadContextAsync(db, ct);
             var links = await db.MovieTags.Where(mt => mt.MovieId == movie.Id).ToListAsync(ct);
-            var normalized = (rawGenres ?? StoredGenres(movie, links, context))
-                .Select(v => v?.Trim())
-                .Where(v => !string.IsNullOrEmpty(v))
-                .Select(v => v!)
-                .ToList();
+            var normalized = ImportedNames(rawGenres ?? StoredGenres(movie, links, context), context);
             var before = movie.Id != 0 ? await SnapshotRepointedExclusionsAsync(db, context, [movie.Id], ct) : NoExclusions;
             await ApplyToMovieAsync(db, movie, normalized, context, links, ct);
             await db.SaveChangesAsync(ct);
@@ -134,11 +130,7 @@ public static class TagNormalization
         /// single-movie call always does; otherwise the caller's one save covers it.</summary>
         public async Task ApplyAsync(Movie movie, IEnumerable<string?> rawGenres, CancellationToken ct = default)
         {
-            var normalized = rawGenres
-                .Select(v => v?.Trim())
-                .Where(v => !string.IsNullOrEmpty(v))
-                .Select(v => v!)
-                .ToList();
+            var normalized = ImportedNames(rawGenres, context);
             var before = movie.Id != 0 ? await SnapshotRepointedExclusionsAsync(db, context, [movie.Id], ct) : NoExclusions;
             await TagNormalization.ApplyToMovieAsync(db, movie, normalized, context, existingLinks: null, ct);
             // A tag created for this movie is saved before the next movie, as the single-movie call does: the next
@@ -428,12 +420,71 @@ public static class TagNormalization
         var result = new List<GenreResolution>();
         foreach (var value in rawValues)
         {
-            var raw = value?.Trim();
-            if (string.IsNullOrEmpty(raw)) continue;
-            result.Add(Resolve(raw, context));
+            if (ImportedName(value, context) is not { } name) continue;
+            result.Add(Resolve(name, context) with { Raw = value!.Trim() });
         }
 
         return result;
+    }
+
+    private static List<string> ImportedNames(IEnumerable<string?> values, NormalizationContext context) =>
+        [.. values.Select(value => ImportedName(value, context)).OfType<string>()];
+
+    /// <summary>A genre as the rules and tags are looked up by: trimmed, and with line breaks and control characters turned
+    /// into spaces, unless a rule or tag of today has the name just as it is. Null when nothing is left.</summary>
+    private static string? ImportedName(string? value, NormalizationContext context)
+    {
+        var raw = value?.Trim();
+        if (string.IsNullOrEmpty(raw)) return null;
+        if (TagNames.Clean(raw) == raw || IsUsedAsItIs(raw, context)) return raw;
+
+        var name = TagNames.CleanGenre(raw, part => IsTag(part, context));
+        return name.Length > 0 ? name : null;
+    }
+
+    private static bool IsTag(string name, NormalizationContext context) =>
+        context.KnownTags.Any(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsUsedAsItIs(string raw, NormalizationContext context) =>
+        IsTag(raw, context) || IsIgnored(raw, context) || FindRule(raw, context.Rules) is not null;
+
+    /// <summary>Why a genre somebody typed can't be added to metadata (<see cref="TagNames.RefuseGenre"/>), or null when it
+    /// can: an import would create a tag with a name nobody may give one. One it finds, replaces or drops is fine.</summary>
+    public static async Task<string?> RefuseGenreAsync(AppDbContext db, string genre, CancellationToken ct = default)
+    {
+        var raw = genre.Trim();
+        if (TagNames.RefuseGenre(raw) is null) return null;
+        var context = await LoadContextAsync(db, ct);
+        return IsUsedAsItIs(raw, context) ? null : TagNames.RefuseGenre(raw, part => IsTag(part, context));
+    }
+
+    /// <summary>Stages on <paramref name="db"/> what lets metadata add a tag about to be created: its name, alone or as
+    /// "Parent##Name", comes off the ignore list. Says whether it was on it, and why metadata still won't add the tag, if
+    /// so: the setting that ignores non-Latin names, or a replacement rule for the name. A subtag can be blocked in one of
+    /// the two forms only. Metadata may name it in either; a reapply of the rules to the movies goes by "Parent##Name".
+    /// Needs the catalog lock held until the tag is saved.</summary>
+    internal static async Task<(bool Lifted, string? Warning)> LiftIgnoreAsync(AppDbContext db, string name, string? parentName, CancellationToken ct)
+    {
+        string[] names = [name, QualifiedName(name, parentName)];
+        // In memory, as an import compares them.
+        var lifted = (await db.IgnoredTags.ToListAsync(ct)).Where(i => names.Contains(i.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+        db.IgnoredTags.RemoveRange(lifted);
+
+        var ignoresNonLatin = (await db.TagSettings.ReadSingleRowAsync(ct))?.AutoIgnoreNonLatinTags == true;
+        var rules = await db.TagReplacementRules.AsNoTracking().ToListAsync(ct);
+        var warning = (WhyNotAdded(names[0]), WhyNotAdded(names[1])) switch
+        {
+            (null, null) => null,
+            ({ } why, not null) => $"Metadata won't add this tag: {why}.",
+            ({ } why, null) => $"Metadata that names this tag without its parent won't add it: {why}.",
+            (null, { } why) => $"Metadata that names this tag together with its parent won't add it: {why}.",
+        };
+        return (lifted.Count > 0, warning);
+
+        string? WhyNotAdded(string value) =>
+            ignoresNonLatin && TagScriptDetector.ContainsNonLatinScript(value) ? "names in a non-Latin script are ignored automatically"
+            : FindRule(value, rules) is not null ? "a replacement rule turns its name into another tag"
+            : null;
     }
 
     private static GenreResolution Resolve(string raw, NormalizationContext context)

@@ -155,11 +155,12 @@
     private Task<TagOperationResult> CreateActorTagAsync(string name, int? parentTagId) =>
         ActorTagService.CreateActorTagAsync(name, parentTagId);
 
-    private Task OnActorTagCreatedAsync(Tag tag) => State.RunAsync(async () =>
+    private Task OnActorTagCreatedAsync(TagOperationResult created) => State.RunAsync(async () =>
     {
         showCreateModal = false;
-        State.SetStatus($"Actor tag \"{tag.Name}\" created.", false);
+        State.SetStatus($"Actor tag \"{created.Tag!.Name}\" created.{TagOperationResult.CreatedNotes(created.IgnoreLifted, created.Warning)}", false);
         await State.LoadActorTagsAsync();
+        if (created.IgnoreLifted) await State.LoadIgnoredAsync();
     }, "Could not reload the tags");
 
     private void OpenParentModal(ActorTagListItem tag)

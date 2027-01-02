@@ -41,6 +41,7 @@ public class SortMetadataEditorTests : BunitContext
                 _ => new GenreResolution(n, n, true)
             }).ToList());
         lookup.GetTopTagsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        lookup.RefuseGenreAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
         sortService.GetResultSourcesAsync(default, default!, default).ReturnsForAnyArgs(new JavinizerSourcesResult(true, [], null));
         sortService.GetScrapersAsync(default).ReturnsForAnyArgs(new JavinizerScrapersResult(true, [], null));
         Services.AddSingleton(TimeProvider.System);
@@ -209,6 +210,31 @@ public class SortMetadataEditorTests : BunitContext
             Assert.Null(cut.Find($"label[for={input.Id}]").QuerySelector("button"));
         }
         Assert.Empty(cut.FindAll("label .sme-source-badge"));
+    }
+
+    [Fact]
+    public async Task ATypedGenreNoTagMayBeNamed_IsRefused_ButASubtagAndAnExistingTagAreNot()
+    {
+        var state = Open(new MovieViewDto { Id = "A", Genres = [] });
+        lookup.RefuseGenreAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ci => TagNames.RefuseGenre(ci.Arg<string>(), part => part == "Old › Tag"));
+        var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state));
+        // Each on the renderer's thread, so that no render comes between finding the box and its event.
+        async Task TypeAsync(string genre)
+        {
+            await cut.InvokeAsync(() => cut.Find(".tag-search-input").Input(genre));
+            await cut.InvokeAsync(() => cut.Find(".tag-search-input").KeyDown(Key.Enter));
+        }
+
+        await TypeAsync("Play › Radio");
+        Assert.Equal("A tag's name can't contain \"›\", which stands between a parent tag and its subtag. To make a subtag, write Parent##Name.",
+            cut.Find(".sme-field-warning[role=alert]").TextContent);
+        Assert.Empty(state.EditingMovie!.Genres!);
+
+        await TypeAsync("Play##Radio");
+        await TypeAsync("Play##Old › Tag");
+        Assert.Empty(cut.FindAll(".sme-field-warning[role=alert]"));
+        Assert.Equal(["Play##Radio", "Play##Old › Tag"], state.EditingMovie.Genres!.Select(g => g.Name));
     }
 
     [Fact]

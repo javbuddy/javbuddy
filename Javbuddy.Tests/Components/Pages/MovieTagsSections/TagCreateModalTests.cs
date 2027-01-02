@@ -71,7 +71,7 @@ public class TagCreateModalTests : BunitContext
         Tag? receivedTag = null;
         var cut = Render<TagCreateModal>(p => p
             .Add(x => x.Show, true)
-            .Add(x => x.OnCreated, (Tag tag) => receivedTag = tag));
+            .Add(x => x.OnCreated, (TagOperationResult result) => receivedTag = result.Tag));
 
         cut.Find("#new-tag-name").Input("Cosplay");
         await cut.Find(".btn-primary").ClickAsync(new MouseEventArgs());
@@ -111,7 +111,7 @@ public class TagCreateModalTests : BunitContext
         Tag? receivedTag = null;
         var cut = Render<TagCreateModal>(p => p
             .Add(x => x.Show, true)
-            .Add(x => x.OnCreated, (Tag tag) => receivedTag = tag));
+            .Add(x => x.OnCreated, (TagOperationResult result) => receivedTag = result.Tag));
 
         var input = cut.Find("#new-tag-name");
         input.Input("Cosplay");
@@ -169,7 +169,7 @@ public class TagCreateModalTests : BunitContext
         var cut = Render<TagCreateModal>(p => p
             .Add(x => x.Show, true)
             .Add(x => x.DefaultParentTagId, 5)
-            .Add(x => x.OnCreated, (Tag tag) => receivedTag = tag));
+            .Add(x => x.OnCreated, (TagOperationResult result) => receivedTag = result.Tag));
 
         cut.Find("#new-tag-name").Input("ram");
         await cut.Find(".btn-primary").ClickAsync(new MouseEventArgs());
@@ -195,7 +195,7 @@ public class TagCreateModalTests : BunitContext
         Tag? receivedTag = null;
         var cut = Render<TagCreateModal>(p => p
             .Add(x => x.Show, true)
-            .Add(x => x.OnCreated, (Tag tag) => receivedTag = tag));
+            .Add(x => x.OnCreated, (TagOperationResult result) => receivedTag = result.Tag));
 
         cut.Find("#new-tag-name").Input("ram");
 
@@ -230,7 +230,7 @@ public class TagCreateModalTests : BunitContext
         var cut = Render<TagCreateModal>(p => p
             .Add(x => x.Show, true)
             .Add(x => x.DefaultParentTagId, 5)
-            .Add(x => x.OnCreated, (Tag tag) => receivedTag = tag));
+            .Add(x => x.OnCreated, (TagOperationResult result) => receivedTag = result.Tag));
 
         cut.WaitForAssertion(() => Assert.Equal("Selected parent: Cosplay", cut.Find(".form-text.text-success").TextContent.Trim()));
 
@@ -295,7 +295,7 @@ public class TagCreateModalTests : BunitContext
         tagService.CreateTagAsync("Cosplay", Arg.Any<CancellationToken>()).Returns(TagOperationResult.Ok(new Tag { Id = 3, Name = "Cosplay" }));
         Services.AddSingleton(tagService);
         Tag? created = null;
-        var cut = Render<TagCreateModal>(p => p.Add(x => x.Show, true).Add(x => x.OnCreated, (Tag tag) => created = tag));
+        var cut = Render<TagCreateModal>(p => p.Add(x => x.Show, true).Add(x => x.OnCreated, (TagOperationResult result) => created = result.Tag));
 
         Assert.Equal("Could not load the tags: database is locked", cut.Find(".alert-danger").TextContent);
 

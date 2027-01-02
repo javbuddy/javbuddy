@@ -80,4 +80,16 @@ public class NfoFieldSyncGenreTests
         Assert.Equal(NfoDriftDetector.CanonicalGenres(movie), NfoDriftDetector.ReadNfo(root).Genres.Order(StringComparer.OrdinalIgnoreCase));
         Assert.False(NfoFieldSync.ApplyFieldUpdates(movie, root));
     }
+
+    [Fact]
+    public void GenresThatDifferOnlyInLineBreaks_AreLeftAsTheyAre_UntilAGenreReallyDiffers()
+    {
+        var root = Load("<movie>\n  <genre>Big\n  Hats</genre>\n  <genre>Drama</genre>\n</movie>");
+
+        Assert.False(NfoFieldSync.ApplyFieldUpdates(MovieWithTags("Big Hats", "Drama"), root));
+        Assert.Equal(["Big\n  Hats", "Drama"], root.Elements("genre").Select(e => e.Value));
+
+        Assert.True(NfoFieldSync.ApplyFieldUpdates(MovieWithTags("Big Hats", "Cosplay"), root));
+        Assert.Equal(["Big Hats", "Cosplay"], root.Elements("genre").Select(e => e.Value));
+    }
 }

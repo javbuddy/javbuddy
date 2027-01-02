@@ -245,4 +245,29 @@ public class NfoDriftDetectorTests
         Assert.NotNull(roundTripped);
         Assert.Equal(baseline.ToJson(), roundTripped.ToJson());
     }
+
+    [Fact]
+    public void Evaluate_GenresThatDifferOnlyInLineBreaksOrControlCharacters_AreNoDrift_ButOtherDifferencesAre()
+    {
+        (string Tag, string Genre, bool Same)[] cases =
+        [
+            ("Big Hats", "Big\n  Hats", true),
+            ("Big\nHats", "Big Hats", true),
+            ("Big\nHats", "Big\nHats", true),
+            ("Play##Radio Silk", "Play\n##Radio\tSilk", true),
+            ("Big Hats", "Big  Hats", false),
+            ("Big Hats", "Big\nBoots", false),
+            ("Big Hats", "BigHats", false),
+        ];
+        foreach (var (tag, genre, same) in cases)
+        {
+            var disk = Disk($"<movie><title>Title A</title><plot>Plot A</plot><genre>{genre}</genre></movie>");
+
+            var outcome = NfoDriftDetector.Evaluate(MovieWithTags(tag), disk, baseline: null);
+
+            Assert.Equal(same, outcome.Kind == NfoDriftKind.None);
+            // What the file holds is stored as it is, or an untouched file would read as edited.
+            Assert.Equal([genre], disk.Genres);
+        }
+    }
 }

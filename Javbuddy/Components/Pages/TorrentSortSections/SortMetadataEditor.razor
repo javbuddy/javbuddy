@@ -198,7 +198,11 @@
                 }
             </div>
         }
-        <TagSearchAdd OnAddItem="AddTagAsync" OnAddFreeText="AddGenreTextAsync" />
+        <TagSearchAdd OnAddItem="AddTagAsync" OnAddFreeText="AddTypedGenreAsync" />
+        @if (genreError is not null)
+        {
+            <div class="sme-field-warning" role="alert">@genreError</div>
+        }
     </section>
 
     @if (Review is not null && Result?.Movie is not null)
@@ -302,6 +306,7 @@
     private string? untrackedLast;
     private string? untrackedJapanese;
     private string? untrackedError;
+    private string? genreError;
     private IReadOnlyList<string> palette = [];
     private string? openSourceField;
     private readonly HashSet<string> rescrapeChoice = new(StringComparer.OrdinalIgnoreCase);
@@ -379,8 +384,17 @@
         await RefreshLookupsAfterEditAsync();
     }
 
+    /// <summary>Adds what was typed, unless saving it would create a tag nobody may name so.</summary>
+    private async Task AddTypedGenreAsync(string text)
+    {
+        genreError = null;
+        if (!await UiGuard.RunAsync(async () => genreError = await Lookup.RefuseGenreAsync(text), Logger, e => error = e, LookupFailure)) return;
+        if (genreError is null) await AddGenreTextAsync(text);
+    }
+
     private async Task AddGenreTextAsync(string text)
     {
+        genreError = null;
         Editor.AddGenre(text);
         await RefreshLookupsAfterEditAsync();
     }

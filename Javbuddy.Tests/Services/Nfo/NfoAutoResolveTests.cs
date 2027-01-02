@@ -99,6 +99,33 @@ public sealed class NfoAutoResolveTests : IDisposable
         queue.Received(1).Enqueue(Arg.Is<IReadOnlyCollection<int>>(ids => ids.Single() == id));
     }
 
+    /// <summary>The import turns a line break in a genre into a space; the file keeps it. With the tag from before the import
+    /// did that, the movie has the name with the line break.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AGenreWithALineBreak_IsNoDriftAfterTheImport_AndIsNotRewritten(bool tagHasTheLineBreak)
+    {
+        const string nfo = "<movie>\n  <title>A title</title>\n  <genre>Big\n    Hats</genre>\n  <genre>Play</genre>\n  <genre>Play##Radio\n    Silk</genre>\n</movie>";
+        await File.WriteAllTextAsync(nfoPath, nfo);
+        await factory.AddAsync(new Tag { Name = "Play" });
+        if (tagHasTheLineBreak) await factory.AddAsync(new Tag { Name = "Big\n    Hats" });
+        var id = await ImportAsync();
+
+        await sync.CheckMovieNfoConflictAsync(id);
+
+        var movie = await MovieAsync();
+        Assert.Equal((NfoDriftKind.None, null), (movie.NfoDriftKind, movie.NfoConflictDetails));
+        Assert.Equal($"{(tagHasTheLineBreak ? "Big\n    Hats" : "Big Hats")}, Play##Radio Silk", movie.MetaGenres);
+        Assert.NotEqual(NfoAutoResolveResult.Written, await ResolveAsync(id));
+        Assert.Equal(nfo, await DiskAsync());
+
+        // Another field's change is written without touching the genres.
+        await SetAsync(m => m.MetaTitle = "Another title");
+        Assert.Equal(NfoAutoResolveResult.Written, await ResolveAsync(id));
+        Assert.Equal(nfo.Replace("A title", "Another title", StringComparison.Ordinal), await DiskAsync());
+    }
+
     [Fact]
     public async Task AFileEditedBetweenItsImportAndTheCheck_IsAnOutsideEdit_AndLeftAlone()
     {

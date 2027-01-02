@@ -72,6 +72,29 @@ public sealed class TagEditInterleavingTests
         Assert.Equal(await expected.TextsAsync(), await library.TextsAsync());
     }
 
+    /// <summary>Creating a tag deletes the ignore entry for its name, which fails when somebody else deleted it since it was
+    /// read. So a change of the list waits for the create.</summary>
+    [Fact]
+    public async Task AChangeOfTheIgnoreList_WaitsForTheCatalogLock()
+    {
+        using var factory = new TestDbContextFactory();
+        var ignored = new IgnoredTag { Value = "Sample", MatchMode = TagMatchMode.CaseInsensitive };
+        await factory.AddAsync(ignored);
+        var rules = TestServices.TagRuleService(factory);
+        Task removing, adding;
+        using (await TagNormalization.LockCatalogAsync(default))
+        {
+            removing = rules.RemoveIgnoredTagAsync(ignored.Id);
+            adding = rules.AddIgnoredTagAsync("Trailer", TagMatchMode.CaseInsensitive);
+            Assert.False(removing.IsCompleted);
+            Assert.False(adding.IsCompleted);
+        }
+
+        await Task.WhenAll(removing, adding);
+
+        Assert.Equal(["Trailer"], (await rules.GetIgnoredTagsAsync()).Select(i => i.Value));
+    }
+
     [Fact]
     public async Task ARename_SavesAChunkAtATime_AndOtherWritersGetInBetween()
     {

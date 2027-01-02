@@ -57,7 +57,9 @@ public sealed record ActorAliasItem(int Id, string Name);
 
 /// <summary>A tag (actor tags aren't listed). <c>label</c> is "Parent › Name" for a subtag. <c>movieCount</c> counts
 /// the movies that have it, themselves or through a clip (its subtags don't count), <c>sceneCount</c> the scenes;
-/// <c>needsReview</c> marks one metadata added that hasn't been approved yet.</summary>
+/// <c>needsReview</c> marks one metadata added that hasn't been approved yet. Only the answer to creating a tag has the
+/// last two: <c>ignoreLifted</c> true when its name was on the ignore list and was taken off it, and <c>warning</c> when
+/// metadata still won't add the tag, with the reason.</summary>
 public sealed record TagItem(
     int Id,
     string Name,
@@ -68,7 +70,9 @@ public sealed record TagItem(
     int SceneCount,
     int SubtagCount,
     bool NeedsReview,
-    DateTime AddedAt);
+    DateTime AddedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IgnoreLifted = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Warning = null);
 
 /// <summary>An actor tag: one for an actor within a movie or clip. <c>label</c> is "Parent › Name" for a subtag.
 /// <c>movieCount</c> counts the movies carrying it directly on an actor, in the movie or in one of its clips, each

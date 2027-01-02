@@ -1040,6 +1040,44 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.StartsWith("Invalid arguments:", Text(clearName));
     }
 
+    [Fact]
+    public async Task CreateAndUpdateTag_RefuseASeparatorOrControlCharacter_PointingToParentTagId()
+    {
+        var tag = await SeedAsync(new Tag { Name = "Mcpname Kept" });
+        await using var client = await ConnectAsync(factory);
+
+        foreach (var name in new[] { "Mcpname##Sub", "Mcpname › Sub", "Mcpname\nSub", "Mcpname\u0007Sub" })
+        {
+            string[] errors =
+            [
+                Text(await CallAsync(client, "create_tag", new() { ["name"] = name })),
+                Text(await CallAsync(client, "update_tag", new() { ["tagId"] = tag.Id, ["name"] = name })),
+            ];
+
+            Assert.All(errors, error =>
+            {
+                Assert.StartsWith("Invalid arguments:", error);
+                Assert.Contains("A tag's name can't contain", error);
+                Assert.Equal(name.Contains("##") || name.Contains('›'), error.Contains("parentTagId"));
+                Assert.DoesNotContain('\u0007', error);
+                Assert.DoesNotContain("Sub", error);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task CreateTag_AnIgnoredName_SaysThatTheIgnoreIsLifted()
+    {
+        await SeedAsync(new IgnoredTag { Value = "Mcpignore Back", MatchMode = TagMatchMode.CaseInsensitive });
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "create_tag", new() { ["name"] = "Mcpignore Back" });
+        var created = Structured(result);
+
+        Assert.True(created.GetProperty("ignoreLifted").GetBoolean());
+        Assert.Equal($"Created Mcpignore Back (id {created.GetProperty("id").GetInt32()}). Its name was on the ignore list and has been taken off it.", Text(result));
+    }
+
     private async Task<int> SeedActorPhotoAsync(int actorId)
     {
         await using var scope = factory.Services.CreateAsyncScope();

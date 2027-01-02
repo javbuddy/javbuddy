@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.Tags;
 
 namespace Javbuddy.Services.Nfo;
 
@@ -391,7 +392,7 @@ public static class NfoDriftDetector
         // are something the user adds in Javbuddy, so a file that predates them (or never had any) must show the
         // difference, and NfoFieldSync creates the elements when it is resolved.
         if (db.Genres.Count > 0
-            && !new HashSet<string>(db.Genres, StringComparer.OrdinalIgnoreCase).SetEquals(disk.Genres))
+            && !TagNames.AreSameGenres(db.Genres, disk.Genres))
         {
             var nfoDisplay = disk.Genres.Count > 0 ? string.Join(", ", disk.Genres) : "(none)";
             drifts.Add((NfoField.Genres, $"Genres: .nfo has '{nfoDisplay}', canonical is '{string.Join(", ", db.Genres)}'"));

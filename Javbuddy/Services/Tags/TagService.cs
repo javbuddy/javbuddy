@@ -24,6 +24,17 @@ public sealed record TagOperationResult(bool Success, string? ErrorMessage = nul
     /// <summary>Set when the change was refused because the movie was changed elsewhere since it was read.</summary>
     public bool IsConflict { get; init; }
 
+    /// <summary>Set when the tag was created and its name came off the ignore list.</summary>
+    public bool IgnoreLifted { get; init; }
+
+    /// <summary>Set when the tag was created but metadata still won't add it: why.</summary>
+    public string? Warning { get; init; }
+
+    /// <summary><see cref="IgnoreLifted"/> and <see cref="Warning"/> as sentences to put after "Tag created.", with a space
+    /// before each; empty when there's nothing to add.</summary>
+    public static string CreatedNotes(bool ignoreLifted, string? warning) =>
+        $"{(ignoreLifted ? " Its name was on the ignore list and has been taken off it." : "")}{(warning is null ? "" : $" {warning}")}";
+
     public static TagOperationResult Ok(Tag tag) => new(true, null, tag);
     public static TagOperationResult Fail(string error) => new(false, error, null);
     public static TagOperationResult Duplicate(int existingTagId, string error) => new(false, error, null) { DuplicateOfId = existingTagId };
@@ -79,8 +90,15 @@ public interface ITagService
     /// an actor tag (which the list leaves out).</summary>
     Task<TagListItem?> GetTagItemAsync(int id, CancellationToken ct = default);
     Task<TagOperationResult> CreateTagAsync(string name, CancellationToken ct = default);
+
+    /// <summary>Adds an approved tag, and takes its name off the ignore list
+    /// (<see cref="TagOperationResult.IgnoreLifted"/>). A name <see cref="TagNames.Refuse"/> has a reason against is
+    /// refused.</summary>
     Task<TagOperationResult> CreateTagAsync(string name, int? parentTagId, CancellationToken ct = default);
     Task<TagOperationResult> SetParentAsync(int tagId, int? parentTagId, CancellationToken ct = default);
+
+    /// <summary>Renames the tag and approves it. A new name <see cref="TagNames.Refuse"/> has a reason against is refused;
+    /// the name the tag already has never is.</summary>
     Task<TagOperationResult> RenameAsync(int tagId, string newName, CancellationToken ct = default);
     Task<IReadOnlyList<TagMergeCandidate>> GetMergeCandidatesAsync(int sourceTagId, string? search = null, CancellationToken ct = default);
     Task<TagOperationResult> MergeAsync(int sourceTagId, int targetTagId, bool createReplacementRule = false, CancellationToken ct = default);
@@ -265,6 +283,10 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         {
             return TagOperationResult.Fail("Tag name cannot exceed 200 characters.");
         }
+        if (TagNames.Refuse(trimmed) is { } refusal)
+        {
+            return TagOperationResult.Fail(refusal);
+        }
 
         using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -274,9 +296,10 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             return TagOperationResult.Duplicate(duplicateId, $"A tag named \"{trimmed}\" already exists.");
         }
 
+        Tag? parent = null;
         if (parentTagId.HasValue)
         {
-            var parent = await db.Tags.FirstOrDefaultAsync(t => t.Id == parentTagId.Value, ct);
+            parent = await db.Tags.FirstOrDefaultAsync(t => t.Id == parentTagId.Value, ct);
             if (parent is null)
             {
                 return TagOperationResult.Fail("Parent tag not found.");
@@ -302,6 +325,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             NeedsReview = false,
             CreatedAt = timeProvider.GetUtcNow().UtcDateTime
         };
+        var (ignoreLifted, warning) = await TagNormalization.LiftIgnoreAsync(db, trimmed, parent?.Name, ct);
 
         try
         {
@@ -313,7 +337,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             return await DuplicateNameAsync(db, trimmed, exceptTagId: null, ct);
         }
 
-        return TagOperationResult.Ok(tag);
+        return TagOperationResult.Ok(tag) with { IgnoreLifted = ignoreLifted, Warning = warning };
     }
 
     public async Task<TagOperationResult> SetParentAsync(int tagId, int? parentTagId, CancellationToken ct = default)
@@ -390,15 +414,19 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-        if (await FindNamedAsync(db, trimmed, exceptTagId: tagId, ct) is { } duplicateId)
-        {
-            return TagOperationResult.Duplicate(duplicateId, $"A tag named \"{trimmed}\" already exists.");
-        }
-
         var tag = await db.Tags.Include(t => t.Subtags).FirstOrDefaultAsync(t => t.Id == tagId, ct);
         if (tag is null)
         {
             return TagOperationResult.Fail("Tag not found.");
+        }
+        // Before the duplicate check, whose message repeats the name.
+        if (trimmed != tag.Name && TagNames.Refuse(trimmed) is { } refusal)
+        {
+            return TagOperationResult.Fail(refusal);
+        }
+        if (await FindNamedAsync(db, trimmed, exceptTagId: tagId, ct) is { } duplicateId)
+        {
+            return TagOperationResult.Duplicate(duplicateId, $"A tag named \"{trimmed}\" already exists.");
         }
 
         var allAffectedTagIds = new List<int> { tagId };

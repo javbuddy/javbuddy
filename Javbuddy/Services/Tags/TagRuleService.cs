@@ -123,6 +123,8 @@ public sealed class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, Cl
             return OperationResult.Fail("Value cannot exceed 200 characters.");
         }
 
+        // Creating a tag takes its name off this list (TagNormalization.LiftIgnoreAsync).
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         // See AddReplacementRuleAsync.
@@ -149,6 +151,7 @@ public sealed class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, Cl
 
     public async Task RemoveIgnoredTagAsync(int id, CancellationToken ct = default)
     {
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var ignored = await db.IgnoredTags.FindAsync([id], ct);
         if (ignored is null) return;
