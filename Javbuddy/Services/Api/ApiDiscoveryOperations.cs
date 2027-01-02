@@ -32,7 +32,7 @@ public static class ApiDiscoveryOperations
             ? ApiOutcome.Ok(ApiMappers.ToDiscoverCandidate(view))
             : CandidateNotFound(candidateId);
 
-    /// <summary>Adds the candidate to the library as wanted, unless the library already tracks it: the service's
+    /// <summary>Adds the candidate to the library, unless the library already tracks it: the service's
     /// outcome says which (the release leaves the Discover list either way).</summary>
     public static async Task<ApiOutcome<MovieAddOutcome>> AddAsync(int candidateId, IMovieDiscoveryService discovery, CancellationToken ct)
     {

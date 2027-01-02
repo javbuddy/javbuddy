@@ -138,10 +138,7 @@ public sealed class MovieRescanService(
                     {
                         var wasMissing = movie.Status == MovieStatus.Missing;
 
-                        if (movie.LocalFileSizeBytes > 0 || movie.MediaVideoFileName is not null)
-                        {
-                            movie.Status = MovieStatus.Got;
-                        }
+                        MovieFlags.MarkGotWithVideo(movie);
 
                         // Canonical metadata rules: Javbuddy has absolute authority, with
                         // one exception: a Missing movie's descriptive metadata may only ever have

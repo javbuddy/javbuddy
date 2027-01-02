@@ -270,7 +270,7 @@ else
 
         var result = await TorrentGrabService.GrabAsync(movie, release);
         return (result, outcome.Existing is null
-            ? $"Added {movie.Code} to library and grabbed \"{release.Title}\"."
+            ? $"Added {movie.Code} to library and grabbed \"{release.Title}\".{(movie.Status == MovieStatus.Got ? " The movie is Got, because its files are already in the library." : "")}"
             : $"Grabbed \"{release.Title}\" for {movie.Code}.");
     });
 

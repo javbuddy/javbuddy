@@ -86,12 +86,12 @@ Some things have no tool, so you do them in the web UI:
 - A write says what it really changed:
   - `bulk_update_movies` gives `changed`, `addedTagIds` and `removedTagIds` for each movie. Sending the `addedTagIds` as `removeTagIds` undoes the adding. Tags taken off can only be added again once they are approved, and then no longer pass down to the movie's clips.
   - `apply_movie_metadata` lists the fields that changed (`applied`) and the others (`unchanged`). A field the fetch has nothing for keeps its value.
-  - `add_movie` and `add_discovery_candidate` say whether metadata was found and where (`metadataFound`, `metadataSource`, `metadataError`), and `rescan_movie` why javinizer-go wasn't asked (`metadataSkipped`).
+  - `add_movie` and `add_discovery_candidate` add a movie as `wanted`, or as `got` when its library folder already has a video of it. They say which, and whether metadata was found and where (`metadataFound`, `metadataSource`, `metadataError`), and `rescan_movie` why javinizer-go wasn't asked (`metadataSkipped`).
   - `add_actor` and `add_actor_alias` say how many movies they linked (`linkedMovies`). When another actor has the name, as their name or an alias, the error has that actor's id. Adding a deleted actor again makes a new one: the movies that still credit the name are linked again, but the old profile, aliases and photos are gone.
   - `ignore_tags` says which tags it skipped and why, `untag_movie` whether the movie's clips still carry the tag (`stillFromClips`), and `reset_actor_portrait` whether there was a portrait to remove (`changed`).
   - `set_movie_status` warns when a movie without files is set to `got`, because a library rescan sets it back to wanted unless it finds the movie's folder or can't read the library.
   - `grab_release` gives the download's id (`downloadId`). It also has a `warning` when the title names another movie, or when the movie was already owned or downloading. It sends the release all the same, because titles are often wrong and you may want a second version.
-  - `take_over_torrent` says whether the movie was newly added (`added`). When the torrent was already sorted, it says so, and `sortedAt` is set. When the torrent already follows a download of another movie than the code's, a `warning` names that movie and nothing is changed. A pack counts for each of its movies, but not for one that was left out of the sort.
+  - `take_over_torrent` says whether the movie was newly added (`added`), and its first line whether as `wanted` or `got`. When the torrent was already sorted, it says so, and `sortedAt` is set. When the torrent already follows a download of another movie than the code's, a `warning` names that movie and nothing is changed. A pack counts for each of its movies, but not for one that was left out of the sort.
 - `lookup_movie` and adding a movie can differ: a lookup asks the imported r18.dev dump first and then javinizer-go, while adding reads the movie's library folder first and then asks javinizer-go.
 - Errors come back to the assistant as tool errors with a plain message, with server paths removed. The message also names what the error points at, such as the id of the album or tag a name clashes with ("(albumId 12)") or the invalid arguments.
 
@@ -150,7 +150,7 @@ In Claude Code, the prompt is `/mcp__javbuddy__upload_actor_photos`, if you name
 
 | Tool | What it does | Access |
 |---|---|---|
-| `add_movie` | Add a movie to the library by release code, as wanted, and look up its metadata. | write |
+| `add_movie` | Add a movie to the library by release code and look up its metadata. | write |
 | `set_movie_status` | Set a movie's status: got (owned) or wanted. | write |
 | `set_movie_favorite` | Set whether a movie is a favorite. | write |
 | `tag_movie` | Give a movie a tag, by tagId or by the exact name of an existing approved tag. | write |
@@ -180,7 +180,7 @@ In Claude Code, the prompt is `/mcp__javbuddy__upload_actor_photos`, if you name
 | `get_catalog_release` | Everything the imported r18.dev catalog has on one release, its library status as check_codes gives it, and the other releases of its series. | read |
 | `list_discovery_candidates` | New releases found on studio sites, awaiting a decision (Movies > Discover), newest first, one page at a time. | read |
 | `get_discovery_candidate` | Everything known about one discovered release, whatever its status (new, dismissed or added): its gallery, its actresses with their pages, when it was first seen. | read |
-| `add_discovery_candidate` | Add a discovered release to the library as wanted, and look up its metadata. | write |
+| `add_discovery_candidate` | Add a discovered release to the library and look up its metadata. | write |
 | `dismiss_discovery_candidate` | Dismiss a discovered release, so it leaves the Discover list and later scans don't bring it back. | write |
 
 ### Changing actors and tags

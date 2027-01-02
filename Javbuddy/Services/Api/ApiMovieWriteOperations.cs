@@ -73,7 +73,7 @@ public static class ApiMovieWriteOperations
         (await matcher.MatchAsync(text, ct)).Tracked is { } tracked
         && (CodeNormalization.IsOneDigitCode(text) || CodeNormalization.Normalize(tracked.Code) == CodeNormalization.Normalize(text));
 
-    /// <summary>Adds <paramref name="code"/> as wanted, unless the library already tracks it (matched as
+    /// <summary>Adds <paramref name="code"/>, unless the library already tracks it (matched as
     /// /movies/status matches): the service's outcome says which.</summary>
     public static async Task<ApiOutcome<MovieAddOutcome>> AddAsync(string? code, IMovieAddService adds, ILibraryCodeMatcher matcher, CancellationToken ct)
     {

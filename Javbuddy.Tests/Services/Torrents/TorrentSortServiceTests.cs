@@ -11,6 +11,7 @@ using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Services.VrMerge;
+using Javbuddy.Tests.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -2347,6 +2348,32 @@ public sealed class TorrentSortServiceTests : IDisposable
         Assert.All(db.TorrentDownloadMovies, m => Assert.NotNull(m.SortedAt));
         Assert.Contains(db.TorrentDownloadMovies, m => m.MovieId == added.Id);
         Assert.Single(db.QueuedSorts);
+    }
+
+    /// <summary>The movie's folder is there by then, so the add already makes it Got.</summary>
+    [Fact]
+    public async Task OrganizeAsync_AnUntrackedMovieOfAPack_IsGotOnceAdded_AndTheDownloadIsDone()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder("XYZ-789"), "XYZ-789.mp4"), "video");
+        var (movieId, torrentId) = await SetUpPackAsync(factory, PackMovie("ABC-123"), PackMovie("XYZ-789"), PackMovie("unknown"));
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, "ABC-123", "XYZ-789", "unknown");
+        var adds = MovieAddServiceTests.CreateService(factory, localLibraryClient: TestLocalLibrary.Over(factory, root.Path));
+        MovieAddOutcome? outcome = null;
+        var movieAdd = Substitute.For<IMovieAddService>();
+        movieAdd.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, new Movie { Id = movieId, Code = "ABC-123" }));
+        movieAdd.AddIfNotTrackedAsync("XYZ-789", Arg.Any<CancellationToken>()).Returns(async _ => outcome = await adds.AddIfNotTrackedAsync("XYZ-789"));
+
+        var result = await CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile, movieAdd: movieAdd).OrganizeAsync(torrentId, "/media", "job-1").WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(MovieStatus.Got, outcome!.Added!.Movie.Status);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(MovieStatus.Got, (await db.Movies.FindAsync(outcome.Added.Movie.Id))!.Status);
+        Assert.NotNull((await db.TorrentDownloads.FindAsync(torrentId))!.SortedAt);
+        Assert.All(db.TorrentDownloadMovies, m => Assert.NotNull(m.SortedAt));
     }
 
     [Theory]

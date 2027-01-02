@@ -19,8 +19,8 @@ public static class MovieWriteApiEndpoints
         var movies = api.MapGroup("/movies").WithTags("Movies");
 
         movies.MapPost("", AddAsync)
-            .WithSummary("Add a movie by code as wanted, looking up its metadata (local library, then javinizer-go)")
-            .WithDescription("A code the library already tracks, matched as in /movies/status, is a 409 whose movieId and matchedCode name the movie. The movie gets the code in its standard form (hrbp511 becomes HRBP-511), so read it from the answer. Other text that isn't a release code is a 400. A movie added without metadata is still added; metadataFound, metadataSource and metadataError say what was found.")
+            .WithSummary("Add a movie by code, looking up its metadata (local library, then javinizer-go)")
+            .WithDescription("The movie is added as wanted, or as got when its library folder already has a video of it. A code the library already tracks, matched as in /movies/status, is a 409 whose movieId and matchedCode name the movie. The movie gets the code in its standard form (hrbp511 becomes HRBP-511), so read it from the answer. Other text that isn't a release code is a 400. A movie added without metadata is still added; metadataFound, metadataSource and metadataError say what was found.")
             .Produces<MovieDetail>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);

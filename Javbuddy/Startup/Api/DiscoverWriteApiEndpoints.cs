@@ -13,7 +13,7 @@ public static class DiscoverWriteApiEndpoints
         var discover = api.MapGroup("/discover").WithTags("Discovery");
 
         discover.MapPost("/{candidateId:int}/add", AddAsync)
-            .WithSummary("Add a discovered release to the library as wanted, looking up its metadata")
+            .WithSummary("Add a discovered release to the library, looking up its metadata")
             .WithDescription("As POST /movies, falling back to what the studio's site listed when no metadata source has the release yet. A code the library already tracks is a 409 whose movieId and matchedCode name the movie; the release then leaves the Discover list.")
             .Produces<MovieDetail>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status404NotFound)

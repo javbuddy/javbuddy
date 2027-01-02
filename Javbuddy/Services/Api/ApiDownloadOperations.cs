@@ -383,7 +383,7 @@ public static class ApiDownloadOperations
     }
 
     /// <summary>Takes a finished qBittorrent torrent over for the movie <paramref name="code"/> names (matched as in
-    /// /movies/status; an untracked code is added as wanted, as add_movie does), so it can be sorted.
+    /// /movies/status; an untracked code is added, as add_movie does), so it can be sorted.
     /// qBittorrent is only read. A torrent already followed answers its existing download, also when that is sorted, with a
     /// warning when it doesn't have the movie.</summary>
     public static async Task<ApiOutcome<TorrentTakeover>> TakeOverAsync(
@@ -442,7 +442,7 @@ public static class ApiDownloadOperations
             };
         }
 
-        if (!result.AlreadyFollowed) return ApiOutcome.Ok((ApiMappers.ToTorrentTakeover(download, result.MovieAdded, null), new FollowedMovies(true)));
+        if (!result.AlreadyFollowed) return ApiOutcome.Ok((ApiMappers.ToTorrentTakeover(download, result.MovieAdded, null), new FollowedMovies(true) { AddedAsGot = result.AddedAsGot }));
 
         var (warning, movies) = CheckMovies(download, result.Movies, validCode.Value, (await matcher.MatchAsync(validCode.Value, ct)).Tracked);
         return ApiOutcome.Ok((ApiMappers.ToTorrentTakeover(download, false, warning), movies));
@@ -476,5 +476,9 @@ public static class ApiDownloadOperations
 
     /// <summary>The movies of a download that a takeover answers. <paramref name="HasOwn"/>: the movie it was grabbed for wasn't
     /// left out of the sort. <paramref name="PackCode"/> is the movie asked for when that is another one of a pack.</summary>
-    public readonly record struct FollowedMovies(bool HasOwn, string? PackCode = null, int? PackMovieId = null, bool PackSorted = false);
+    public readonly record struct FollowedMovies(bool HasOwn, string? PackCode = null, int? PackMovieId = null, bool PackSorted = false)
+    {
+        /// <summary>The movie was newly added, as got.</summary>
+        public bool AddedAsGot { get; init; }
+    }
 }

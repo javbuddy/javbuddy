@@ -265,13 +265,16 @@ public sealed class UnreadableNfoTests : IDisposable
         jellyfin.LookupMovieAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaServerLookupResult(true, [], null));
         var notifier = TestServices.MovieChangeNotifier();
         var matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
-        var add = new MovieAddService(factory, jellyfin, library, library, library, javinizer, notifier, matcher, MovieAddServiceTests.NoDump(), new MovieAddLock(), NullLogger<MovieAddService>.Instance, TimeProvider.System);
+        var add = new MovieAddService(factory, jellyfin, library, library, library, nfoSync, javinizer, notifier, matcher, MovieAddServiceTests.NoDump(), new MovieAddLock(), NullLogger<MovieAddService>.Instance, TimeProvider.System);
 
         using (AddFolder("malformed"))
         {
             var result = (await add.AddIfNotTrackedAsync("ABC-123")).Added!;
             Assert.Equal((false, true), (result.MetadataFound, result.NfoUnreadable));
             Assert.Contains("isn't valid XML", result.MetadataError);
+            // The video is there, whatever the .nfo is like.
+            var movie = await LoadAsync();
+            Assert.Equal((MovieStatus.Got, NfoDriftKind.Unreadable), (movie.Status, movie.NfoDriftKind));
         }
         await File.WriteAllTextAsync(NfoPath, UnreadableNfo.Valid);
         await RunLibraryRescanAsync();

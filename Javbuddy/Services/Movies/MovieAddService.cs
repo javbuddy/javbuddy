@@ -3,6 +3,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Playback;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Tags;
@@ -17,7 +18,7 @@ public enum MovieMetadataSource
     Javinizer,
 }
 
-/// <summary>The movie added. <see cref="NfoUnreadable"/>: its folder has an .nfo that couldn't be read, and
+/// <summary>The movie added, Got when its files are in the library already. <see cref="NfoUnreadable"/>: its folder has an .nfo that couldn't be read, and
 /// <see cref="MetadataError"/> says why; javinizer-go wasn't asked then.</summary>
 public sealed record MovieAddResult(Movie Movie, bool MetadataFound, string? MetadataError, bool NfoUnreadable = false)
 {
@@ -38,7 +39,8 @@ public sealed record MovieAddOutcome(MovieAddResult? Added, Movie? Existing)
 public interface IMovieAddService
 {
     /// <summary>Adds a new Missing movie by code and looks it up: media server link (never marks it Got), then metadata
-    /// from the local library first, falling back to javinizer-go. When the library already tracks a movie the code
+    /// from the local library first, falling back to javinizer-go. When its library folder has a video, it becomes Got as it
+    /// would at the next rescan. When the library already tracks a movie the code
     /// matches the way codes match everywhere else (<see cref="ILibraryCodeMatcher"/>: exact, then ignoring zero-padding
     /// and distributor prefixes), nothing is added and that movie is returned, also when it is being added at the same moment.
     /// A code only in the delete history is added.
@@ -56,6 +58,7 @@ public sealed class MovieAddService(
     ILocalLibraryClient localLibraryClient,
     ILibraryFolderResolver folderResolver,
     IMovieLocalRefreshService localRefresh,
+    INfoSyncService nfoSync,
     IJavinizerClient javinizerClient,
     MovieChangeNotifier movieChangeNotifier,
     ILibraryCodeMatcher codeMatcher,
@@ -202,10 +205,11 @@ public sealed class MovieAddService(
                 {
                     logger.LogInformation("Syncing the files of {Code} after adding it: {Message}", code, sync.ErrorMessage);
                 }
+                await MarkGotWhenFilesFoundAsync(movie, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogWarning(ex, "Syncing the files of {Code} after adding it failed", code);
+                logger.LogWarning(ex, "Syncing the files of {Code} after adding it, or marking it Got, failed", code);
             }
             return local.Metadata.NfoReadError is { } error
                 ? new MovieAddResult(movie, false, error, NfoUnreadable: true)
@@ -225,6 +229,28 @@ public sealed class MovieAddService(
         }
 
         return new MovieAddResult(movie, false, scrapeResult.ErrorMessage);
+    }
+
+    /// <summary>Marks the movie just added Got when the sync found its files, and records what a rescan does for a Got
+    /// movie.</summary>
+    private async Task MarkGotWhenFilesFoundAsync(Movie movie, CancellationToken ct)
+    {
+        var status = movie.Status;
+        await UpdateAsync(movie.Id, async (db, tracked) =>
+        {
+            // The lookup filled in the video's name and size before the sync, so they say nothing about one that failed.
+            // The file rows are the sync's own.
+            if (await db.MovieFiles.AnyAsync(f => f.MovieId == tracked.Id, ct)) MovieFlags.MarkGotWithVideo(tracked);
+            status = tracked.Status;
+        }, ct);
+        // Only once it is saved: callers go by the returned movie.
+        movie.Status = status;
+        if (status != MovieStatus.Got) return;
+
+        // The matcher's snapshot has the movie as Missing.
+        movieChangeNotifier.NotifyChanged();
+        await localRefresh.RefreshFolderStateAsync(movie.Id, ct);
+        await nfoSync.CheckMovieNfoConflictAsync(movie.Id, ct);
     }
 
     /// <summary>Changes and saves the movie just added, unless it was deleted meanwhile; redone when it was changed

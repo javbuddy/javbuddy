@@ -1,14 +1,18 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.MediaServer;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.R18Dev;
+using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -34,7 +38,8 @@ public class MovieAddServiceTests
         MovieChangeNotifier? notifier = null,
         ILibraryCodeMatcher? matcher = null,
         IR18DevDumpStore? dump = null,
-        MovieAddLock? addLock = null)
+        MovieAddLock? addLock = null,
+        INfoSyncService? nfoSync = null)
     {
         if (jellyfinClient is null)
         {
@@ -59,7 +64,7 @@ public class MovieAddServiceTests
 
         notifier ??= TestServices.MovieChangeNotifier();
         matcher ??= new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
-        return new MovieAddService(factory, jellyfinClient, localLibraryClient, localLibraryClient, localLibraryClient, javinizerClient, notifier, matcher,
+        return new MovieAddService(factory, jellyfinClient, localLibraryClient, localLibraryClient, localLibraryClient, nfoSync ?? Substitute.For<INfoSyncService>(), javinizerClient, notifier, matcher,
             dump ?? NoDump(), addLock ?? new MovieAddLock(), NullLogger<MovieAddService>.Instance, TimeProvider.System);
     }
 
@@ -428,5 +433,168 @@ public class MovieAddServiceTests
         var added = (await CreateService(factory, dump: dump).AddIfNotTrackedAsync("hrbp511")).Added!;
 
         Assert.Equal("HRBP-511", added.Movie.Code);
+    }
+
+    /// <summary>The library over a temp folder, with a video prober that reads 90 minutes or nothing.</summary>
+    private static TestLocalLibrary LibraryIn(TestDbContextFactory factory, TempDirectory root, bool videoReadable = true)
+    {
+        var prober = Substitute.For<IMediaInfoProber>();
+        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(videoReadable ? new MediaProbeResult { Success = true, DurationSeconds = 5400 } : new MediaProbeResult { Success = false, ErrorMessage = "no video stream" });
+        return TestLocalLibrary.Over(factory, root.Path, prober);
+    }
+
+    private static MovieRescanService Rescan(TestDbContextFactory factory, TestLocalLibrary library, INfoSyncService nfoSync) =>
+        new(factory, library, library, library, library, StandIns.NoJavinizer(), Substitute.For<IJellyfinClient>(), nfoSync, Substitute.For<ITrickplayTrigger>(),
+            TestServices.MovieChangeNotifier(), NullLogger<MovieRescanService>.Instance, TestServices.TaskActivityTracker(), TimeProvider.System);
+
+    /// <summary>A rescan right after the add has to agree with it.</summary>
+    [Theory]
+    [InlineData("ABC-123.mp4", true, MovieStatus.Got)]
+    [InlineData("ABC-123.mp4", false, MovieStatus.Got)] // a video that can't be read is still one
+    [InlineData("ABC-123.nfo", true, MovieStatus.Missing)]
+    [InlineData("ABC-123-trailer.mp4", true, MovieStatus.Missing)]
+    [InlineData("ABC-123.repairing.mp4", true, MovieStatus.Missing)]
+    [InlineData("extras/interview.mp4", true, MovieStatus.Missing)]
+    public async Task AddIfNotTrackedAsync_TheMoviesFolderExists_IsGotOnlyWithAVideo_LikeARescan(string file, bool videoReadable, MovieStatus expected)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var path = Path.Combine(root.AddMovieFolder("ABC-123"), file);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, file.EndsWith(".nfo", StringComparison.Ordinal) ? "<movie><title>From the file</title></movie>" : "video");
+        var library = LibraryIn(factory, root, videoReadable);
+
+        var added = (await CreateService(factory, localLibraryClient: library).AddIfNotTrackedAsync("ABC-123")).Added!;
+
+        Assert.Equal(expected, added.Movie.Status);
+        await using (var db = await factory.CreateDbContextAsync()) Assert.Equal(expected, (await db.Movies.SingleAsync()).Status);
+        Assert.True((await Rescan(factory, library, Substitute.For<INfoSyncService>()).RescanAsync(added.Movie.Id)).Success);
+        await using (var db = await factory.CreateDbContextAsync()) Assert.Equal(expected, (await db.Movies.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_AMovieThatIsGotAtOnce_IsAsARescanWouldLeaveIt()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder("ABC-123");
+        await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.mp4"), "video");
+        await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.nfo"), "<movie><title>From the file</title><runtime>90</runtime><genre>Drama</genre><actor><name>Sample Actor</name></actor></movie>");
+        await File.WriteAllTextAsync(Path.Combine(folder, "fanart.jpg"), "image");
+        var library = LibraryIn(factory, root);
+        var nfoSync = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System, Substitute.For<INfoAutoResolveQueue>());
+        async Task<object> StateAsync()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var m = await db.Movies.Include(m => m.MovieFiles).AsSingleQuery().SingleAsync();
+            return (
+                (m.Status, m.MetaTitle, m.MetaGenres, m.MetaRuntimeMinutes, m.MetaSourceName),
+                (m.FileCount, m.LocalFileSizeBytes, m.MediaVideoFileName, m.FileAddedAt, m.LocalRootPath, Files: m.MovieFiles.Count),
+                (m.MediaImagesSignature, m.MediaNfoLastWriteUtc, m.NfoImportedLastWriteUtc),
+                (m.NfoDriftKind, m.NfoBaselineJson, m.NfoBaselineLastWriteUtc, m.NfoBaselineSize));
+        }
+
+        var added = (await CreateService(factory, localLibraryClient: library, nfoSync: nfoSync).AddIfNotTrackedAsync("ABC-123")).Added!;
+        var afterAdd = await StateAsync();
+        Assert.True((await Rescan(factory, library, nfoSync).RescanAsync(added.Movie.Id)).Success);
+
+        Assert.Equal(await StateAsync(), afterAdd);
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = await db.Movies.SingleAsync();
+        Assert.Equal((MovieStatus.Got, NfoDriftKind.None), (movie.Status, movie.NfoDriftKind));
+        Assert.NotNull(movie.NfoBaselineJson);
+        Assert.NotNull(movie.MediaImagesSignature);
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_TheStatusCantBeSaved_ReturnsTheMovieAsItIsStored()
+    {
+        using var factory = new TestDbContextFactory(new FailSavingGotInterceptor());
+        using var root = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder("ABC-123"), "ABC-123.mp4"), "video");
+
+        var added = (await CreateService(factory, localLibraryClient: LibraryIn(factory, root)).AddIfNotTrackedAsync("ABC-123")).Added!;
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.True(await db.MovieFiles.AnyAsync());
+        Assert.Equal(MovieStatus.Missing, (await db.Movies.SingleAsync()).Status);
+        Assert.Equal(MovieStatus.Missing, added.Movie.Status);
+    }
+
+    private sealed class FailSavingGotInterceptor : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            eventData.Context!.ChangeTracker.Entries<Movie>().Any(e => e.Entity.Status == MovieStatus.Got)
+                ? throw new IOException("The disk is full.")
+                : ValueTask.FromResult(result);
+    }
+
+    /// <summary>The lookup stores the video's name and size before the sync, which mustn't pass for files that were synced.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddIfNotTrackedAsync_TheFileSyncFails_StaysWanted(bool throws)
+    {
+        using var factory = new TestDbContextFactory();
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new LocalLookupResult(true, "/media/ABC-123", new LocalMovieMetadata { Title = "Local Title", VideoFileName = "ABC-123.mp4", VideoFileSizeBytes = 5 }, null));
+        library.RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(_ => throws ? throw new IOException("The drive is gone.") : new OperationResult(false, "Could not read the video file."));
+
+        var added = (await CreateService(factory, localLibraryClient: library).AddIfNotTrackedAsync("ABC-123")).Added!;
+
+        Assert.Equal((true, MovieStatus.Missing), (added.MetadataFound, added.Movie.Status));
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(MovieStatus.Missing, (await db.Movies.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_TheFolderCantBeRead_StaysWanted()
+    {
+        using var factory = new TestDbContextFactory();
+        var library = StandIns.NoLocalLibrary();
+        library.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new LocalLookupResult(false, null, null, "unreadable", FolderUnreadable: true));
+
+        var added = (await CreateService(factory, localLibraryClient: library).AddIfNotTrackedAsync("ABC-123")).Added!;
+
+        Assert.Equal(MovieStatus.Missing, added.Movie.Status);
+        await library.DidNotReceiveWithAnyArgs().RefreshMediaInfoOnlyAsync(default, default);
+    }
+
+    /// <summary>The files and the status are there, so what fails afterwards doesn't undo them.</summary>
+    [Fact]
+    public async Task AddIfNotTrackedAsync_TheNfoCheckFails_TheMovieIsStillGot()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder("ABC-123"), "ABC-123.mp4"), "video");
+        var nfoSync = Substitute.For<INfoSyncService>();
+        nfoSync.CheckMovieNfoConflictAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns<ActorNfoConflictCheckResult>(_ => throw new IOException("gone"));
+
+        var added = (await CreateService(factory, localLibraryClient: LibraryIn(factory, root), nfoSync: nfoSync).AddIfNotTrackedAsync("ABC-123")).Added!;
+
+        Assert.Equal(MovieStatus.Got, added.Movie.Status);
+    }
+
+    /// <summary>The page that added it and the next check of the code both go by the new status.</summary>
+    [Fact]
+    public async Task AddIfNotTrackedAsync_AMovieThatIsGotAtOnce_IsGotForTheCodeMatcherToo()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder("ABC-123"), "ABC-123.mp4"), "video");
+        var notifier = TestServices.MovieChangeNotifier();
+        var matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
+        // Reads the library again at each change, as an open page does.
+        var seen = new List<MovieStatus?>();
+        notifier.Changed += () => seen.Add(matcher.MatchAsync("ABC-123").GetAwaiter().GetResult().Tracked?.Status);
+
+        await CreateService(factory, localLibraryClient: LibraryIn(factory, root), notifier: notifier, matcher: matcher).AddIfNotTrackedAsync("abc123");
+
+        Assert.Equal([MovieStatus.Missing, MovieStatus.Got], seen);
+        Assert.Equal(MovieStatus.Got, (await matcher.MatchAsync("ABC-123")).Tracked?.Status);
     }
 }
