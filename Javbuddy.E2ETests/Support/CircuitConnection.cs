@@ -3,8 +3,8 @@ using Microsoft.Playwright;
 
 namespace Javbuddy.E2ETests.Support;
 
-/// <summary>Sits between a page and the server's SignalR socket, to lose the connection at a chosen moment or to slow
-/// it down. Attach it before the page is opened.</summary>
+/// <summary>Sits between a page and the server's SignalR socket, to lose the connection at a chosen moment, to slow
+/// it down or to hold back what the server sends. Attach it before the page is opened.</summary>
 public sealed class CircuitConnection
 {
     private readonly List<(IWebSocketRoute Page, IWebSocketRoute Server)> sockets = [];
@@ -98,7 +98,9 @@ public sealed class CircuitConnection
     /// <see cref="ReleaseReplies"/>. The task completes once the server has made that call.</summary>
     public Task HoldRepliesFromCall(string function)
     {
-        // MessagePack puts a short text's length in front of it, so "bind" doesn't match "bindEscape".
+        // MessagePack puts a short text's length in front of it, so "bind" doesn't match "bindEscape". A longer one's is
+        // written differently.
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(function.Length, 31);
         var call = new Call([(byte)(0xa0 | function.Length), .. Encoding.UTF8.GetBytes(function)], new(TaskCreationOptions.RunContinuationsAsynchronously));
         firstHeld = call;
         return call.Sent.Task.WaitAsync(TimeSpan.FromSeconds(20));

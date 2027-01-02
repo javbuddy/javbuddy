@@ -79,7 +79,7 @@ In `Javbuddy.E2ETests/Support/PlaywrightExtensions.cs`:
 - `button.ClickUntilVisibleAsync(expected)`: clicks, and clicks again if `expected` doesn't appear. It doesn't fail by itself, so assert afterwards.
 - `page.AssertNoBlazorErrorAsync()`: checks that no unhandled exception has broken the circuit (`#blazor-error-ui`).
 
-`CircuitConnection` (`Support/CircuitConnection.cs`) drops or slows the SignalR connection; attach it before opening the page. See `Flows/VirtualizedGridReconnectTests.cs`.
+`CircuitConnection` (`Support/CircuitConnection.cs`) drops or slows the SignalR connection, or holds back what the server sends from a given JS call on; attach it before opening the page. See `Flows/VirtualizedGridReconnectTests.cs`.
 
 ## Waiting
 

@@ -21,6 +21,7 @@ public sealed class LeavingWhileAScriptStartsFlowTests
 
     [Theory]
     [InlineData("/system/status", "bind")]
+    [InlineData("/system/backups", "Blazor._internal.InputFile.init")]
     [InlineData("/system/wrapped/2020", "bind")]
     [InlineData("/settings/automatic-sorting", "guardUnsaved")]
     [InlineData("/activity/queue", "keepFocus")]
