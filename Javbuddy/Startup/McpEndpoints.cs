@@ -154,6 +154,17 @@ public static class McpEndpoints
         }
     }
 
+    /// <summary>Has <see cref="McpOriginFilter"/> check every request to <c>/mcp</c>, whatever its method. Call it after the
+    /// forwarded headers are applied and before authentication, so a request with another origin gets the same answer with a right
+    /// key, a wrong one and none, and can't fill the log with wrong keys.</summary>
+    public static void UseMcpOriginFilter(this WebApplication app)
+    {
+        // Off, /mcp answers 404 to everyone.
+        if (!McpEnvConfig.IsEnabled(app.Configuration)) return;
+
+        app.UseWhen(context => IsMcpRequest(context.Request), mcp => mcp.UseMiddleware<McpOriginFilter>());
+    }
+
     public static void MapMcpEndpoints(this WebApplication app)
     {
         if (!McpEnvConfig.IsEnabled(app.Configuration)) return;

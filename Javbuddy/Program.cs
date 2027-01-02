@@ -120,6 +120,9 @@ if (!app.Environment.IsDevelopment())
     app.UseWhen(context => !ApiEndpoints.IsApiRequest(context.Request), other => other.UseBareBadRequests());
 }
 
+// A request to /mcp with the Origin of another address gets a 403, before its key is looked at.
+app.UseMcpOriginFilter();
+
 // Only the public API's routes ask for authentication (the "Api" policy on /api/v1, the "Mcp" policy on /mcp); there's
 // no default scheme or fallback policy, so every other route stays anonymous as before.
 app.UseAuthentication();

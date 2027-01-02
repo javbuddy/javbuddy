@@ -395,6 +395,8 @@ An [MCP](https://modelcontextprotocol.io) server at `/mcp`, so an AI assistant s
 
 The client has to support remote MCP servers over **streamable HTTP** and has to send the key as a header of its own, `X-Api-Key: <key>`. One that can't send a custom header but takes a bearer token works too: Javbuddy also accepts `Authorization: Bearer <key>`. There's no OAuth sign-in, and a client that can only start local (stdio) servers can't connect by itself. The server is stateless: one endpoint, no session to keep.
 
+**The `Origin` header.** Web pages send the address they are on in this header, and some browser extensions and desktop apps send one of their own, such as `null` or `app://…`. When it is there, `/mcp` only accepts Javbuddy's own address and answers anything else with a 403, whatever the key. This protects against a website that tries to use Javbuddy through your browser. Scheme, host and port all have to match the address Javbuddy was asked on, so for a web page behind a reverse proxy it needs the [forwarded headers](reverse-proxy.md#requirements). A request without the header is let through. There is no setting to allow other addresses. Javbuddy logs a warning for each of the first 20 different refusals, with the origin and the address it was asked on.
+
 In the examples, replace `<host>` with your address (**System > Status** shows it) and give the client `Mcp__Key`, not `Api__Key` (see the warning above). Javbuddy has to be reachable from where the client runs.
 
 **Claude Code** ([documentation](https://code.claude.com/docs/en/mcp)):
