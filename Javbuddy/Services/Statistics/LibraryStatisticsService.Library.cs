@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Statistics;
@@ -71,7 +72,11 @@ public sealed partial class LibraryStatisticsService
             MonthStat.FillGaps(since, MonthStat.PerMonth(added, at => at, _ => 0, timeProvider.LocalTimeZone)),
             await local.CountAsync(ct),
             new TopMakers(
-                await TopNamesAsync(movies.Select(m => m.MetaStudio), ct),
+                // Counted as the studio filter matches them, since each opens it: ignoring case.
+                [.. (await MovieFilterValues.LoadStudiosAsync(db, null, ct))
+                    .Where(s => !string.IsNullOrWhiteSpace(s.Value))
+                    .Take(TopCount)
+                    .Select(s => new StatRow(s.Value, s.MovieCount))],
                 await TopNamesAsync(movies.Select(m => m.MetaLabel), ct),
                 await TopNamesAsync(movies.Select(m => m.MetaSeries), ct),
                 await TopNamesAsync(movies.Select(m => m.MetaDirector), ct)),
@@ -88,7 +93,7 @@ public sealed partial class LibraryStatisticsService
             ]);
     }
 
-    // Spelled exactly, as the studio filter matches them. Ranked here and not in SQL, where text sorts differently per provider.
+    // Spelled exactly, as the label, series and director filters match them. Ranked here and not in SQL, where text sorts differently per provider.
     private static async Task<IReadOnlyList<StatRow>> TopNamesAsync(IQueryable<string?> names, CancellationToken ct) =>
         [.. (await names
                 .Where(n => n != null)

@@ -73,11 +73,14 @@ public class ApiMovieMappersTests
             VrType = "SBS",
             ContentType = MovieContentType.Uncensored,
             FileCount = 2,
+            LocalFileSizeBytes = 4_831_838_208,
+            MetaRuntimeMinutes = 118,
+            NfoDriftKind = NfoDriftKind.BothChanged,
             MetaSourceName = "nfo",
             PosterVersion = "123",
         };
 
-        var summary = ApiMappers.ToMovieSummary(movie);
+        var summary = ApiMappers.ToMovieSummary(movie, new HashSet<string> { "UNC-001" });
         var json = JsonSerializer.Serialize(summary, WebJson);
 
         Assert.Equal(new DateOnly(2024, 5, 1), summary.ReleaseDate);
@@ -88,6 +91,7 @@ public class ApiMovieMappersTests
         Assert.Contains("\"contentType\":\"uncensored\"", json);
         Assert.Contains("\"status\":\"got\"", json);
         Assert.Contains("\"versionCount\":2", json);
+        Assert.Contains("\"sizeBytes\":4831838208,\"runtimeMinutes\":118,\"nfoDrift\":\"bothChanged\",\"isDownloading\":false", json);
     }
 
     [Fact]
@@ -271,6 +275,8 @@ public class ApiMovieMappersTests
             Features: [FeatureFilter.Favorites, FeatureFilter.Vr],
             ContentTypes: [ContentTypeFilter.Decensored],
             NfoDrift: [NfoDriftFilter.ExternalEdit],
+            ReleasedFrom: "2024-05-01",
+            ReleasedTo: "2024-05-31",
             Counts: new CountsFilter(Scenes: new NumberRange(1, null)),
             Ranges: new RangesFilter(ReleaseYear: new NumberRange(2020, 2021), FileSizeGib: new NumberRange(4, 8)),
             ActorAttributes: new ActorAttributesFilter(
@@ -285,6 +291,7 @@ public class ApiMovieMappersTests
         Assert.Equal([MovieFeatureFilterOption.Favorites, MovieFeatureFilterOption.Vr], filter.Features!);
         Assert.Equal([MovieContentType.Decensored], filter.ContentTypes!);
         Assert.Equal([NfoDriftKind.ExternalEdit], filter.NfoDriftKinds!);
+        Assert.Equal((new DateOnly(2024, 5, 1), new DateOnly(2024, 5, 31)), (filter.ReleasedFrom, filter.ReleasedTo));
         Assert.Equal(new IntRange(1, null), filter.Counts!.Scenes);
         Assert.False(filter.Counts.Highlights.IsSet);
         Assert.Equal(new IntRange(2020, 2021), filter.Ranges!.ReleaseYear);

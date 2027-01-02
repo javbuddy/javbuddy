@@ -93,6 +93,22 @@ public sealed partial class OpenApiInputLimitsTests(ApiAppFactory factory) : ICl
         Assert.Contains(parameters, p => p.Schema["maximum"] is not null);
     }
 
+    [Fact]
+    public async Task ReleaseDateParameters_AreDates_InTheOneFormTheDocumentNames()
+    {
+        var dates = (await QueryParametersAsync()).Where(p => p.Name is "releasedFrom" or "releasedTo").ToList();
+
+        Assert.Equal(2, dates.Count);
+        foreach (var parameter in dates)
+        {
+            Assert.Equal("date", (string?)parameter.Schema["format"]);
+            Assert.False(await IsRefusedAsync(parameter, "2024-05-01"), $"{parameter} refuses a date");
+            Assert.True(await IsRefusedAsync(parameter, "05/01/2024"), $"{parameter} takes another form of a date");
+        }
+        var body = (await DocumentAsync())["components"]!["schemas"]!["MovieQueryFilter"]!["properties"]!;
+        Assert.Equal(("date", "date"), ((string?)body["releasedFrom"]!["format"], (string?)body["releasedTo"]!["format"]));
+    }
+
     private async Task<string> AnswerAsync(QueryParameter parameter, string query)
     {
         using var response = await client.GetAsync($"{RouteParameter().Replace(parameter.Path, "1")}?{parameter.RequiredQuery}{query}");

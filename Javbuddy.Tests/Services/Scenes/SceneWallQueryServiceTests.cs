@@ -158,6 +158,19 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         Assert.Equal(["Moodyz", "S1"], options.Studios);
     }
 
+    [Fact]
+    public async Task Studio_IgnoresCase_AndIsOfferedOnce_AsTheMoviesPageSpellsIt()
+    {
+        await SeedAsync();
+        // Most movies say MOODYZ, though only one with "moodyz" and the seeded "Moodyz" have scenes.
+        var other = new Movie { Code = "MID-001", MetaStudio = "moodyz", MediaDurationSeconds = 3600 };
+        await factory.AddRangeAsync(other, new Movie { Code = "MID-002", MetaStudio = "MOODYZ" }, new Movie { Code = "MID-003", MetaStudio = "MOODYZ" });
+        await scenes.AddSceneAsync(other.Id, 0, null, null);
+
+        Assert.Equal(["MOODYZ", "S1"], (await wall.GetOptionsAsync()).Studios);
+        Assert.Equal(["MID-001/Scene 1", "NEW-001/Scene 1"], (await TitlesAsync(new SceneWallFilter(Studios: ["MOODYZ"]))).Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [InlineData("MIH-006 If You Want", "MIH-006", "If You Want")]
     [InlineData("mih-006 - If You Want", "MIH-006", "If You Want")]

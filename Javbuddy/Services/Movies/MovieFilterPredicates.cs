@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Playback;
@@ -74,12 +75,32 @@ public static class MovieFilterPredicates
             (flat && m.VrType == null && m.LocalFileSizeBytes != null));
     }
 
-    public static IQueryable<Movie> WhereStudios(IQueryable<Movie> query, IReadOnlyCollection<string>? studios) =>
-        studios is { Count: > 0 } ? query.Where(m => m.MetaStudio != null && studios.Contains(m.MetaStudio)) : query;
+    /// <summary>A movie matches when its studio is any of the selected ones: the whole name, ignoring case.</summary>
+    public static IQueryable<Movie> WhereStudios(IQueryable<Movie> query, IReadOnlyCollection<string>? studios)
+    {
+        if (studios is not { Count: > 0 }) return query;
+        if (IsInMemory(query))
+        {
+            var names = studios.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return query.Where(m => m.MetaStudio != null && names.Contains(m.MetaStudio));
+        }
+        return query.Where(m => m.MetaStudio != null && studios.Contains(DbText.NoCase(m.MetaStudio)));
+    }
 
-    /// <summary>No excluded studio; a movie without one stays.</summary>
-    public static IQueryable<Movie> WhereNotStudios(IQueryable<Movie> query, IReadOnlyCollection<string>? excluded) =>
-        excluded is { Count: > 0 } ? query.Where(m => m.MetaStudio == null || !excluded.Contains(m.MetaStudio)) : query;
+    /// <summary>No excluded studio, matched as <see cref="WhereStudios"/> matches them; a movie without one stays.</summary>
+    public static IQueryable<Movie> WhereNotStudios(IQueryable<Movie> query, IReadOnlyCollection<string>? excluded)
+    {
+        if (excluded is not { Count: > 0 }) return query;
+        if (IsInMemory(query))
+        {
+            var names = excluded.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return query.Where(m => m.MetaStudio == null || !names.Contains(m.MetaStudio));
+        }
+        return query.Where(m => m.MetaStudio == null || !excluded.Contains(DbText.NoCase(m.MetaStudio)));
+    }
+
+    // DbText only works inside an EF query.
+    private static bool IsInMemory(IQueryable<Movie> query) => query.Provider is EnumerableQuery;
 
     /// <summary>Actress cup size / measurements / age for a movie: one linked actress must meet every
     /// criterion set. Age is her age on the movie's release date, or on <paramref name="today"/> when it has none.
@@ -286,6 +307,26 @@ public static class MovieFilterPredicates
         return query;
     }
 
+    /// <summary>Released on <paramref name="from"/> or later and on <paramref name="to"/> or earlier, both days included; either
+    /// may be left out. A movie without a release date never matches.</summary>
+    public static IQueryable<Movie> WhereReleased(IQueryable<Movie> query, DateOnly? from, DateOnly? to, bool withoutReleaseDateIndex = false)
+    {
+        if (from is null && to is null) return query;
+
+        // A stored date can have a time of day, so the last day ends where the next one begins. The calendar's last has no next.
+        DateTime? before = to is { } last && last < DateOnly.MaxValue ? last.AddDays(1).ToDateTime(TimeOnly.MinValue) : null;
+        return WhereReleaseDate(query, from?.ToDateTime(TimeOnly.MinValue), before, withoutReleaseDateIndex);
+    }
+
+    private static IQueryable<Movie> WhereReleaseDate(IQueryable<Movie> query, DateTime? from, DateTime? before, bool withoutReleaseDateIndex) =>
+        // An index only serves the bare column, hence the fallback, which never decides anything: undated movies are
+        // out either way. The null check comes last there, as EF drops the fallback once it knows there is a date.
+        withoutReleaseDateIndex
+            ? query.Where(m => (from == null || (m.MetaReleaseDate ?? DateTime.MinValue) >= from)
+                && (before == null || (m.MetaReleaseDate ?? DateTime.MinValue) < before) && m.MetaReleaseDate != null)
+            : query.Where(m => m.MetaReleaseDate != null
+                && (from == null || m.MetaReleaseDate >= from) && (before == null || m.MetaReleaseDate < before));
+
     /// <summary>Each set range must hold (AND across ranges); a movie without the value doesn't match a set range. Cast size
     /// counts the linked (tracked) actors, not unmatched names.</summary>
     public static IQueryable<Movie> WhereRanges(IQueryable<Movie> query, MovieRangeSelection? ranges, bool withoutReleaseDateIndex = false)
@@ -298,13 +339,7 @@ public static class MovieFilterPredicates
             // 9999, so that year or a later one is no upper bound; a year before 1 has no movies.
             DateTime? from = ranges.ReleaseYear.Min is { } y0 ? new DateTime(Math.Clamp(y0, 1, DateTime.MaxValue.Year), 1, 1) : null;
             DateTime? before = ranges.ReleaseYear.Max is { } y1 && y1 < DateTime.MaxValue.Year ? new DateTime(Math.Max(y1, 0) + 1, 1, 1) : null;
-            // An index only serves the bare column, hence the fallback, which never decides anything: undated movies are
-            // out either way. The null check comes last there, as EF drops the fallback once it knows there is a date.
-            query = withoutReleaseDateIndex
-                ? query.Where(m => (from == null || (m.MetaReleaseDate ?? DateTime.MinValue) >= from)
-                    && (before == null || (m.MetaReleaseDate ?? DateTime.MinValue) < before) && m.MetaReleaseDate != null)
-                : query.Where(m => m.MetaReleaseDate != null
-                    && (from == null || m.MetaReleaseDate >= from) && (before == null || m.MetaReleaseDate < before));
+            query = WhereReleaseDate(query, from, before, withoutReleaseDateIndex);
         }
         if (ranges.RuntimeMinutes.IsSet)
         {

@@ -33,6 +33,11 @@ public sealed class ApiLimitsAttribute : Attribute
     public int Max { get; init; } = int.MaxValue;
 }
 
+/// <summary>A text that has to be a date, such as 2024-05-01 (<c>format: date</c>). The parameter stays text because binding
+/// would take other forms of a date too.</summary>
+[AttributeUsage(AttributeTargets.Parameter)]
+public sealed class ApiDateAttribute : Attribute;
+
 /// <summary>The value a parameter or field left out stands for (<c>default</c>). A default that depends on something else
 /// (<c>desc</c>, on the sort) has none.</summary>
 [AttributeUsage(AttributeTargets.Parameter)]

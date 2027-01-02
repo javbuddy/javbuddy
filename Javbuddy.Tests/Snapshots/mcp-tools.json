@@ -5769,7 +5769,37 @@
               "string"
             ]
           },
+          "nfoDrift": {
+            "default": null,
+            "enum": [
+              "any",
+              "bothChanged",
+              "externalEdit",
+              "javbuddyChanged",
+              "none",
+              "unreadable",
+              null
+            ],
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "query": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "releasedFrom": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "releasedTo": {
             "default": null,
             "type": [
               "null",
@@ -5869,11 +5899,24 @@
                 "id": {
                   "type": "integer"
                 },
+                "isDownloading": {
+                  "type": "boolean"
+                },
                 "isFavorite": {
                   "type": "boolean"
                 },
                 "isVr": {
                   "type": "boolean"
+                },
+                "nfoDrift": {
+                  "enum": [
+                    "bothChanged",
+                    "externalEdit",
+                    "javbuddyChanged",
+                    "none",
+                    "unreadable"
+                  ],
+                  "type": "string"
                 },
                 "posterUrl": {
                   "type": [
@@ -5886,6 +5929,18 @@
                   "type": [
                     "null",
                     "string"
+                  ]
+                },
+                "runtimeMinutes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "sizeBytes": {
+                  "type": [
+                    "integer",
+                    "null"
                   ]
                 },
                 "status": {
@@ -5918,10 +5973,14 @@
                 "code",
                 "contentType",
                 "id",
+                "isDownloading",
                 "isFavorite",
                 "isVr",
+                "nfoDrift",
                 "posterUrl",
                 "releaseDate",
+                "runtimeMinutes",
+                "sizeBytes",
                 "status",
                 "studio",
                 "title",

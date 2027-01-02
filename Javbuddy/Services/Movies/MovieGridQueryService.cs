@@ -44,6 +44,9 @@ public sealed record MovieGridFilter(
     [property: JsonIgnore] IReadOnlyCollection<string>? Labels = null,
     [property: JsonIgnore] IReadOnlyCollection<string>? Series = null,
     [property: JsonIgnore] IReadOnlyCollection<string>? Directors = null,
+    // Both days included. Only the API and MCP filter by them.
+    [property: JsonIgnore] DateOnly? ReleasedFrom = null,
+    [property: JsonIgnore] DateOnly? ReleasedTo = null,
     // VrFormat values, with VrFormat.Flat for a video that has none.
     IReadOnlyCollection<string>? VrFormats = null,
     IReadOnlyCollection<string>? ExcludedLibraries = null);
@@ -114,7 +117,7 @@ public interface IMovieGridQueryService
     /// once and again only when the library changes.</summary>
     Task<MovieLibraryOptions> GetLibraryOptionsAsync(CancellationToken ct = default);
 
-    /// <summary>Only the columns the grid renders (and the API's movie summary: studio, release date, content type),
+    /// <summary>Only the columns the grid renders (and the API's movie summary: studio, release date, content type, runtime, drift),
     /// untracked — the window is re-queried on every scroll, so a Movie row's unread text columns would be dead weight.</summary>
     Task<List<Movie>> GetRangeAsync(MovieGridFilter filter, MovieGridSort sort, int skip, int take, CancellationToken ct = default);
 
@@ -149,7 +152,7 @@ public interface IMovieGridQueryService
     Task<List<string>> GetGenreOptionsAsync(CancellationToken ct = default);
 
     /// <summary>Every studio some movie has, with how many movies <see cref="MovieGridFilter.Studios"/> finds for it: most used
-    /// first, then by name. With <paramref name="text"/> only those holding it, ignoring case.</summary>
+    /// first, then by name. Names that differ only in case are one, in the spelling most movies have. With <paramref name="text"/> only those holding it, ignoring case.</summary>
     Task<List<MovieFilterValue>> GetStudioValuesAsync(string? text = null, CancellationToken ct = default);
 
     /// <summary>As <see cref="GetStudioValuesAsync"/>, for <see cref="MovieGridFilter.Genres"/>: a subtag is "Parent##Name", a
@@ -260,7 +263,8 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
             .OrderBy(c => c)
             .ToListAsync(ct);
         var vrTypes = await db.Movies.Where(m => m.VrType != null).Select(m => m.VrType).Distinct().ToListAsync(ct);
-        var studios = await LoadNamesAsync(db.Movies.Select(m => m.MetaStudio), ct);
+        // One spelling for each, as the filter ignores case.
+        var studios = (await MovieFilterValues.LoadStudiosAsync(db, null, ct)).Select(s => s.Value).Order(StringComparer.OrdinalIgnoreCase).ToList();
 
         // Actress attribute options come from actors linked to a movie (an actor with no movies can't match
         // anything), and like the lists above ignore every active filter.
@@ -427,6 +431,8 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
                     VrType = m.VrType,
                     MetaActresses = m.MetaActresses,
                     MetaFetchedAt = m.MetaFetchedAt,
+                    MetaRuntimeMinutes = m.MetaRuntimeMinutes,
+                    NfoDriftKind = m.NfoDriftKind,
                     HasUnmatchedActors = m.HasUnmatchedActors,
                     UnmatchedActorNames = m.UnmatchedActorNames,
                     HasPlaceholderActors = db.Actors.Any(a => a.PlaceholderMovieId == m.Id),
@@ -603,6 +609,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         }
         query = MovieFilterPredicates.WhereCounts(query, filter.Counts);
         query = MovieFilterPredicates.WhereRanges(query, filter.Ranges, withoutReleaseDateIndex);
+        query = MovieFilterPredicates.WhereReleased(query, filter.ReleasedFrom, filter.ReleasedTo, withoutReleaseDateIndex);
         query = WatchedQueries.Where(query, WatchedQueries.Movies(db), never: false, filter.Watched, timeProvider.GetUtcNow().UtcDateTime);
         query = MovieFilterPredicates.WhereNfoDriftKinds(query, filter.NfoDriftKinds);
         if (filter.ActorIds is { Count: > 0 } actorIds)
@@ -656,7 +663,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
 
     private async Task<IQueryable<Movie>> BuildOrderedQueryAsync(AppDbContext db, MovieGridFilter filter, MovieGridSort sort, CancellationToken ct)
     {
-        // SQLite takes any range for a small one, so for a release year filter it would look the movies up by release date
+        // SQLite takes any range for a small one, so for a release year or date filter it would look the movies up by release date
         // and sort them all, rather than walk the date-added index until the page is full. The price: a range that matches
         // less than a page walks every movie. The other sorts have no index of their own to walk, so there the lookup
         // helps, and Postgres knows how many movies a range holds.

@@ -30,6 +30,19 @@ public static class McpMappers
             ["cover"] = m => m.MetaCoverUrl,
         };
 
+    /// <summary>The drifts list_movies' <c>nfoDrift</c> stands for; null, for no filter, when it was left out.</summary>
+    public static IReadOnlyCollection<ApiNfoDrift>? ToApiNfoDrifts(McpNfoDrift? drift) => drift switch
+    {
+        null => null,
+        McpNfoDrift.Any => [.. Enum.GetValues<ApiNfoDrift>().Where(k => k != ApiNfoDrift.None)],
+        McpNfoDrift.None => [ApiNfoDrift.None],
+        McpNfoDrift.JavbuddyChanged => [ApiNfoDrift.JavbuddyChanged],
+        McpNfoDrift.ExternalEdit => [ApiNfoDrift.ExternalEdit],
+        McpNfoDrift.BothChanged => [ApiNfoDrift.BothChanged],
+        McpNfoDrift.Unreadable => [ApiNfoDrift.Unreadable],
+        _ => throw new ArgumentOutOfRangeException(nameof(drift), drift, null),
+    };
+
     public static McpMovieState ToMovieState(MovieDetail movie) => new(
         movie.Id,
         movie.Code,

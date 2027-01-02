@@ -237,7 +237,7 @@ public static class ApiDocsEndpoints
 
     /// <summary>Gives a query parameter or a request field the values, limits and default its
     /// <see cref="ApiValuesAttribute"/>, <see cref="ApiLimitsAttribute"/> and <see cref="ApiDefaultAttribute"/>
-    /// name.</summary>
+    /// name, and the date format of an <see cref="ApiDateAttribute"/>.</summary>
     private sealed class InputLimitsTransformer : IOpenApiSchemaTransformer
     {
         public Task TransformAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
@@ -276,6 +276,10 @@ public static class ApiDocsEndpoints
                 {
                     schema.MaxLength = max;
                 }
+            }
+            if (input.IsDefined(typeof(ApiDateAttribute), false))
+            {
+                schema.Format = "date";
             }
             if (input.GetCustomAttribute<ApiDefaultAttribute>() is { } fallback)
             {

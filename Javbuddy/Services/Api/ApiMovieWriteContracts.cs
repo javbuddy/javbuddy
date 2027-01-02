@@ -142,7 +142,8 @@ public sealed record NfoSyncResult(
 /// <summary>POST /nfo/push: either <c>movieIds</c> or <c>filter</c> (the same filter as /movies/query), not both. Only
 /// movies whose .nfo drifts because Javbuddy changed are written, and with <c>includeExternal</c> also those edited
 /// outside Javbuddy (overwriting those edits; the replaced .nfo is kept in its history). An id in <c>movieIds</c> no movie has is
-/// skipped, though <c>movieCount</c> includes it; an unknown actor or actor tag id in <c>filter</c> is refused.</summary>
+/// skipped, though <c>movieCount</c> includes it; an unknown actor or actor tag id in <c>filter</c> is refused, and so
+/// is a <c>releasedFrom</c> or <c>releasedTo</c> that isn't a date, a blank one included.</summary>
 public sealed record NfoPushRequest([ApiLimits(Min = 1, Max = ApiMovieWriteOperations.MaxBulkMovies)] IReadOnlyList<int>? MovieIds = null, MovieQueryFilter? Filter = null, bool IncludeExternal = false);
 
 /// <summary>POST /nfo/push and GET /nfo/push/{id}: one bulk .nfo push over <c>movieCount</c> movies (for a filter, those

@@ -780,7 +780,7 @@ else
 
         // Likewise a remembered excluded studio or genre no movie has any more: it would exclude nothing, yet still count as
         // an active filter that the menu no longer lists.
-        if (libraryListsLoaded && filters.ExcludedStudios.RemoveWhere(s => !availableStudios.Contains(s))
+        if (libraryListsLoaded && filters.ExcludedStudios.RemoveWhere(s => !availableStudios.Contains(s, StringComparer.OrdinalIgnoreCase))
             + filters.ExcludedGenres.RemoveWhere(g => !availableGenres.Contains(g)) > 0)
         {
             changed = true;

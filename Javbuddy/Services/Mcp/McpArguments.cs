@@ -26,6 +26,19 @@ public enum McpMovieSort
     [JsonStringEnumMemberName("cast")] Cast,
 }
 
+/// <summary>list_movies' <c>nfoDrift</c>: what a movie's own <c>nfoDrift</c> can be (<see cref="ApiNfoDrift"/>), or
+/// <c>any</c> for every kind but none.</summary>
+[JsonConverter(typeof(ApiEnumConverter<McpNfoDrift>))]
+public enum McpNfoDrift
+{
+    [JsonStringEnumMemberName("any")] Any,
+    [JsonStringEnumMemberName("none")] None,
+    [JsonStringEnumMemberName("javbuddyChanged")] JavbuddyChanged,
+    [JsonStringEnumMemberName("externalEdit")] ExternalEdit,
+    [JsonStringEnumMemberName("bothChanged")] BothChanged,
+    [JsonStringEnumMemberName("unreadable")] Unreadable,
+}
+
 /// <summary>find_clips' sorts: the REST <c>sort</c> of GET /clips (<see cref="ApiClipOperations.Sorts"/>).</summary>
 [JsonConverter(typeof(ApiEnumConverter<McpClipSort>))]
 public enum McpClipSort

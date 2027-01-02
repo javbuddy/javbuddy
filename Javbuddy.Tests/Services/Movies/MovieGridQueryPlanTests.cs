@@ -71,6 +71,19 @@ public sealed class MovieGridQueryPlanTests : IDisposable
         }
     }
 
+    [SqliteFact]
+    public async Task AReleaseDateFilter_IsLookedUpLikeAYearOne()
+    {
+        var dates = new MovieGridFilter(ReleasedFrom: new(2010, 1, 1), ReleasedTo: new(2024, 12, 31));
+
+        foreach (var sort in new[] { "release", "added" })
+        {
+            var plan = await PlanAsync(() => service.GetRangeAsync(dates, new MovieGridSort(sort, true, 1), 0, 60));
+            Assert.Equal(await PlanAsync(() => service.GetRangeAsync(Years(2010, 2024), new MovieGridSort(sort, true, 1), 0, 60)), plan);
+            Assert.Equal(sort == "release", plan.Any(step => step.Contains("IX_Movies_MetaReleaseDate_Id", StringComparison.Ordinal)));
+        }
+    }
+
     private static Movie Released(string code, DateTime date) => new() { Code = code, MetaReleaseDate = DateTime.SpecifyKind(date, DateTimeKind.Utc) };
 
     private static MovieGridFilter Years(int? min, int? max) => new(Ranges: new MovieRangeSelection { ReleaseYear = new IntRange(min, max) });

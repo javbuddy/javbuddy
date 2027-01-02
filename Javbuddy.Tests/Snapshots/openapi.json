@@ -3446,6 +3446,20 @@
               }
             ]
           },
+          "releasedFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "releasedTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "resolutions": {
             "items": {
               "enum": [
@@ -3738,11 +3752,17 @@
             "format": "int32",
             "type": "integer"
           },
+          "isDownloading": {
+            "type": "boolean"
+          },
           "isFavorite": {
             "type": "boolean"
           },
           "isVr": {
             "type": "boolean"
+          },
+          "nfoDrift": {
+            "$ref": "#/components/schemas/ApiNfoDrift"
           },
           "posterUrl": {
             "type": [
@@ -3755,6 +3775,20 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "runtimeMinutes": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sizeBytes": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
             ]
           },
           "status": {
@@ -3784,10 +3818,14 @@
           "code",
           "contentType",
           "id",
+          "isDownloading",
           "isFavorite",
           "isVr",
+          "nfoDrift",
           "posterUrl",
           "releaseDate",
+          "runtimeMinutes",
+          "sizeBytes",
           "status",
           "studio",
           "title",
@@ -8679,6 +8717,22 @@
             "in": "query",
             "name": "q",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "releasedFrom",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "releasedTo",
+            "schema": {
+              "format": "date",
               "type": "string"
             }
           },

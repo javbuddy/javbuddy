@@ -82,8 +82,9 @@ public static partial class ApiMappers
         ? new ParseResult(null, null, null, CodeLibraryStatus.Untracked, null)
         : new ParseResult(code, CodeNormalization.Normalize(code), status.MatchedCode, ToCodeLibraryStatus(status.State), status.MovieId);
 
-    /// <summary>From the Movies grid's projection (<see cref="IMovieGridQueryService.GetRangeAsync"/>).</summary>
-    public static MovieSummary ToMovieSummary(Movie movie) => new(
+    /// <summary>From the Movies grid's projection (<see cref="IMovieGridQueryService.GetRangeAsync"/>).
+    /// <paramref name="downloading"/> is what <see cref="LibraryCodeStates.GetDownloadingCodesAsync"/> read for the page.</summary>
+    public static MovieSummary ToMovieSummary(Movie movie, IReadOnlySet<string> downloading) => new(
         movie.Id,
         movie.Code,
         TitleOf(movie),
@@ -94,6 +95,10 @@ public static partial class ApiMappers
         movie.IsVr,
         ToApiContentType(movie.ContentType),
         movie.FileCount,
+        movie.LocalFileSizeBytes,
+        movie.MetaRuntimeMinutes,
+        ToApiNfoDrift(movie.NfoDriftKind),
+        LibraryCodeStates.Of(TrackedMovieRef.From(movie), deleted: false, downloading) == LibraryCodeState.Downloading,
         PosterUrlOf(movie),
         MovieWebUrl(movie.Code));
 
@@ -312,7 +317,9 @@ public static partial class ApiMappers
             ExcludedActorIds: filter.ExcludedActorIds,
             ExcludedActorTagIds: filter.ExcludedActorTagIds,
             ContentTypes: filter.ContentTypes?.Select(ToContentType).ToList(),
-            ExcludedContentTypes: filter.ExcludedContentTypes?.Select(ToContentType).ToList());
+            ExcludedContentTypes: filter.ExcludedContentTypes?.Select(ToContentType).ToList(),
+            ReleasedFrom: ApiMovieOperations.ParseDate(filter.ReleasedFrom),
+            ReleasedTo: ApiMovieOperations.ParseDate(filter.ReleasedTo));
     }
 
     private static MovieResolutionFilterOption ToResolutionOption(ResolutionFilter resolution) => resolution switch
@@ -349,6 +356,17 @@ public static partial class ApiMappers
         ContentTypeFilter.Uncensored => MovieContentType.Uncensored,
         ContentTypeFilter.Decensored => MovieContentType.Decensored,
         _ => MovieContentType.Censored,
+    };
+
+    /// <summary>The other way round from <see cref="ToApiNfoDrift"/>.</summary>
+    public static NfoDriftKind ToNfoDriftKind(ApiNfoDrift drift) => drift switch
+    {
+        ApiNfoDrift.None => NfoDriftKind.None,
+        ApiNfoDrift.JavbuddyChanged => NfoDriftKind.JavbuddyChanged,
+        ApiNfoDrift.ExternalEdit => NfoDriftKind.ExternalEdit,
+        ApiNfoDrift.BothChanged => NfoDriftKind.BothChanged,
+        ApiNfoDrift.Unreadable => NfoDriftKind.Unreadable,
+        _ => throw new ArgumentOutOfRangeException(nameof(drift), drift, null),
     };
 
     private static NfoDriftKind ToNfoDriftKind(NfoDriftFilter drift) => drift switch

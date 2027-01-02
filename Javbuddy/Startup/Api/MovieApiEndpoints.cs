@@ -23,7 +23,7 @@ public static class MovieApiEndpoints
 
         movies.MapGet("", ListAsync)
             .WithSummary("Movies matching the common filters, one page at a time")
-            .WithDescription("A movie's status, here and in the status filter, is wanted or got: it stays wanted while its torrent downloads. /movies/status tells the two apart.")
+            .WithDescription("A movie's status, here and in the status filter, is wanted or got: it stays wanted while its torrent downloads, and isDownloading tells the two apart. For the wanted movies that are already out, send status=wanted, today's date as releasedTo, and sort=release.")
             .Produces<Page<MovieSummary>>()
             .ProducesValidationProblem();
 
@@ -88,11 +88,13 @@ public static class MovieApiEndpoints
 
     /// <param name="status">wanted (one that is downloading included) or got.</param>
     /// <param name="q">Text in the code (hyphens and spaces ignored) or title.</param>
-    /// <param name="studio">An exact studio name (see /movies/options).</param>
+    /// <param name="studio">A studio's whole name, ignoring case (see /movies/options).</param>
     /// <param name="genre">A tag name, or "Parent##Name" for a subtag (send "##" as %23%23; the value of a genreItems entry in /movies/options or a movie is ready to send); a parent also matches its subtags. tagId filters by the tag's id instead.</param>
     /// <param name="actorId">A tracked actor in the cast. An id no actor has is a 400.</param>
     /// <param name="tagId">A tag the movie has, by id (a parent tag also matches its subtags). An id no tag has is a 400.</param>
     /// <param name="favorite">true for favorites only, false for the others. Leave it out for all movies.</param>
+    /// <param name="releasedFrom">Only movies released on this day or later, such as 2024-05-01. A movie without a release date never matches.</param>
+    /// <param name="releasedTo">Only movies released on this day or earlier. Before releasedFrom is a 400.</param>
     /// <param name="sort">added, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
     /// <param name="desc">Descending. Left out, code and status sort ascending (A–Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.</param>
     /// <param name="skip">How many to skip (default 0).</param>
@@ -105,6 +107,8 @@ public static class MovieApiEndpoints
         int? actorId,
         int? tagId,
         bool? favorite,
+        [ApiDate] string? releasedFrom,
+        [ApiDate] string? releasedTo,
         [ApiValues(typeof(ApiMovieOperations), nameof(ApiMovieOperations.SortFields)), ApiDefault(ApiMovieOperations.DefaultSort)] string? sort,
         bool? desc,
         [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip,
@@ -114,7 +118,7 @@ public static class MovieApiEndpoints
         ITagService tags,
         CancellationToken ct) =>
         ApiMovieOperations.ListAsync(
-            new MovieListQuery(status, q, studio, genre, actorId, tagId, favorite, sort, desc, skip, take),
+            new MovieListQuery(status, q, studio, genre, actorId, tagId, favorite, sort, desc, skip, take, releasedFrom, releasedTo),
             grid,
             actors,
             tags,

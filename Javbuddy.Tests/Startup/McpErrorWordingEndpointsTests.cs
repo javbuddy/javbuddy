@@ -452,6 +452,17 @@ public sealed partial class McpErrorWordingEndpointsTests : IClassFixture<McpAll
         Assert.Null(await ReadAsync(db => db.Tags.Where(t => t.Id == own.Id).Select(t => t.ParentTagId).SingleAsync()));
     }
 
+    [Fact]
+    public async Task ABadReleaseDate_IsNamed_WithTheFormADateTakes()
+    {
+        await using var client = await ConnectAsync();
+
+        Assert.Contains("releasedTo must be a date in the form yyyy-mm-dd, such as 2024-05-01.", await RefusedAsync(client, "list_movies", new() { ["releasedTo"] = "05/01/2024" }));
+        Assert.Contains("releasedFrom must be a date in the form yyyy-mm-dd, such as 2024-05-01.", await RefusedAsync(client, "list_movies", new() { ["releasedFrom"] = "2024-02-30" }));
+        Assert.Contains("releasedTo must not be before releasedFrom.", await RefusedAsync(client, "list_movies", new() { ["releasedFrom"] = "2024-05-02", ["releasedTo"] = "2024-05-01" }));
+        await WorksAsync(client, "list_movies", new() { ["releasedFrom"] = "2024-05-01", ["releasedTo"] = "2024-05-01" });
+    }
+
     // ---- names as they are ----
 
     [Fact]
@@ -467,6 +478,7 @@ public sealed partial class McpErrorWordingEndpointsTests : IClassFixture<McpAll
 
         Assert.Contains("No tag is named \"/Rock/Pop\".", await RefusedAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagName"] = "/Rock/Pop" }));
         Assert.Contains("No tag is named \"/Rock/Pop\".", await RefusedAsync(client, "list_movies", new() { ["tagName"] = "/Rock/Pop" }));
+        Assert.Contains("No movie has the studio \"/Rock/Pop\".", await RefusedAsync(client, "list_movies", new() { ["studio"] = "/Rock/Pop" }));
         Assert.Contains("No actor matches \"/A/B\".", await RefusedAsync(client, "get_actor", new() { ["name"] = "/A/B" }));
         Assert.Contains("no movie matching /A/B.", await RefusedAsync(client, "get_movie", new() { ["code"] = "/A/B" }));
         Assert.Contains("the slug \"/a/b\"", await RefusedAsync(client, "run_task", new() { ["slug"] = "/a/b" }));

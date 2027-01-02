@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
@@ -66,15 +67,32 @@ public sealed class ApiFilterOptionsTests : IDisposable
     }
 
     [Fact]
-    public async Task Studios_CountWhatTheFilterFinds_EachSpellingByItself()
+    public async Task Studios_CountWhatTheFilterFinds_InTheSpellingMostMoviesHave()
     {
         await factory.AddRangeAsync(
-            NewMovie("Velvet Orbit"), NewMovie("Velvet Orbit"), NewMovie("velvet orbit"), NewMovie("Northlight"), NewMovie("Northlight"),
+            NewMovie("VELVET ORBIT"), NewMovie("Velvet Orbit"), NewMovie("Velvet Orbit"), NewMovie("velvet orbit"), NewMovie("Northlight"), NewMovie("Northlight"),
             NewMovie("青い鳥"), NewMovie(), NewMovie(""), NewMovie(" "), NewMovie(" Spaced "));
 
         // A studio with a space at either end is left out: list_movies trims what it is given, so it can't find it.
-        Assert.Equal("Northlight 2, Velvet Orbit 2, velvet orbit 1, 青い鳥 1", await TextAsync(FilterOptionKind.Studio));
+        Assert.Equal("Velvet Orbit 4, Northlight 2, 青い鳥 1", await TextAsync(FilterOptionKind.Studio));
         await AssertCountsAreTheFiltersAsync(FilterOptionKind.Studio);
+        // The Filter menu lists the same names, by name.
+        Assert.Equal([" ", " Spaced ", "Northlight", "Velvet Orbit", "青い鳥"], (await grid.GetLibraryOptionsAsync()).Studios);
+    }
+
+    /// <summary>SQLite ignores the case of ASCII letters only and PostgreSQL that of all, so only the latter takes these two
+    /// for one studio. Either way the filter finds what is counted.</summary>
+    [Fact]
+    public async Task Studios_WithLettersOutsideAscii_CountWhatTheFilterFinds()
+    {
+        await factory.AddRangeAsync(NewMovie("Émile"), NewMovie("Émile"), NewMovie("émile"), NewMovie("ÉMILE"), NewMovie("Zeta"), NewMovie("ZETA"), NewMovie("zeta"));
+
+        var values = (await ListAsync(FilterOptionKind.Studio)).Items;
+
+        await AssertCountsAreTheFiltersAsync(FilterOptionKind.Studio);
+        Assert.Equal(7, values.Sum(v => v.MovieCount));
+        Assert.Equal(3, values.Single(v => v.Value == "ZETA").MovieCount);
+        Assert.Equal(TestPostgres.Provider == DatabaseProvider.Postgres ? 4 : 3, values.Single(v => v.Value == "Émile").MovieCount);
     }
 
     [Fact]
@@ -210,19 +228,19 @@ public sealed class ApiFilterOptionsTests : IDisposable
         await factory.AddRangeAsync([.. once.Select(s => NewMovie(s)), NewMovie("Zulu"), NewMovie("Zulu")]);
 
         var paged = new List<string>();
-        for (var skip = 0; skip < 9; skip += 2)
+        for (var skip = 0; skip < 8; skip += 2)
         {
             var page = await ListAsync(FilterOptionKind.Studio, skip: skip, take: 2);
-            Assert.Equal((9, skip, 2), (page.Total, page.Skip, page.Take));
+            Assert.Equal((8, skip, 2), (page.Total, page.Skip, page.Take));
             paged.AddRange(page.Items.Select(o => o.Value));
         }
         var past = await ListAsync(FilterOptionKind.Studio, skip: 50, take: 2);
         var found = await ListAsync(FilterOptionKind.Studio, "et", take: 1);
 
-        // By name ignoring case, and two that differ only in case with the capital first.
-        Assert.Equal(["Zulu", "10", "9", "alpha", "Beta", "beta", "zeta", "_under", "Émile"], paged);
-        Assert.Equal((0, 9), (past.Items.Count, past.Total));
-        Assert.Equal((1, 3), (found.Items.Count, found.Total));
+        // "Beta" and "beta" are one studio, used as often as each other: the capital wins. By name ignoring case after that.
+        Assert.Equal(["Beta", "Zulu", "10", "9", "alpha", "zeta", "_under", "Émile"], paged);
+        Assert.Equal((0, 8), (past.Items.Count, past.Total));
+        Assert.Equal((1, 2), (found.Items.Count, found.Total));
     }
 
     [Theory]

@@ -70,17 +70,20 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "list_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<MovieSummary>))]
-    [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them). Wanted movies (tracked, not owned yet, downloading ones included) are status=wanted; for the oldest release first add sort=release and desc=false (undated ones come last). list_filter_options has the studios and genres to filter by.")]
+    [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them). Wanted movies (tracked, not owned yet, downloading ones included) are status=wanted; for the oldest release first add sort=release and desc=false (undated ones come last). For the wanted movies that are already out, add releasedTo with today's date. list_filter_options has the studios and genres to filter by.")]
     public async Task<CallToolResult> ListMovies(
         [Description("wanted or got.")] ApiMovieStatus? status = null,
         [Description("Text in the code (hyphens and spaces ignored) or title.")] string? query = null,
-        [Description("An exact studio name (a value of list_filter_options).")] string? studio = null,
+        [Description("A studio's whole name, ignoring case (a value of list_filter_options).")] string? studio = null,
         [Description("A genre (a value of list_filter_options): a tag name, or \"Parent##Name\" for a subtag; a parent also matches its subtags.")] string? genre = null,
         [Description("Only movies with this tracked actor in the cast, by id.")] int? actorId = null,
         [Description("Only movies with this tracked actor, by name (instead of actorId).")] string? actorName = null,
         [Description("Only movies with this tag, by id (id in list_tags or list_actor_tags; a parent tag also matches its subtags).")] int? tagId = null,
         [Description("Only movies with this tag, by exact name (instead of tagId; not for an actor tag).")] string? tagName = null,
         [Description("true for favorites only, false for the others; leave out for all movies.")] bool? favorite = null,
+        [Description("Only movies released on this day or later, as 2024-05-01. Undated movies never match.")] string? releasedFrom = null,
+        [Description("Only movies released on this day or earlier, as 2024-05-01. Undated movies never match.")] string? releasedTo = null,
+        [Description("Only movies whose .nfo drift, as last recorded (by a rescan, for example), is this; any is every kind but none.")] McpNfoDrift? nfoDrift = null,
         [Description("added (default), code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast.")] McpMovieSort? sort = null,
         [Description("Descending. Left out, code and status sort ascending (A-Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.")] bool? desc = null,
         [Description("How many to skip (default 0).")] int? skip = null,
@@ -91,8 +94,16 @@ public sealed class McpMovieTools(
         if (!filter.IsSuccess) return McpToolResults.Error(filter.Error);
         return await McpPaging.PageAsync(
             take,
-            t => ApiMovieOperations.ListAsync(
-                new MovieListQuery(McpResolvers.Name(status), query, studio, genre, filter.Value.ActorId, filter.Value.TagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, actors, tags, ct),
+            async t =>
+            {
+                var page = await ApiMovieOperations.ListAsync(
+                    new MovieListQuery(
+                        McpResolvers.Name(status), query, studio, genre, filter.Value.ActorId, filter.Value.TagId, favorite, McpResolvers.Name(sort), desc, skip, t,
+                        releasedFrom, releasedTo, McpMappers.ToApiNfoDrifts(nfoDrift)),
+                    grid, actors, tags, ct);
+                // A studio or genre no movie has finds none, so there is nothing to look up for a page with movies.
+                return page is { IsSuccess: true, Value.Total: 0 } && await McpResolvers.CheckFilterNamesAsync(studio, genre, grid, ct) is { } unknown ? unknown : page;
+            },
             "movie");
     }
 

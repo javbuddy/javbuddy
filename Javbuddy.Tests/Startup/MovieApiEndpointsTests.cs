@@ -209,6 +209,101 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         Assert.Equal(["APIDD-002", "APIDD-003", "APIDD-001"], await CodesAsync("&sort=added&desc=false"));
     }
 
+    [Fact]
+    public async Task List_ReleaseDatesAndStudio_FilterAsTheQueryRouteDoes()
+    {
+        await SeedAsync(db => db.Movies.AddRange(
+            new Movie { Code = "APIRD-001", MetaReleaseDate = new DateTime(2024, 5, 1), MetaStudio = "Date Studio" },
+            new Movie { Code = "APIRD-002", MetaReleaseDate = new DateTime(2024, 5, 2, 23, 59, 0), MetaStudio = "DATE STUDIO" },
+            new Movie { Code = "APIRD-003", MetaReleaseDate = new DateTime(2024, 5, 3), MetaStudio = "Date Studio" },
+            new Movie { Code = "APIRD-004", MetaStudio = "Date Studio" }));
+        var client = factory.CreateApiClient();
+
+        var list = await (await client.GetAsync("/api/v1/movies?studio=date%20studio&releasedFrom=2024-05-01&releasedTo=2024-05-02&sort=release&take=1")).JsonAsync();
+        var query = await (await PostJsonAsync(client, "/api/v1/movies/query",
+            """{"filter":{"studios":["date studio"],"releasedFrom":"2024-05-01","releasedTo":"2024-05-02"},"sort":"release","take":1}""")).JsonAsync();
+        var unknown = await (await client.GetAsync("/api/v1/movies?studio=Nobody%20Has%20This&genre=Nor%20this")).JsonAsync();
+
+        Assert.Equal(2, list.GetProperty("total").GetInt32());
+        Assert.Equal(["APIRD-002"], Codes(list));
+        Assert.Equal(list.GetRawText(), query.GetRawText());
+        // Over MCP this is an error; here it stays an empty list.
+        Assert.Equal(0, unknown.GetProperty("total").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("releasedFrom", "05/01/2024")]
+    [InlineData("releasedFrom", "2024-02-30")]
+    [InlineData("releasedTo", "today")]
+    public async Task ReleaseDate_NotIso_Is400_NamingTheField(string field, string value)
+    {
+        var client = factory.CreateApiClient();
+        var body = $$$"""{"filter":{"{{{field}}}":"{{{value}}}"}}""";
+        const string rule = "must be a date in the form yyyy-mm-dd, such as 2024-05-01.";
+
+        await AssertFieldErrorAsync(await client.GetAsync($"/api/v1/movies?{field}={Uri.EscapeDataString(value)}"), field, $"{field} {rule}");
+        await AssertFieldErrorAsync(await PostJsonAsync(client, "/api/v1/movies/query", body), $"filter.{field}", $"filter.{field} {rule}");
+        await AssertFieldErrorAsync(await PostJsonAsync(client, "/api/v1/nfo/push", body), $"filter.{field}", $"filter.{field} {rule}");
+    }
+
+    [Theory]
+    [InlineData("releasedFrom", "")]
+    [InlineData("releasedTo", " ")]
+    [InlineData("releasedTo", " 2024-05-01 ")]
+    public async Task ReleaseDate_BlankOrPadded_Is400InABody_ThoughAQueryParameterTakesIt(string field, string value)
+    {
+        var client = factory.CreateApiClient();
+        var body = $$$"""{"filter":{"{{{field}}}":"{{{value}}}"}}""";
+        var message = $"filter.{field} must be a date in the form yyyy-mm-dd, such as 2024-05-01.";
+
+        await AssertFieldErrorAsync(await PostJsonAsync(client, "/api/v1/movies/query", body), $"filter.{field}", message);
+        await AssertFieldErrorAsync(await PostJsonAsync(client, "/api/v1/nfo/push", body), $"filter.{field}", message);
+        await (await client.GetAsync($"/api/v1/movies?{field}={Uri.EscapeDataString(value)}")).JsonAsync();
+    }
+
+    [Fact]
+    public async Task ReleaseDates_FromAfterTo_Is400()
+    {
+        var client = factory.CreateApiClient();
+
+        await AssertFieldErrorAsync(
+            await client.GetAsync("/api/v1/movies?releasedFrom=2024-05-02&releasedTo=2024-05-01"), "releasedTo", "releasedTo must not be before releasedFrom.");
+        await AssertFieldErrorAsync(
+            await PostJsonAsync(client, "/api/v1/movies/query", """{"filter":{"releasedFrom":"2024-05-02","releasedTo":"2024-05-01"}}"""),
+            "filter.releasedTo", "filter.releasedTo must not be before filter.releasedFrom.");
+    }
+
+    [Fact]
+    public async Task EveryRouteListingMovies_GivesTheSizeRuntimeDriftAndDownloadState()
+    {
+        var actor = new Actor { FirstName = "SummaryFields" };
+        var got = new Movie { Code = "APISF-001", Status = MovieStatus.Got, LocalFileSizeBytes = 4831838208, MetaRuntimeMinutes = 118, NfoDriftKind = NfoDriftKind.ExternalEdit };
+        var downloading = new Movie { Code = "APISF-002" };
+        await SeedAsync(db =>
+        {
+            db.AddRange(new MovieActor { Movie = got, Actor = actor }, new MovieActor { Movie = downloading, Actor = actor });
+            db.Add(new TorrentDownload { Movie = downloading, MovieCode = "APISF-002", Status = TorrentDownloadStatus.Downloading });
+        });
+        var client = factory.CreateApiClient();
+
+        foreach (var response in new[]
+        {
+            await client.GetAsync("/api/v1/movies?q=APISF&sort=code"),
+            await PostJsonAsync(client, "/api/v1/movies/query", """{"filter":{"q":"APISF"},"sort":"code"}"""),
+            await client.GetAsync($"/api/v1/actors/{actor.Id}/movies?sort=code"),
+        })
+        {
+            var items = (await response.JsonAsync()).GetProperty("items");
+            Assert.Equal(2, items.GetArrayLength());
+            Assert.Equal((4831838208, 118), (items[0].GetProperty("sizeBytes").GetInt64(), items[0].GetProperty("runtimeMinutes").GetInt32()));
+            Assert.Equal(("externalEdit", false), (items[0].GetProperty("nfoDrift").GetString(), items[0].GetProperty("isDownloading").GetBoolean()));
+            // Always there, null without a value.
+            Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (items[1].GetProperty("sizeBytes").ValueKind, items[1].GetProperty("runtimeMinutes").ValueKind));
+            Assert.Equal(("none", true), (items[1].GetProperty("nfoDrift").GetString(), items[1].GetProperty("isDownloading").GetBoolean()));
+            Assert.Equal("wanted", items[1].GetProperty("status").GetString());
+        }
+    }
+
     private static IEnumerable<string?> Codes(JsonElement page) =>
         page.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("code").GetString()).ToList();
 
