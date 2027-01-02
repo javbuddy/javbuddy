@@ -18,8 +18,8 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Startup;
 
-/// <summary>Calls every MCP tool there is over the real app: each read tool once, its structured content
-/// checked against its own output schema, and each write tool once that works and once that is refused. A tool added
+/// <summary>Calls every MCP tool there is over the real app: each read tool once, and each write tool once that works and
+/// once that is refused. Whatever a tool answers is checked against its own output schema. A tool added
 /// without a case here fails <see cref="ReadTools_AnswerWhatTheirOutputSchemaDescribes"/> or
 /// <see cref="WriteTools_WorkAndRefuse"/>, and <see cref="EverySummary_IsOneLine_WithItsNamesCut"/>.</summary>
 public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClassFixture<McpAllToolsAppFactory>
@@ -50,11 +50,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         await using var client = await ConnectAsync();
         var args = ReadArguments(library)[tool];
 
-        var schema = (await client.ListToolsAsync(cancellationToken: CancellationToken.None))
-            .Single(t => t.Name == tool).ProtocolTool.OutputSchema!.Value;
-        var content = Structured(await CallAsync(client, tool, args));
-
-        AssertMatchesSchema(schema, schema, content, tool);
+        Structured(await CallAsync(client, tool, args));
     }
 
     private static Dictionary<string, Dictionary<string, object?>> ReadArguments(Library l) => new()
@@ -104,11 +100,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         await SeedLibraryAsync();
         await using var client = await ConnectAsync();
 
-        var schema = (await client.ListToolsAsync(cancellationToken: CancellationToken.None))
-            .Single(t => t.Name == tool).ProtocolTool.OutputSchema!.Value;
-        var content = Structured(await CallAsync(client, tool, new() { [argument] = value }));
-
-        AssertMatchesSchema(schema, schema, content, tool);
+        Structured(await CallAsync(client, tool, new() { [argument] = value }));
     }
 
     // ---- writes ----
@@ -126,12 +118,9 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         await using var client = await ConnectAsync();
         var test = await WriteCaseAsync(tool, library, client);
 
-        var schema = (await client.ListToolsAsync(cancellationToken: CancellationToken.None))
-            .Single(t => t.Name == tool).ProtocolTool.OutputSchema!.Value;
-        var content = Structured(await CallAsync(client, tool, test.Arguments));
+        Structured(await CallAsync(client, tool, test.Arguments));
         var refused = await CallAsync(client, tool, test.Refused);
 
-        AssertMatchesSchema(schema, schema, content, tool);
         Assert.True(refused.IsError, $"{tool} wasn't refused: {Text(refused)}");
         Assert.StartsWith(test.Message, Text(refused));
     }
@@ -524,6 +513,53 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         Assert.Equal($"Changed nothing: {library.Code} already has the fetched values, or the fetch has none.", Text(second));
     }
 
+    /// <summary>The call itself checks the answer against the schema, which has to allow the null.</summary>
+    [Theory]
+    [InlineData("title")]
+    [InlineData("manualTitle")]
+    [InlineData("originalTitle")]
+    [InlineData("releaseDate")]
+    [InlineData("studio")]
+    [InlineData("label")]
+    [InlineData("series")]
+    [InlineData("director")]
+    [InlineData("description")]
+    public async Task UpdateMovieMetadata_AnswersAClearedFieldWithNull_AsItsOutputSchemaAllows(string field)
+    {
+        var movie = await SeedAsync(new Movie { Code = NextCode() });
+        await using var client = await ConnectAsync();
+        async Task<JsonElement> SaveAsync(string value) =>
+            Structured(await CallAsync(client, "update_movie_metadata", new() { ["movieId"] = movie.Id, [field] = value })).GetProperty("fields").GetProperty(field);
+        var filled = field == "releaseDate" ? "2024-05-01" : "Filled";
+
+        var before = await SaveAsync(filled);
+        var cleared = await SaveAsync("");
+
+        Assert.Equal(filled, before.GetString());
+        Assert.Equal(JsonValueKind.Null, cleared.ValueKind);
+    }
+
+    [Fact]
+    public async Task ApplyMovieMetadata_AnswersAnEmptyFieldWithNull_AsItsOutputSchemaAllows()
+    {
+        var library = await SeedLibraryAsync();
+        ArrangeIntegrations(library.Code);
+        await using var client = await ConnectAsync();
+        Structured(await CallAsync(client, "update_movie_metadata", new() { ["movieId"] = library.MovieId, ["series"] = "Filled" }));
+        Structured(await CallAsync(client, "update_movie_metadata", new() { ["movieId"] = library.MovieId, ["series"] = "" }));
+        var fetch = Structured(await CallAsync(client, "fetch_movie_metadata", new() { ["movieId"] = library.MovieId }));
+
+        // The fetch has no series either, so it stays cleared.
+        var applied = Structured(await CallAsync(client, "apply_movie_metadata", new()
+        {
+            ["fetchId"] = fetch.GetProperty("fetchId").GetString(),
+            ["fields"] = new[] { "studio", "series" },
+        }));
+
+        Assert.Equal("Scraped Studio", applied.GetProperty("fields").GetProperty("studio").GetString());
+        Assert.Equal(JsonValueKind.Null, applied.GetProperty("fields").GetProperty("series").ValueKind);
+    }
+
     [Fact]
     public async Task LinkActor_ThenUnlinkActor_ChangesTheCast()
     {
@@ -740,8 +776,9 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         return await read(db);
     }
 
-    private static async Task<CallToolResult> CallAsync(McpClient client, string tool, Dictionary<string, object?> args) =>
-        await client.CallToolAsync(tool, args, cancellationToken: CancellationToken.None);
+    /// <summary>Every call in this class that works has its structured content checked against the tool's output
+    /// schema.</summary>
+    private static Task<CallToolResult> CallAsync(McpClient client, string tool, Dictionary<string, object?> args) => client.CallCheckedAsync(tool, args);
 
     private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(result.Content[0]).Text;
 
@@ -749,73 +786,5 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
     {
         Assert.True(result.IsError is not true, Text(result));
         return Assert.IsType<JsonElement>(result.StructuredContent);
-    }
-
-    /// <summary>The parts of JSON Schema the SDK writes: type, enum, properties, required, items and $ref. A
-    /// property the schema doesn't name is a mismatch too, unless it has additionalProperties (a dictionary).</summary>
-    private static void AssertMatchesSchema(JsonElement root, JsonElement schema, JsonElement value, string path)
-    {
-        if (schema.ValueKind != JsonValueKind.Object) return;
-        if (schema.TryGetProperty("$ref", out var reference))
-        {
-            var target = reference.GetString()!.Split('/').Skip(1).Aggregate(root, (node, segment) =>
-                node.ValueKind == JsonValueKind.Array ? node[int.Parse(segment, System.Globalization.CultureInfo.InvariantCulture)] : node.GetProperty(segment));
-            AssertMatchesSchema(root, target, value, path);
-            return;
-        }
-
-        if (schema.TryGetProperty("type", out var type))
-        {
-            var allowed = type.ValueKind == JsonValueKind.Array ? type.EnumerateArray().Select(t => t.GetString()) : [type.GetString()];
-            var matches = allowed.Any(t => t switch
-            {
-                "object" => value.ValueKind == JsonValueKind.Object,
-                "array" => value.ValueKind == JsonValueKind.Array,
-                "string" => value.ValueKind == JsonValueKind.String,
-                "integer" => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _),
-                "number" => value.ValueKind == JsonValueKind.Number,
-                "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-                "null" => value.ValueKind == JsonValueKind.Null,
-                _ => false,
-            });
-            Assert.True(matches, $"{path} is {value.ValueKind}, the schema says {type.GetRawText()}");
-        }
-
-        if (schema.TryGetProperty("enum", out var values))
-        {
-            Assert.Contains(value.GetRawText(), values.EnumerateArray().Select(v => v.GetRawText()));
-        }
-
-        if (value.ValueKind == JsonValueKind.Object && schema.TryGetProperty("properties", out var properties))
-        {
-            foreach (var property in value.EnumerateObject())
-            {
-                Assert.True(properties.TryGetProperty(property.Name, out var child), $"{path}.{property.Name} isn't in the output schema");
-                AssertMatchesSchema(root, child, property.Value, $"{path}.{property.Name}");
-            }
-            if (schema.TryGetProperty("required", out var required))
-            {
-                foreach (var name in required.EnumerateArray())
-                {
-                    Assert.True(value.TryGetProperty(name.GetString()!, out _), $"{path}.{name.GetString()} is required but missing");
-                }
-            }
-        }
-        else if (value.ValueKind == JsonValueKind.Object && schema.TryGetProperty("additionalProperties", out var additional))
-        {
-            foreach (var property in value.EnumerateObject())
-            {
-                AssertMatchesSchema(root, additional, property.Value, $"{path}.{property.Name}");
-            }
-        }
-
-        if (value.ValueKind == JsonValueKind.Array && schema.TryGetProperty("items", out var items))
-        {
-            var index = 0;
-            foreach (var item in value.EnumerateArray())
-            {
-                AssertMatchesSchema(root, items, item, $"{path}[{index++}]");
-            }
-        }
     }
 }
