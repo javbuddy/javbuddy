@@ -49,6 +49,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["lookup_movie"] = (true, false, true, true),
             ["get_movie_nfo_status"] = (true, false, true, false),
             ["get_disk_space"] = (true, false, true, false),
+            ["get_library_statistics"] = (true, false, true, false),
             ["list_movies"] = (true, false, true, false),
             ["list_filter_options"] = (true, false, true, false),
             ["get_movie"] = (true, false, true, false),
@@ -463,6 +464,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("get_movie")]
     [InlineData("list_movies")]
     [InlineData("list_filter_options", "kind")]
+    [InlineData("get_library_statistics", "area")]
     [InlineData("list_tasks")]
     [InlineData("list_tags")]
     [InlineData("get_actor_missing_releases")]
@@ -504,6 +506,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("list_movies", "sort", "added", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast")]
     [InlineData("list_movies", "nfoDrift", "any", "none", "javbuddyChanged", "externalEdit", "bothChanged", "unreadable")]
     [InlineData("list_filter_options", "kind", "studio", "genre", "codec")]
+    [InlineData("get_library_statistics", "area", "overview", "storage", "library", "actors", "scenes")]
     [InlineData("find_clips", "kind", "scene", "highlight", "apex")]
     [InlineData("find_clips", "sort", "release", "added")]
     [InlineData("list_tags", "sort", "name", "mostUsed", "leastUsed", "newest")]

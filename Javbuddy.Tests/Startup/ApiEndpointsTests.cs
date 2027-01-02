@@ -440,6 +440,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/tags", "get")]
     [InlineData("/api/v1/tags/{id}", "get")]
     [InlineData("/api/v1/tags/tree", "get")]
+    [InlineData("/api/v1/statistics/{area}", "get")]
     [InlineData("/api/v1/catalog/releases", "get")]
     [InlineData("/api/v1/catalog/releases/{code}", "get")]
     [InlineData("/api/v1/catalog/releases/{code}/related", "get")]

@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Statistics;
 
 /// <summary>One labelled count (and optionally a byte total) in a breakdown.</summary>
-public sealed record StatRow(string Label, int Count, long Bytes = 0);
+/// <param name="MovieId">For a row that is a movie in the library, labelled with its code.</param>
+public sealed record StatRow(string Label, int Count, long Bytes = 0, int? MovieId = null);
 
 public interface ILibraryStatisticsService
 {

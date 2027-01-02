@@ -4127,6 +4127,684 @@
         "type": "object"
       }
     },
+    "get_library_statistics": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "properties": {
+          "area": {
+            "enum": [
+              "actors",
+              "library",
+              "overview",
+              "scenes",
+              "storage"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "area"
+        ],
+        "type": "object"
+      },
+      "name": "get_library_statistics",
+      "outputSchema": {
+        "properties": {
+          "actors": {
+            "default": null,
+            "properties": {
+              "ageAtRelease": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "byCupSize": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "byHeightCm": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "byMovieCount": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "topByApexes": {
+                "items": {
+                  "$ref": "#/properties/actors/properties/topByMovies/items"
+                },
+                "type": "array"
+              },
+              "topByHighlights": {
+                "items": {
+                  "$ref": "#/properties/actors/properties/topByMovies/items"
+                },
+                "type": "array"
+              },
+              "topByMovies": {
+                "items": {
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "id",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "topByRuntime": {
+                "items": {
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "runtimeHours": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "runtimeHours"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "topBySize": {
+                "items": {
+                  "properties": {
+                    "bytes": {
+                      "type": "integer"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "bytes",
+                    "id",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "ageAtRelease",
+              "byCupSize",
+              "byHeightCm",
+              "byMovieCount",
+              "topByApexes",
+              "topByHighlights",
+              "topByMovies",
+              "topByRuntime",
+              "topBySize"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "area": {
+            "enum": [
+              "actors",
+              "library",
+              "overview",
+              "scenes",
+              "storage"
+            ],
+            "type": "string"
+          },
+          "computedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "library": {
+            "default": null,
+            "properties": {
+              "byCodec": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "byResolution": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "extraVersionBytes": {
+                "type": "integer"
+              },
+              "moviesWithEmbeddedSubtitles": {
+                "type": "integer"
+              },
+              "moviesWithFile": {
+                "type": "integer"
+              },
+              "moviesWithSeveralVersions": {
+                "type": "integer"
+              },
+              "moviesWithSubtitleFile": {
+                "type": "integer"
+              },
+              "moviesWithoutSubtitles": {
+                "type": "integer"
+              },
+              "newestRelease": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "integer"
+                  },
+                  "releaseDate": {
+                    "format": "date",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "id",
+                  "releaseDate"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "oldestRelease": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "integer"
+                  },
+                  "releaseDate": {
+                    "format": "date",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "id",
+                  "releaseDate"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "topDirectors": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "topLabels": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "topSeries": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "topStudios": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "byCodec",
+              "byResolution",
+              "extraVersionBytes",
+              "moviesWithEmbeddedSubtitles",
+              "moviesWithFile",
+              "moviesWithSeveralVersions",
+              "moviesWithSubtitleFile",
+              "moviesWithoutSubtitles",
+              "newestRelease",
+              "oldestRelease",
+              "topDirectors",
+              "topLabels",
+              "topSeries",
+              "topStudios"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "overview": {
+            "default": null,
+            "properties": {
+              "actorCount": {
+                "type": "integer"
+              },
+              "actorsFavorite": {
+                "type": "integer"
+              },
+              "apexCount": {
+                "type": "integer"
+              },
+              "highlightCount": {
+                "type": "integer"
+              },
+              "movieCount": {
+                "type": "integer"
+              },
+              "moviesFavorite": {
+                "type": "integer"
+              },
+              "moviesGot": {
+                "type": "integer"
+              },
+              "moviesVr": {
+                "type": "integer"
+              },
+              "moviesWanted": {
+                "type": "integer"
+              },
+              "moviesWithApexes": {
+                "type": "integer"
+              },
+              "moviesWithFile": {
+                "type": "integer"
+              },
+              "moviesWithHighlights": {
+                "type": "integer"
+              },
+              "moviesWithScenes": {
+                "type": "integer"
+              },
+              "moviesWithoutClips": {
+                "type": "integer"
+              },
+              "runtimeHours": {
+                "type": "number"
+              },
+              "sceneCount": {
+                "type": "integer"
+              },
+              "sizeBytes": {
+                "type": "integer"
+              },
+              "tagCount": {
+                "type": "integer"
+              },
+              "tagsNeedingReview": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "actorCount",
+              "actorsFavorite",
+              "apexCount",
+              "highlightCount",
+              "movieCount",
+              "moviesFavorite",
+              "moviesGot",
+              "moviesVr",
+              "moviesWanted",
+              "moviesWithApexes",
+              "moviesWithFile",
+              "moviesWithHighlights",
+              "moviesWithScenes",
+              "moviesWithoutClips",
+              "runtimeHours",
+              "sceneCount",
+              "sizeBytes",
+              "tagCount",
+              "tagsNeedingReview"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "scenes": {
+            "default": null,
+            "properties": {
+              "apexesPerHour": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "averageHighlightSeconds": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "averageSceneSeconds": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "scenesPerMovie": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "topHighlightTags": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "topMovieTags": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "topMoviesByApexes": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "id": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "count",
+                    "id"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "topMoviesByApexesPerHour": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "perHour": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "id",
+                    "perHour"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "topSceneTags": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              },
+              "topTagPairs": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/grabsByIndexer/items"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "apexesPerHour",
+              "averageHighlightSeconds",
+              "averageSceneSeconds",
+              "scenesPerMovie",
+              "topHighlightTags",
+              "topMovieTags",
+              "topMoviesByApexes",
+              "topMoviesByApexesPerHour",
+              "topSceneTags",
+              "topTagPairs"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "storage": {
+            "default": null,
+            "properties": {
+              "deletions": {
+                "properties": {
+                  "freedBytes": {
+                    "type": "integer"
+                  },
+                  "movieCount": {
+                    "type": "integer"
+                  },
+                  "topMovies": {
+                    "items": {
+                      "$ref": "#/properties/storage/properties/largestMovies/items"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "freedBytes",
+                  "movieCount",
+                  "topMovies"
+                ],
+                "type": "object"
+              },
+              "filesByCodec": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/filesByResolution/items"
+                },
+                "type": "array"
+              },
+              "filesByResolution": {
+                "items": {
+                  "properties": {
+                    "averageBytes": {
+                      "type": "integer"
+                    },
+                    "averageMbps": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "averageBytes",
+                    "averageMbps",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "grabsByIndexer": {
+                "items": {
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "largestMovies": {
+                "items": {
+                  "properties": {
+                    "bytes": {
+                      "type": "integer"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "bytes",
+                    "code",
+                    "id"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "largestPerHour": {
+                "items": {
+                  "$ref": "#/properties/storage/properties/largestMovies/items"
+                },
+                "type": "array"
+              },
+              "libraries": {
+                "items": {
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "movieCount": {
+                      "type": "integer"
+                    },
+                    "sizeBytes": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "movieCount",
+                    "sizeBytes"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "sceneRemovals": {
+                "properties": {
+                  "freedBytes": {
+                    "type": "integer"
+                  },
+                  "movieCount": {
+                    "type": "integer"
+                  },
+                  "originalBytes": {
+                    "type": "integer"
+                  },
+                  "removedHours": {
+                    "type": "number"
+                  },
+                  "sceneCount": {
+                    "type": "integer"
+                  },
+                  "topMovies": {
+                    "items": {
+                      "$ref": "#/properties/storage/properties/largestMovies/items"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "freedBytes",
+                  "movieCount",
+                  "originalBytes",
+                  "removedHours",
+                  "sceneCount",
+                  "topMovies"
+                ],
+                "type": "object"
+              },
+              "sizeBytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "deletions",
+              "filesByCodec",
+              "filesByResolution",
+              "grabsByIndexer",
+              "largestMovies",
+              "largestPerHour",
+              "libraries",
+              "sceneRemovals",
+              "sizeBytes"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          }
+        },
+        "required": [
+          "area",
+          "computedAt"
+        ],
+        "type": "object"
+      }
+    },
     "get_movie": {
       "annotations": {
         "destructiveHint": false,

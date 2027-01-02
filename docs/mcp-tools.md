@@ -8,6 +8,7 @@ Ask in your own words; the assistant picks the tools. For example:
 
 - **"Which movies on my wanted list are already out?"** It asks for the wanted movies released up to today, which takes one call. The server doesn't tell it the date, so the assistant has to know which day it is.
 - **"Which movies have an `.nfo` file that doesn't match Javbuddy?"** It lists them by the difference last recorded, so run a library rescan first to have it up to date.
+- **"How big is my library, and what takes the most space?"** The same figures as on **System > Statistics**, such as the largest movies, the space each library takes and what removing scenes has freed.
 - **"Which studios do I have the most movies from?"** It also works for genres and video codecs.
 - **"Show me my favorite scenes with the tag Rooftop."** The same works for highlights and apexes, for an actor, and for movies.
 - **"Fetch the metadata of ABCD-123 and show me what differs. Then take only the release date and the cast."** Fetching changes nothing. Only the fields you choose are applied.
@@ -37,6 +38,12 @@ Some things have no tool, so you do them in the web UI:
 - Each movie `list_movies` returns has its size, runtime, `.nfo` drift and whether it is downloading. A downloading movie's `status` is still `wanted`. The `.nfo` drift, also as the filter `nfoDrift`, is the one last recorded; `get_movie_nfo_status` looks at the file itself.
 - `list_tasks` with a task's `slug` returns only that task and its last two runs. Its JSON stays under 2 KB with a normal history. Without it, the answer has every task and the last 30 runs. A wrong slug, here and in `run_task`, is an error that lists the right ones.
 - `get_catalog_release` also lists the newest 10 other releases of the same series (`related`), each with its library status, and says how many there are in all (`relatedTotal`). A release without a series has none.
+- `get_library_statistics` returns the figures of one tab of **System > Statistics** (`area`), in the field named after it:
+  - A list has at most 10 entries, the first ones the page shows. The figures behind the charts over time are left out, and so is where in a movie the apexes fall.
+  - Wanted movies count too in `moviesVr` and `moviesFavorite`, in the top studios, labels, series, directors, movie tags and tag pairs, in the actors by movies, in `ageAtRelease` and `byMovieCount`, and for the oldest and newest release. So `newestRelease` can be a movie you don't have yet.
+  - Percentages are left out too, because the numbers they come from are there. An average of nothing is empty (`null`).
+  - Library folders have the names `get_disk_space` gives them, such as `Library 2`. `Other` stands for movies in none of the configured folders.
+  - The figures are computed again once they are more than 5 minutes old. `computedAt` says when that was, so a movie you just added may not be counted yet.
 - An argument with a fixed set of values (a movie's status, a sort, a clip kind, a content type, ...) lists them as an `enum` in the tool's input schema, spelled as in the JSON API (`wanted`, `got`, `mostUsed`). The server also takes them in another case.
 - A write says what it really changed:
   - `bulk_update_movies` gives `changed`, `addedTagIds` and `removedTagIds` for each movie. Sending the `addedTagIds` as `removeTagIds` undoes the adding. Tags taken off can only be added again once they are approved, and then no longer pass down to the movie's clips.
@@ -63,6 +70,12 @@ Some things have no tool, so you do them in the web UI:
 | `list_tasks` | The scheduled tasks (slug, name, interval, last and next run) and their most recent runs with status and progress. | read |
 | `run_task` | Run a scheduled task now, as System > Tasks' Run now does (e.g. library-rescan, image-cache, movie-discovery-scan, r18dev-dump-import). | write |
 | `get_disk_space` | Free and total space for the data directory, library roots, image cache and object store, by name (never the server path). | read |
+
+### Library statistics
+
+| Tool | What it does | Access |
+|---|---|---|
+| `get_library_statistics` | The library's figures for one area, as System > Statistics shows them: overview, storage, library, actors or scenes. | read |
 
 ### Finding movies and scenes
 

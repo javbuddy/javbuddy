@@ -600,14 +600,15 @@ public static class TestServices
     public static LibraryStatisticsService LibraryStatisticsService(
         IDbContextFactory<AppDbContext> dbFactory,
         ILibraryFolderResolver folders,
-        TimeProvider? time = null) =>
+        TimeProvider? time = null,
+        LibraryStatisticsCache? cache = null) =>
         new(
             dbFactory,
             folders,
             MovieSceneService(dbFactory),
             MovieHighlightService(dbFactory),
             MovieApexService(dbFactory),
-            new LibraryStatisticsCache(time ?? TimeProvider.System),
+            cache ?? new LibraryStatisticsCache(time ?? TimeProvider.System),
             time ?? TimeProvider.System);
 
     public static MovieSceneService MovieSceneService(

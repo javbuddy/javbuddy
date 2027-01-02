@@ -28,7 +28,7 @@ public sealed record TopMakers(
 /// <param name="PerYear">Every year from the oldest to the newest movie's.</param>
 public sealed record ReleaseYears(IReadOnlyList<StatRow> PerYear, ReleasedMovie? Oldest, ReleasedMovie? Newest);
 
-public sealed record ReleasedMovie(string Code, DateTime ReleaseDate);
+public sealed record ReleasedMovie(int Id, string Code, DateTime ReleaseDate);
 
 /// <summary>The movies with several versions, and the space all but their main ones take.</summary>
 public sealed record ExtraVersions(int Movies, long Bytes);
@@ -127,8 +127,8 @@ public sealed partial class LibraryStatisticsService
         var first = counts.Keys.Min();
         return new ReleaseYears(
             [.. Enumerable.Range(first, counts.Keys.Max() - first + 1).Select(year => new StatRow($"{year}", counts.GetValueOrDefault(year)))],
-            await released.OrderBy(m => m.MetaReleaseDate).ThenBy(m => m.Id).Select(m => new ReleasedMovie(m.Code, m.MetaReleaseDate!.Value)).FirstOrDefaultAsync(ct),
-            await released.OrderByDescending(m => m.MetaReleaseDate).ThenBy(m => m.Id).Select(m => new ReleasedMovie(m.Code, m.MetaReleaseDate!.Value)).FirstOrDefaultAsync(ct));
+            await released.OrderBy(m => m.MetaReleaseDate).ThenBy(m => m.Id).Select(m => new ReleasedMovie(m.Id, m.Code, m.MetaReleaseDate!.Value)).FirstOrDefaultAsync(ct),
+            await released.OrderByDescending(m => m.MetaReleaseDate).ThenBy(m => m.Id).Select(m => new ReleasedMovie(m.Id, m.Code, m.MetaReleaseDate!.Value)).FirstOrDefaultAsync(ct));
     }
 
     /// <summary>By width, as the Movies page's filter has it, so its links open the same movies. That filter has one HD

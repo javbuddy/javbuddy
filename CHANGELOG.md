@@ -37,6 +37,7 @@ Conventions:
 - **MCP: an assistant can follow a single task.** `list_tasks` takes a `slug` and then returns only that task and its last two runs, instead of every task and the last 30 runs. (#818)
 - **MCP: a release of the r18.dev catalog comes with the others of its series.** `get_catalog_release` returns the newest 10 as `related`, each with its library status, and their number in all as `relatedTotal`. In the API, `GET /catalog/releases/{code}/related` already lists them. (#818)
 - **MCP: an actor's missing releases can be looked up by name.** `get_actor_missing_releases` takes `actorName` instead of `actorId`, as `list_movies` does. (#818)
+- **API and MCP: the library's statistics.** `GET /statistics/{area}` and the new MCP tool `get_library_statistics` return the figures of **System > Statistics**, so "how big is my library?" and "what takes the most space?" take one call. `area` is `overview`, `storage`, `library`, `actors` or `scenes`. Lists have at most 10 entries, and the figures behind the charts over time and the chart of where apexes fall are left out. Library folders are named as in `GET /system/diskspace`, never by their path. Like the page, the figures can be up to 5 minutes old; `computedAt` says when they were computed. (#820)
 
 ### Changed
 

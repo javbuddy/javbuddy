@@ -17,6 +17,7 @@ internal static class McpToolsPage
     private static readonly Dictionary<Type, string> Headings = new()
     {
         [typeof(McpSystemTools)] = "Javbuddy itself",
+        [typeof(McpStatisticsTools)] = "Library statistics",
         [typeof(McpMovieTools)] = "Finding movies and scenes",
         [typeof(McpMovieWriteTools)] = "Changing movies",
         [typeof(McpLibraryTools)] = "Actors, tags, the r18.dev catalog and Discover",

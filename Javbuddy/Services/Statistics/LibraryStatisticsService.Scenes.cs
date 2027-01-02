@@ -25,7 +25,7 @@ public sealed record SceneStatistics(
 /// <param name="PerHour">Per hour of the movie's length. Movies without a usable one aren't in it.</param>
 public sealed record ApexMovies(IReadOnlyList<ApexMovie> Total, IReadOnlyList<ApexMovie> PerHour);
 
-public sealed record ApexMovie(string Code, double Apexes);
+public sealed record ApexMovie(int Id, string Code, double Apexes);
 
 /// <summary>The most used tags. A scene or highlight has its own tags, those passed down to it and those of the clips
 /// inside it. A subtag doesn't count for its parent, unlike in the filters of the Movies and Scenes pages.</summary>
@@ -61,8 +61,8 @@ public sealed partial class LibraryStatisticsService
             timed.Count == 0 ? null : timed.Sum(m => m.Apexes) / timed.Sum(m => m.Hours),
             await ComputeApexPositionsAsync(db, ct),
             new ApexMovies(
-                [.. apexMovies.OrderByDescending(m => m.Apexes).ThenBy(m => m.Id).Take(TopCount).Select(m => new ApexMovie(m.Code, m.Apexes))],
-                [.. timed.OrderByDescending(m => m.Apexes / m.Hours).ThenBy(m => m.Id).Take(TopCount).Select(m => new ApexMovie(m.Code, m.Apexes / m.Hours))]),
+                [.. apexMovies.OrderByDescending(m => m.Apexes).ThenBy(m => m.Id).Take(TopCount).Select(m => new ApexMovie(m.Id, m.Code, m.Apexes))],
+                [.. timed.OrderByDescending(m => m.Apexes / m.Hours).ThenBy(m => m.Id).Take(TopCount).Select(m => new ApexMovie(m.Id, m.Code, m.Apexes / m.Hours))]),
             new TopTags(
                 await TopTagsAsync(db, db.MovieTags.Select(mt => mt.TagId), ct),
                 await TopTagsAsync(db, OncePerOwner(ClipRollupQueries.SceneTags(db)), ct),
