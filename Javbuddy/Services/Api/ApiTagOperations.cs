@@ -137,34 +137,37 @@ public static class ApiTagOperations
     }
 
     /// <summary>Deletes the tag, as Delete on the Tags page does: it comes off every movie and scene, whose genres are
-    /// updated in Javbuddy (no .nfo is rewritten). A tag with subtags is refused. The tag's label, for a summary.</summary>
-    public static async Task<ApiOutcome<string>> DeleteAsync(int id, ITagService tags, CancellationToken ct)
+    /// updated in Javbuddy (no .nfo is rewritten). A tag with subtags is refused. What it came off, and its label for a
+    /// summary.</summary>
+    public static async Task<ApiOutcome<(string Label, TagTakenOffItem Tag)>> DeleteAsync(int id, ITagService tags, CancellationToken ct)
     {
         if (await tags.GetTagItemAsync(id, ct) is not { } item)
         {
             return ApiError.TagNotFound(id);
         }
         var result = await tags.DeleteAsync(id, ct);
-        return result.Success ? ApiOutcome.Ok(ApiMappers.ToTagItem(item).Label) : Refused(result);
+        return result.Success
+            ? ApiOutcome.Ok((ApiMappers.ToTagItem(item).Label, ApiMappers.ToTagTakenOffItem(result.TakenOff!.Tags[0])))
+            : Refused(result);
     }
 
     /// <summary>Ignores the tag, as Ignore on the Tags page does: it's deleted from every movie and scene, and metadata
-    /// naming it no longer adds it. A tag with subtags is refused. The tag's label, for a summary.</summary>
-    public static async Task<ApiOutcome<string>> IgnoreAsync(int id, ITagService tags, CancellationToken ct)
+    /// naming it no longer adds it. A tag with subtags is refused. What it came off.</summary>
+    public static async Task<ApiOutcome<TagTakenOffItem>> IgnoreAsync(int id, ITagService tags, CancellationToken ct)
     {
-        if (await tags.GetTagItemAsync(id, ct) is not { } item)
+        if (await tags.GetTagItemAsync(id, ct) is null)
         {
             return ApiError.TagNotFound(id);
         }
         var result = await tags.IgnoreAsync(id, ct);
-        return result.Success ? ApiOutcome.Ok(ApiMappers.ToTagItem(item).Label) : Refused(result);
+        return result.Success ? ApiOutcome.Ok(ApiMappers.ToTagTakenOffItem(result.TakenOff!.Tags[0])) : Refused(result);
     }
 
     /// <summary>Merges tag <paramref name="id"/> into <paramref name="targetTagId"/>, as the Merge dialog does: its
     /// movies and scenes get the target instead, its subtags move to the target, and it's deleted.
     /// <paramref name="createReplacementRule"/> also makes metadata naming it add the target from now on. Merging a tag
-    /// into itself is refused. The target afterwards.</summary>
-    public static async Task<ApiOutcome<TagItem>> MergeAsync(int id, int? targetTagId, bool createReplacementRule, ITagService tags, CancellationToken ct)
+    /// into itself is refused. The target afterwards, with what the merged tag was on.</summary>
+    public static async Task<ApiOutcome<TagMergeResult>> MergeAsync(int id, int? targetTagId, bool createReplacementRule, ITagService tags, CancellationToken ct)
     {
         if (targetTagId is not { } targetId)
         {
@@ -179,11 +182,13 @@ public static class ApiTagOperations
             return ApiError.TagNotFound(targetId);
         }
         var result = await tags.MergeAsync(id, targetId, createReplacementRule, ct);
-        return result.Success ? await GetItemAsync(targetId, tags, ct) : Refused(result);
+        if (!result.Success) return Refused(result);
+        var target = await GetItemAsync(targetId, tags, ct);
+        return target.IsSuccess ? ApiOutcome.Ok(ApiMappers.ToTagMergeResult(target.Value, result.TakenOff!.Tags[0])) : target.Error;
     }
 
     /// <summary>POST /tags/bulk: approves, ignores or merges up to <paramref name="maxTags"/> tags at once.</summary>
-    public static Task<ApiOutcome<TagBulkResult>> BulkAsync(TagBulkRequest? request, int maxTags, ITagService tags, CancellationToken ct)
+    public static async Task<ApiOutcome<TagBulkResult>> BulkAsync(TagBulkRequest? request, int maxTags, ITagService tags, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         ValidateTagIds(request?.TagIds, maxTags, errors);
@@ -197,14 +202,17 @@ public static class ApiTagOperations
         }
         if (errors.Count > 0)
         {
-            return Task.FromResult<ApiOutcome<TagBulkResult>>(ApiError.Invalid(errors));
+            return ApiError.Invalid(errors);
         }
         return request!.Action switch
         {
-            TagBulkAction.Ignore => IgnoreManyAsync(request.TagIds, maxTags, tags, ct),
-            TagBulkAction.Merge => MergeManyAsync(request.TagIds, request.TargetTagId, request.CreateReplacementRule ?? CreateReplacementRuleByDefault, maxTags, tags, ct),
-            _ => ApproveManyAsync(request.TagIds, maxTags, tags, ct),
+            TagBulkAction.Ignore => WithoutTotals(await IgnoreManyAsync(request.TagIds, maxTags, tags, ct)),
+            TagBulkAction.Merge => WithoutTotals(await MergeManyAsync(request.TagIds, request.TargetTagId, request.CreateReplacementRule ?? CreateReplacementRuleByDefault, maxTags, tags, ct)),
+            _ => await ApproveManyAsync(request.TagIds, maxTags, tags, ct),
         };
+
+        static ApiOutcome<TagBulkResult> WithoutTotals(ApiOutcome<(TagBulkResult Result, TagsTakenOff TakenOff)> outcome) =>
+            outcome.IsSuccess ? ApiOutcome.Ok(outcome.Value.Result) : outcome.Error;
     }
 
     /// <summary>Approves up to <paramref name="maxTags"/> tags at once (repeated ids count once): how many were
@@ -228,8 +236,8 @@ public static class ApiTagOperations
 
     /// <summary>Ignores up to <paramref name="maxTags"/> tags at once (repeated ids count once), as the Tags page's bulk
     /// Ignore does: how many were ignored. A tag with subtags is skipped: it isn't counted, and is listed with the reason.
-    /// Every id must name a tag /tags lists, or nothing is ignored.</summary>
-    public static async Task<ApiOutcome<TagBulkResult>> IgnoreManyAsync(IReadOnlyList<int>? tagIds, int maxTags, ITagService tags, CancellationToken ct)
+    /// Every id must name a tag /tags lists, or nothing is ignored. <c>TakenOff</c> has the totals, for a summary.</summary>
+    public static async Task<ApiOutcome<(TagBulkResult Result, TagsTakenOff TakenOff)>> IgnoreManyAsync(IReadOnlyList<int>? tagIds, int maxTags, ITagService tags, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         ValidateTagIds(tagIds, maxTags, errors);
@@ -243,17 +251,20 @@ public static class ApiTagOperations
             return ApiError.TagNotFound(unknown);
         }
         var ignored = await tags.IgnoreManyAsync(ids, ct);
-        return ApiOutcome.Ok(new TagBulkResult(
-            TagBulkAction.Ignore,
-            ignored.Ignored,
-            Skipped: [.. ignored.Skipped.Select(s => new TagBulkSkipped(s.Id, s.Reason))]));
+        return ApiOutcome.Ok((
+            new TagBulkResult(
+                TagBulkAction.Ignore,
+                ignored.Ignored,
+                Skipped: [.. ignored.Skipped.Select(s => new TagBulkSkipped(s.Id, s.Reason))],
+                Tags: [.. ignored.TakenOff.Tags.Select(ApiMappers.ToTagTakenOffItem)]),
+            ignored.TakenOff));
     }
 
     /// <summary>Merges up to <paramref name="maxTags"/> tags into <paramref name="targetTagId"/> at once (repeated ids
     /// count once), as the Merge dialog does for several: how many were merged. The target among them is skipped, since
     /// a tag isn't merged into itself; when it's the only one, the merge is refused. Every id must name a tag /tags
-    /// lists, or nothing is merged.</summary>
-    public static async Task<ApiOutcome<TagBulkResult>> MergeManyAsync(IReadOnlyList<int>? tagIds, int? targetTagId, bool createReplacementRule, int maxTags, ITagService tags, CancellationToken ct)
+    /// lists, or nothing is merged. <c>TakenOff</c> has the totals, for a summary.</summary>
+    public static async Task<ApiOutcome<(TagBulkResult Result, TagsTakenOff TakenOff)>> MergeManyAsync(IReadOnlyList<int>? tagIds, int? targetTagId, bool createReplacementRule, int maxTags, ITagService tags, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         ValidateTagIds(tagIds, maxTags, errors);
@@ -276,7 +287,11 @@ public static class ApiTagOperations
             return ApiError.TagNotFound(unknown);
         }
         var result = await tags.MergeManyAsync(sourceIds, targetId, createReplacementRule, ct);
-        return result.Success ? ApiOutcome.Ok(new TagBulkResult(TagBulkAction.Merge, sourceIds.Count, targetId)) : Refused(result);
+        if (!result.Success) return Refused(result);
+        var takenOff = result.TakenOff!;
+        return ApiOutcome.Ok((
+            new TagBulkResult(TagBulkAction.Merge, sourceIds.Count, targetId, Tags: [.. takenOff.Tags.Select(ApiMappers.ToMergedTagItem)]),
+            takenOff));
     }
 
     /// <summary>The first of <paramref name="ids"/> that names no tag /tags lists (none, or an actor tag), or

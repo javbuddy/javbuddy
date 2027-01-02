@@ -30,8 +30,9 @@ public class LinkRepointerTests
 
         using (var db = factory.CreateDbContext())
         {
-            await LinkRepointer.RepointAsync(db.MovieTags, mt => mt.TagId == sourceId, mt => mt.TagId == targetId,
+            var moved = await LinkRepointer.RepointAsync(db.MovieTags, mt => mt.TagId == sourceId, mt => mt.TagId == targetId,
                 mt => mt.MovieId, mt => new MovieTag { MovieId = mt.MovieId, TagId = targetId }, CancellationToken.None);
+            Assert.Equal([sourceId, sourceId], moved.Select(mt => mt.TagId));
             await db.SaveChangesAsync();
         }
 

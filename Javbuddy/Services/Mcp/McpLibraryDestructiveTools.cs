@@ -49,8 +49,8 @@ public sealed class McpLibraryDestructiveTools(
         Deleted(await ApiActorOperations.DeleteAsync(actorId, actors, ct), "actor", actorId, name => $"Deleted the actor {McpSummary.Name(name)} (id {actorId}).");
 
     [McpServerTool(Name = "delete_tag", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
-    [Description("Delete a tag, as Delete on the Tags page does: it comes off every movie and scene. Their genres are updated in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. Metadata naming it can add it again; to stop that, ignore it with ignore_tags instead. A tag with subtags is refused.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpTagDeleted))]
+    [Description("Delete a tag, as Delete on the Tags page does: it comes off every movie and scene. Their genres are updated in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. Metadata naming it can add it again; to stop that, ignore it with ignore_tags instead. A tag with subtags is refused. Creating the tag again doesn't restore its links, so check its counts in list_tags first; bulk_update_movies with the returned movieIds can put it back on the movies.")]
     public async Task<CallToolResult> DeleteTag(
         [Description("The tag's id (id in list_tags).")] int tagId,
         CancellationToken ct = default)
@@ -59,12 +59,17 @@ public sealed class McpLibraryDestructiveTools(
         {
             return McpToolResults.Error(actorTag);
         }
-        return Deleted(await ApiTagOperations.DeleteAsync(tagId, tags, ct), "tag", tagId, label => $"Deleted the tag {McpSummary.Name(label)} (id {tagId}).");
+        var outcome = await ApiTagOperations.DeleteAsync(tagId, tags, ct);
+        if (!outcome.IsSuccess) return McpToolResults.Error(outcome.Error);
+        var (label, tag) = outcome.Value;
+        return McpToolResults.Ok(
+            new McpTagDeleted("tag", tagId, label, tag.MovieCount, tag.SceneCount, tag.MovieIds ?? []),
+            $"Deleted the tag {McpSummary.Name(label)} (id {tagId}); it came off {MoviesAndScenes(tag.MovieCount, tag.SceneCount)}.");
     }
 
     [McpServerTool(Name = "ignore_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
-    [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene, and no longer added by metadata naming it. This leaves a rule for each name, which list_tag_rules lists and remove_tag_rule removes. The genres are updated in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. A tag with subtags is skipped, and every id must name a tag list_tags lists, or nothing is ignored. Returns how many were ignored (updated), and the skipped ones with the reason.")]
+    [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene, and no longer added by metadata naming it. This leaves a rule for each name, which list_tag_rules lists and remove_tag_rule removes. The genres are updated in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. A tag with subtags is skipped, and every id must name a tag list_tags lists, or nothing is ignored. Creating a tag again doesn't restore its links, so check the counts in list_tags first; bulk_update_movies with the returned movieIds can put it back on the movies. Returns how many were ignored (updated), what each was on (tags), and the skipped ones with the reason.")]
     public async Task<CallToolResult> IgnoreTags(
         [Description("The tags' ids (1-500).")] int[] tagIds,
         CancellationToken ct = default)
@@ -74,10 +79,25 @@ public sealed class McpLibraryDestructiveTools(
         {
             return McpToolResults.Error(actorTag);
         }
-        return McpToolResults.From(
-            await ApiTagOperations.IgnoreManyAsync(tagIds, McpLibraryTools.MaxBulkTags, tags, ct),
-            r => $"Ignored {McpSummary.Count(r.Updated, "tag")}{(r.Skipped is { Count: > 0 } skipped ? $", skipped {skipped.Count} (see skipped)" : "")}.");
+        var outcome = await ApiTagOperations.IgnoreManyAsync(tagIds, McpLibraryTools.MaxBulkTags, tags, ct);
+        if (!outcome.IsSuccess) return McpToolResults.Error(outcome.Error);
+        var (result, takenOff) = outcome.Value;
+        return McpToolResults.Ok(
+            result,
+            $"Ignored {McpSummary.Count(result.Updated, "tag")}{Loss(takenOff, "came off")}."
+                + (result.Skipped is { Count: > 0 } skipped ? $" Skipped {McpSummary.Count(skipped.Count, "tag")} (see skipped)." : ""));
     }
+
+    /// <summary>"; it came off 2 movies and 1 scene", or nothing without a tag. One that had several of the tags counts
+    /// once.</summary>
+    private static string Loss(TagsTakenOff takenOff, string verb) => takenOff.Tags.Count switch
+    {
+        0 => "",
+        1 => $"; it {verb} {MoviesAndScenes(takenOff.Movies, takenOff.Scenes)}",
+        _ => $"; they {verb} {MoviesAndScenes(takenOff.Movies, takenOff.Scenes)}",
+    };
+
+    private static string MoviesAndScenes(int movies, int scenes) => $"{McpSummary.Count(movies, "movie")} and {McpSummary.Count(scenes, "scene")}";
 
     [McpServerTool(Name = "merge_actors", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
@@ -110,7 +130,7 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "merge_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
-    [Description("Merge up to 500 tags into one, as the Tags page's Merge does: their movies and scenes get the target instead, their subtags move to it, and they're deleted. The target among sourceTagIds is skipped. Every id must name a tag list_tags lists, or nothing is merged. list_tag_rules lists the rules createReplacementRule adds, and remove_tag_rule removes one. Returns how many were merged.")]
+    [Description("Merge up to 500 tags into one, as the Tags page's Merge does: their movies and scenes get the target instead, their subtags move to it, and they're deleted. The target among sourceTagIds is skipped. Every id must name a tag list_tags lists, or nothing is merged. list_tag_rules lists the rules createReplacementRule adds, and remove_tag_rule removes one. Creating a merged tag again doesn't restore its links, so check the counts in list_tags first; bulk_update_movies can only put it on the movieIds you give it. Returns how many were merged, and how many movies and scenes had each (tags).")]
     public async Task<CallToolResult> MergeTags(
         [Description("The ids of the tags to merge away (1-500; id in list_tags).")] int[] sourceTagIds,
         [Description("The id of the tag to keep (id in list_tags).")] int targetTagId,
@@ -122,8 +142,11 @@ public sealed class McpLibraryDestructiveTools(
         {
             return McpToolResults.Error(actorTag);
         }
-        return McpToolResults.From(
-            await ApiTagOperations.MergeManyAsync(sourceTagIds, targetTagId, createReplacementRule ?? ApiTagOperations.CreateReplacementRuleByDefault, MaxMergeTags, tags, ct),
-            r => $"Merged {McpSummary.Count(r.Updated, "tag")} into tag {targetTagId}.");
+        var outcome = await ApiTagOperations.MergeManyAsync(sourceTagIds, targetTagId, createReplacementRule ?? ApiTagOperations.CreateReplacementRuleByDefault, MaxMergeTags, tags, ct);
+        if (!outcome.IsSuccess) return McpToolResults.Error(outcome.Error);
+        var (result, takenOff) = outcome.Value;
+        return McpToolResults.Ok(
+            result,
+            $"Merged {McpSummary.Count(result.Updated, "tag")} into tag {targetTagId}{Loss(takenOff, takenOff.Tags.Count == 1 ? "was on" : "were on")}.");
     }
 }

@@ -58,9 +58,19 @@ public sealed record McpRelatedRelease(string Code, string? Title, DateOnly? Rel
 /// <summary>dismiss_discovery_candidate: the candidate is dismissed (it already was, or is now).</summary>
 public sealed record McpDiscoveryDismiss(int CandidateId, bool Dismissed);
 
-/// <summary>delete_movie, delete_actor, delete_tag, delete_actor_photo and delete_actor_album: what was deleted.
-/// <c>kind</c> is movie, actor, tag, photo or album; <c>name</c> the movie's code, the actor's name, the tag's label,
-/// the name of the actor whose photo it was, or the album's name, as they were.</summary>
+/// <summary>delete_tag: what <see cref="McpDeleted"/> has, and what the tag was on, as in
+/// <see cref="TagTakenOffItem"/>.</summary>
+public sealed record McpTagDeleted(
+    string Kind,
+    int Id,
+    [property: Description("With its parent, if it had one: Parent › Name.")] string Name,
+    [property: Description("Movies that had it, themselves or through a clip, as the tag lists count them.")] int MovieCount,
+    [property: Description("Scenes that had it.")] int SceneCount,
+    [property: Description("Movies that had it themselves, not only through a clip (at most 200).")] IReadOnlyList<int> MovieIds);
+
+/// <summary>delete_movie, delete_actor, delete_actor_photo and delete_actor_album: what was deleted.
+/// <c>kind</c> is movie, actor, photo or album; <c>name</c> the movie's code, the actor's name, the name of the actor whose
+/// photo it was, or the album's name, as they were.</summary>
 public sealed record McpDeleted(string Kind, int Id, string Name);
 
 /// <summary>A movie as the movie write tools answer it: what those tools change, and no more (get_movie has the full

@@ -65,7 +65,7 @@ public sealed record ActorAliasItem(int Id, string Name);
 /// <c>needsReview</c> marks one metadata added that hasn't been approved yet. Only the answer to creating a tag has the
 /// last two: <c>ignoreLifted</c> true when its name was on the ignore list and was taken off it, and <c>warning</c> when
 /// metadata still won't add the tag, with the reason.</summary>
-public sealed record TagItem(
+public record TagItem(
     int Id,
     string Name,
     string Label,
@@ -78,6 +78,22 @@ public sealed record TagItem(
     DateTime AddedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Creating the tag took it off the ignore list.")] bool? IgnoreLifted = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("After creating it: why metadata will not add it.")] string? Warning = null);
+
+/// <summary>POST /tags/{id}/merge: the tag merged into, as it is afterwards, and <c>merged</c>, the tag that is gone and
+/// what it was on.</summary>
+public sealed record TagMergeResult(
+    int Id,
+    string Name,
+    string Label,
+    int? ParentTagId,
+    string? ParentName,
+    int MovieCount,
+    int SceneCount,
+    int SubtagCount,
+    bool NeedsReview,
+    DateTime AddedAt,
+    TagTakenOffItem Merged)
+    : TagItem(Id, Name, Label, ParentTagId, ParentName, MovieCount, SceneCount, SubtagCount, NeedsReview, AddedAt);
 
 /// <summary>The two kinds of tag rule: an <c>ignored</c> name, which metadata never adds as a tag, and a
 /// <c>replacement</c>, for which metadata adds another tag instead.</summary>
