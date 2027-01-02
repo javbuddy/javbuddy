@@ -875,6 +875,211 @@
     }
   },
   "tools": {
+    "add_actor": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "properties": {
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "firstName"
+        ],
+        "type": "object"
+      },
+      "name": "add_actor",
+      "outputSchema": {
+        "properties": {
+          "addedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "age": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "aliases": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "birthDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "bustCm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "changed": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cupSize": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasUploadedPortrait": {
+            "type": "boolean"
+          },
+          "heightCm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "hipsCm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer"
+          },
+          "imageUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isFavorite": {
+            "type": "boolean"
+          },
+          "isPlaceholder": {
+            "type": "boolean"
+          },
+          "isRetired": {
+            "type": "boolean"
+          },
+          "isTransgender": {
+            "type": "boolean"
+          },
+          "japaneseNameKana": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "japaneseNameKanji": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linkedMovies": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "missingReleasesUrl": {
+            "type": "string"
+          },
+          "movieCount": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownedCount": {
+            "type": "integer"
+          },
+          "waistCm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "wantedCount": {
+            "type": "integer"
+          },
+          "webUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "addedAt",
+          "age",
+          "aliases",
+          "birthDate",
+          "bustCm",
+          "cupSize",
+          "firstName",
+          "hasUploadedPortrait",
+          "heightCm",
+          "hipsCm",
+          "id",
+          "imageUrl",
+          "isFavorite",
+          "isPlaceholder",
+          "isRetired",
+          "isTransgender",
+          "japaneseNameKana",
+          "japaneseNameKanji",
+          "lastName",
+          "missingReleasesUrl",
+          "movieCount",
+          "name",
+          "ownedCount",
+          "waistCm",
+          "wantedCount",
+          "webUrl"
+        ],
+        "type": "object"
+      }
+    },
     "add_actor_alias": {
       "annotations": {
         "destructiveHint": false,

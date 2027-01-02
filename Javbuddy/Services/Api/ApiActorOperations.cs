@@ -69,7 +69,7 @@ public static class ApiActorOperations
         return ApiOutcome.Ok(await ApiMovieOperations.PageAsync(grid, new MovieGridFilter(ActorIds: [id]), gridSort, resolvedSkip, resolvedTake, ct));
     }
 
-    /// <summary>Adds an actor by name. The actor added.</summary>
+    /// <summary>Adds an actor by name. The actor added, with <see cref="ActorDetail.LinkedMovies"/>.</summary>
     public static async Task<ApiOutcome<ActorDetail>> CreateAsync(string? firstName, string? lastName, IActorService actors, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -91,9 +91,13 @@ public static class ApiActorOperations
         }
 
         var result = await actors.CreateAsync(firstName!, lastName, ct);
-        return result.Success && result.Actor is { } actor
-            ? await GetDetailAsync(actor.Id, actors, ct)
-            : Refused(result);
+        if (!result.Success || result.Actor is not { } actor)
+        {
+            return Refused(result);
+        }
+        return await ToDetailAsync(actor.Id, actors, ct) is { } detail
+            ? ApiOutcome.Ok(detail with { LinkedMovies = result.LinkedMovies })
+            : ApiError.ActorNotFound(actor.Id);
     }
 
     /// <summary>Fills in the actor's missing profile fields from the library, as Refresh on their page does. A metadata

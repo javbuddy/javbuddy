@@ -135,6 +135,7 @@ public sealed partial class McpErrorWordingEndpointsTests : IClassFixture<McpAll
                 ["actorId"] = actor.Id,
                 ["tagId"] = tag.Id,
                 ["tagIds"] = new[] { tag.Id },
+                ["firstName"] = NextCode(),
                 ["kind"] = tool.Name == "list_filter_options" ? "studio" : "scene",
                 ["area"] = "overview",
                 ["status"] = "got",
@@ -166,8 +167,8 @@ public sealed partial class McpErrorWordingEndpointsTests : IClassFixture<McpAll
 
                 var text = Text(result);
                 errors.Add(text);
-                // What was sent comes back in some of them.
-                var wording = text.Replace("01/05/2024", "…", StringComparison.Ordinal);
+                // What was sent comes back in some of them, and a conflict ends with the id of what has the name.
+                var wording = Regex.Replace(text.Replace("01/05/2024", "…", StringComparison.Ordinal), @"^(Conflict: .*) \((actorId|tagId|albumId) \d+\)$", "$1");
                 var list = Regex.Match(wording, @"arguments: ([\w, ]+)\)$") is { Success: true } match ? match.Groups[1].Value.Split(", ") : [];
                 if (RestRoute().IsMatch(wording)
                     || Regex.IsMatch(wording, @"\bnull\b|An error occurred")

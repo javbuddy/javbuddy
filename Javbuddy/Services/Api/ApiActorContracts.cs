@@ -24,7 +24,7 @@ public sealed record ActorSummary(
 /// counts the library's movies with them that it doesn't have yet; <c>missingReleasesUrl</c> is their Missing page
 /// (their r18.dev releases, with where the library stands on each). <c>hasUploadedPortrait</c>: their picture is one that was
 /// set for them, not one from their movies or their metadata. <c>linkedMovies</c> is only in the answer to adding an
-/// alias: how many movies that linked to the actor which weren't before. <c>changed</c> is only in the answer of the
+/// actor or an alias: how many movies that linked to the actor which weren't before. <c>changed</c> is only in the answer of the
 /// MCP tool reset_actor_portrait (the route answers nothing): whether there was an uploaded portrait.</summary>
 public sealed record ActorDetail(
     int Id,
@@ -53,7 +53,7 @@ public sealed record ActorDetail(
     bool HasUploadedPortrait,
     string WebUrl,
     string MissingReleasesUrl,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Movies an added alias linked.")] int? LinkedMovies = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Movies that adding the actor or alias linked.")] int? LinkedMovies = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("An uploaded portrait was removed.")] bool? Changed = null);
 
 /// <summary>Another name an actor is credited under. <c>id</c> is what DELETE /actors/{id}/aliases/{aliasId}

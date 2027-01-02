@@ -184,6 +184,8 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
                 return new(Movie("action", "reviewed"), NoMovie("action", "reviewed"));
             case "approve_tags":
                 return new(new() { ["tagIds"] = new[] { l.TagId } }, new() { ["tagIds"] = Array.Empty<int>() }, "Invalid arguments:");
+            case "add_actor":
+                return new(new() { ["firstName"] = NextCode(), ["lastName"] = "Coverage" }, new() { ["firstName"] = " " }, "Invalid arguments:");
             case "update_actor":
                 return new(new() { ["actorId"] = l.ActorId, ["bustCm"] = 85 }, new() { ["actorId"] = Unknown, ["bustCm"] = 85 });
             case "add_actor_alias":
@@ -291,6 +293,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
             case "rename_actor_album": args["name"] = $"Album{Hostile}"[..100]; break;
             case "search_library": args["query"] = Hostile; break;
             case "check_codes": args["codes"] = new[] { library.Code, Hostile }; break;
+            case "add_actor": args["lastName"] = $"{args["firstName"]}{Hostile}"[..200]; break;
             case "create_tag": args["parentTagId"] = library.TagId; break;
             case "update_tag": args.Remove("name"); args["topLevel"] = true; break;
         }

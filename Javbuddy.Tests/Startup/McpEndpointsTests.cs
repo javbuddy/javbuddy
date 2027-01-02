@@ -91,6 +91,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["set_movie_version"] = (false, false, true, false),
             ["review_movie"] = (false, false, false, false),
             ["approve_tags"] = (false, false, true, false),
+            ["add_actor"] = (false, false, true, false),
             ["update_actor"] = (false, true, true, false),
             ["add_actor_alias"] = (false, false, true, false),
             ["remove_actor_alias"] = (false, true, true, false),
@@ -487,6 +488,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("get_download_history")]
     [InlineData("list_client_torrents")]
     [InlineData("take_over_torrent", "code", "hash")]
+    [InlineData("add_actor", "firstName")]
     [InlineData("update_actor", "actorId")]
     [InlineData("add_actor_alias", "actorId", "name")]
     [InlineData("remove_actor_alias", "actorId", "aliasId")]
@@ -1368,6 +1370,111 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         Assert.True(result.IsError);
         Assert.Contains("can't contain a comma or a semicolon", Text(result));
+    }
+
+    [Fact]
+    public async Task AddActor_LinksTheMoviesCreditingTheName_AndTheyAreFoundByTheActor()
+    {
+        await SeedAsync(new Movie { Code = "MCPADD-001", MetaActresses = "Mcpadd Rin" });
+        await SeedAsync(new Movie { Code = "MCPADD-002", MetaActresses = "Somebody Else, rin mcpadd" });
+        await SeedAsync(new Movie { Code = "MCPADD-003", MetaActresses = "Mcpadd Rina" });
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "add_actor", new() { ["firstName"] = " Rin ", ["lastName"] = "Mcpadd" });
+
+        var added = Structured(result);
+        var id = added.GetProperty("id").GetInt32();
+        Assert.Equal($"Added Mcpadd Rin (id {id}). 2 movies were newly linked.", Text(result));
+        Assert.Equal((2, 2), (added.GetProperty("linkedMovies").GetInt32(), added.GetProperty("movieCount").GetInt32()));
+        var actor = Structured(await CallAsync(client, "get_actor", new() { ["actorId"] = id }));
+        Assert.Equal(("Rin", "Mcpadd", 2), (actor.GetProperty("firstName").GetString(), actor.GetProperty("lastName").GetString(), actor.GetProperty("movieCount").GetInt32()));
+        Assert.False(actor.TryGetProperty("linkedMovies", out _));
+        var movies = Structured(await CallAsync(client, "list_movies", new() { ["actorId"] = id, ["sort"] = "code", ["desc"] = false }));
+        Assert.Equal(["MCPADD-001", "MCPADD-002"], movies.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("code").GetString()));
+        var cast = Structured(await CallAsync(client, "get_movie", new() { ["code"] = "MCPADD-002" })).GetProperty("cast").EnumerateArray();
+        Assert.Contains(cast, c => c.GetProperty("name").GetString() == "Mcpadd Rin" && c.GetProperty("actorId").GetInt32() == id);
+    }
+
+    [Theory]
+    [InlineData("Mcponename", null)]
+    [InlineData("Mcpblanklast", "  ")]
+    public async Task AddActor_ASingleName_Works(string firstName, string? lastName)
+    {
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "add_actor", new() { ["firstName"] = firstName, ["lastName"] = lastName });
+
+        var added = Structured(result);
+        Assert.Equal($"Added {firstName} (id {added.GetProperty("id").GetInt32()}). No movies were newly linked.", Text(result));
+        Assert.Equal((firstName, JsonValueKind.Null), (added.GetProperty("name").GetString(), added.GetProperty("lastName").ValueKind));
+    }
+
+    [Fact]
+    public async Task AddActor_ANameAnotherActorHas_IsAConflictWithTheirId_AsForAnAlias()
+    {
+        var holder = await SeedAsync(new Actor { FirstName = "Rin", LastName = "Mcptaken", Aliases = { new ActorAlias { Name = "Mcpother Mei" } } });
+        var other = await SeedAsync(new Actor { FirstName = "Mcpasking" });
+        await using var client = await ConnectAsync(factory);
+
+        foreach (var (firstName, lastName) in new[] { ("Rin", "Mcptaken"), ("RIN", "mcptaken"), ("Mcptaken", "Rin"), ("Mcptaken Rin", null), ("Mei", "Mcpother"), ("Mcpother", "Mei") })
+        {
+            var refused = await CallAsync(client, "add_actor", new() { ["firstName"] = firstName, ["lastName"] = lastName });
+
+            Assert.True(refused.IsError);
+            Assert.StartsWith("Conflict: ", Text(refused));
+            Assert.EndsWith($"(actorId {holder.Id})", Text(refused));
+        }
+        var alias = Text(await CallAsync(client, "add_actor_alias", new() { ["actorId"] = other.Id, ["name"] = "Mcptaken Rin" }));
+        Assert.StartsWith("Conflict: ", alias);
+        Assert.EndsWith($"(actorId {holder.Id})", alias);
+
+        Assert.Equal(1, Structured(await CallAsync(client, "list_actors", new() { ["query"] = "Mcptaken" })).GetProperty("total").GetInt32());
+    }
+
+    [Fact]
+    public async Task AddActor_RefusesTheNamesUpdateActorRefuses()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Rin", LastName = "Mcpsamerules" });
+        await using var client = await ConnectAsync(factory);
+        var tooLong = new string('x', 201);
+
+        foreach (var name in new Dictionary<string, object?>[]
+        {
+            new() { ["firstName"] = tooLong },
+            new() { ["firstName"] = "Rin", ["lastName"] = tooLong },
+            new() { ["firstName"] = "Rin, Mei" },
+            new() { ["firstName"] = "Rin", ["lastName"] = "Mcp；Mei" },
+        })
+        {
+            var added = await CallAsync(client, "add_actor", name);
+            var updated = await CallAsync(client, "update_actor", new(name) { ["actorId"] = actor.Id });
+
+            Assert.True(added.IsError);
+            Assert.Equal(Text(updated), Text(added));
+        }
+        Assert.Equal("Invalid arguments: firstName is required. (arguments: firstName)", Text(await CallAsync(client, "add_actor", new() { ["firstName"] = " ", ["lastName"] = "Mcpsamerules" })));
+        var missing = await CallAsync(client, "add_actor", new() { ["lastName"] = "Mcpsamerules" });
+        Assert.True(missing.IsError);
+        Assert.Contains("(arguments: firstName)", Text(missing));
+    }
+
+    [Theory]
+    [InlineData("Rin", "Mcptwice")]
+    [InlineData("Mcptwice", "Rin")]
+    public async Task AddActor_TwiceAtOnce_AddsOne_AndTheOtherCallGetsItsId(string firstName, string lastName)
+    {
+        // A name of its own for each case.
+        var suffix = firstName == "Rin" ? "a" : "b";
+        await using var client = await ConnectAsync(factory);
+
+        var results = await Task.WhenAll(
+            CallAsync(client, "add_actor", new() { ["firstName"] = $"Rin{suffix}", ["lastName"] = $"Mcptwice{suffix}" }),
+            CallAsync(client, "add_actor", new() { ["firstName"] = $"{firstName}{suffix}", ["lastName"] = $"{lastName}{suffix}" }));
+
+        var added = Structured(Assert.Single(results, r => r.IsError is not true));
+        var refused = Text(Assert.Single(results, r => r.IsError is true));
+        Assert.StartsWith("Conflict: ", refused);
+        Assert.EndsWith($"(actorId {added.GetProperty("id").GetInt32()})", refused);
     }
 
     [Fact]

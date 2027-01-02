@@ -207,7 +207,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "link_actor", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
-    [Description("Add a tracked actor to a movie's cast.")]
+    [Description("Add a tracked actor to a movie's cast. add_actor adds one who isn't tracked yet.")]
     public async Task<CallToolResult> LinkActor(
         [Description("The movie's id (id in movie results).")] int movieId,
         [Description("The tracked actor's id (id in actor results).")] int actorId,

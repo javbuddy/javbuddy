@@ -18,6 +18,7 @@ Ask in your own words; the assistant picks the tools. For example:
 - **"Which new tags are waiting for my review?"**
 - **"Rescan my library and tell me when it's done."** It starts the task and then looks at that task alone until the run has ended.
 - **"Which of my movies haven't I watched yet, and what did I watch in May?"** Only when you allow it: this needs [`Mcp__AllowWatchHistory=true`](configuration.md#mcp-server). Without it, no tool says what was watched.
+- **"Add the actor Jane Example."** It takes only the name and looks nothing up. Movies that already credit the name are linked.
 - **"Which releases of Jane Example am I missing?"** This needs the r18.dev dump, as does looking up a release and the others of its series.
 
 Some things have no tool, so you do them in the web UI:
@@ -62,6 +63,7 @@ Some things have no tool, so you do them in the web UI:
   - `bulk_update_movies` gives `changed`, `addedTagIds` and `removedTagIds` for each movie. Sending the `addedTagIds` as `removeTagIds` undoes the adding. Tags taken off can only be added again once they are approved, and then no longer pass down to the movie's clips.
   - `apply_movie_metadata` lists the fields that changed (`applied`) and the others (`unchanged`). A field the fetch has nothing for keeps its value.
   - `add_movie` and `add_discovery_candidate` say whether metadata was found and where (`metadataFound`, `metadataSource`, `metadataError`), and `rescan_movie` why javinizer-go wasn't asked (`metadataSkipped`).
+  - `add_actor` and `add_actor_alias` say how many movies they linked (`linkedMovies`). When another actor has the name, as their name or an alias, the error has that actor's id. Adding a deleted actor again makes a new one: the movies that still credit the name are linked again, but the old profile, aliases and photos are gone.
   - `ignore_tags` says which tags it skipped and why, `untag_movie` whether the movie's clips still carry the tag (`stillFromClips`), and `reset_actor_portrait` whether there was a portrait to remove (`changed`).
   - `set_movie_status` warns when a movie without files is set to `got`, because a library rescan sets it back to wanted unless it finds the movie's folder or can't read the library.
   - `grab_release` gives the download's id (`downloadId`). It also has a `warning` when the title names another movie, or when the movie was already owned or downloading. It sends the release all the same, because titles are often wrong and you may want a second version.
@@ -146,6 +148,7 @@ Some things have no tool, so you do them in the web UI:
 
 | Tool | What it does | Access |
 |---|---|---|
+| `add_actor` | Add an actor by name. | write |
 | `update_actor` | Change some of an actor's profile in Javbuddy. | write |
 | `set_actor_favorite` | Set whether an actor is a favorite. | write |
 | `add_actor_alias` | Give an actor another name they're credited under. | write |
