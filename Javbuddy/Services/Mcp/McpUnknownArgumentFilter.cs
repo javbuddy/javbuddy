@@ -4,26 +4,13 @@ using ModelContextProtocol.Server;
 
 namespace Javbuddy.Services.Mcp;
 
-/// <summary>Names the arguments a call sent that its tool doesn't have, at the end of the result's first text (a
-/// success's summary line, or an error), so that a misspelled filter doesn't go unnoticed. The call itself isn't
-/// refused, since some clients add arguments of their own to every call, and <c>structuredContent</c> stays as it is.
-/// Registered outside the filters that answer errors, so theirs get the note too.</summary>
+/// <summary>Names the arguments a call sent that its tool doesn't have (<see cref="McpUnknownArguments"/>), at the end of the
+/// result's first text (a success's summary line, or an error), so that a misspelled filter doesn't go unnoticed. The call
+/// itself isn't refused for them, since some clients add arguments of their own to every call, and <c>structuredContent</c>
+/// stays as it is. The ones a tool does refuse are in <see cref="McpArgumentFilter"/>'s error instead. Registered outside the
+/// filters that answer errors, so theirs get the note too.</summary>
 public static class McpUnknownArgumentFilter
 {
-    /// <summary>What n8n adds to a tool call by itself; never mentioned. Its AI Agent puts the item it got as input
-    /// under the model's arguments and adds <c>toolCallId</c> (<c>mergedJson</c> in
-    /// packages/core/src/execution-engine/requests-response.ts). Behind its chat, that item has <c>action</c>,
-    /// <c>sessionId</c>, <c>chatInput</c> and optionally <c>metadata</c> (packages/frontend/@n8n/chat/src/api/message.ts),
-    /// and <c>files</c> for an upload (packages/@n8n/nodes-langchain/nodes/trigger/ChatTrigger/ChatTrigger.node.ts).
-    /// Since January 2026 its MCP Client Tool drops what the input schema doesn't have
-    /// (packages/@n8n/nodes-langchain/nodes/mcp/shared/runtime.ts); older versions send all of it. All in
-    /// github.com/n8n-io/n8n, read at commit 75c7ff17e2c8.</summary>
-    public static readonly IReadOnlySet<string> AddedByN8n =
-        new HashSet<string> { "toolCallId", "sessionId", "action", "chatInput", "metadata", "files" };
-
-    private const int MaxNames = 5;
-    private const int MaxNameLength = 40;
-
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> Apply(McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
         async (context, ct) =>
         {
@@ -40,27 +27,22 @@ public static class McpUnknownArgumentFilter
         };
 
     /// <summary>"Ignored unknown arguments: statuss (did you mean status?)." for the names in
-    /// <paramref name="arguments"/> that <paramref name="tool"/> doesn't have, or null when there are none to mention. A name is the caller's text,
-    /// so only its ASCII letters, digits, _ and - are shown, cut to 40 characters, and at most 5 names; the others, and
-    /// names with nothing left to show or that look like one already shown, are counted. One that then looks like an
-    /// argument the tool has is said to have extra characters. An argument that was sent too (other than as null) is never suggested.</summary>
+    /// <paramref name="arguments"/> that <paramref name="tool"/> doesn't have and doesn't refuse, or null when there are none to
+    /// mention. At most 5 names are shown; the others, and names with nothing left to show or that look like one already shown,
+    /// are counted. One that looks like an argument the tool has is said to have extra characters.</summary>
     public static string? Note(Tool tool, IDictionary<string, JsonElement> arguments)
     {
-        var known = tool.InputSchema.TryGetProperty("properties", out var properties)
-            ? properties.EnumerateObject().Select(p => p.Name).ToHashSet()
-            : [];
-        var unknown = arguments.Keys.Where(name => !known.Contains(name) && !AddedByN8n.Contains(name)).ToList();
+        var unknown = McpUnknownArguments.Find(tool, arguments).Where(a => !a.IsRefused).ToList();
         if (unknown.Count == 0)
         {
             return null;
         }
 
         var shown = unknown
-            .Select(Clean)
-            .Where(name => name.Length > 0)
-            .Distinct()
-            .Take(MaxNames)
-            .Select(Show)
+            .Where(a => a.Name.Length > 0)
+            .DistinctBy(a => a.Name)
+            .Take(McpUnknownArguments.MaxNames)
+            .Select(a => a.LooksKnown || a.Suggestions.Count == 0 ? a.Shown : $"{a.Shown} (did you mean {McpUnknownArguments.Either(a.Suggestions)}?)")
             .ToList();
         var rest = unknown.Count - shown.Count;
         if (shown.Count == 0)
@@ -68,14 +50,6 @@ public static class McpUnknownArgumentFilter
             return $"Ignored {rest} unknown argument{(rest == 1 ? "" : "s")}.";
         }
         return $"Ignored unknown arguments: {string.Join(", ", shown)}{(rest > 0 ? $", and {rest} more" : "")}.";
-
-        // "status " is not status: shown as status, it would say that the tool's own argument was ignored.
-        string Show(string name) =>
-            known.Contains(name) ? $"{name} with extra characters in its name"
-            : Suggest(name, known) is { } match && !IsGiven(match) ? $"{name} (did you mean {match}?)"
-            : name;
-
-        bool IsGiven(string name) => arguments.TryGetValue(name, out var value) && value.ValueKind != JsonValueKind.Null;
     }
 
     /// <summary>Puts <paramref name="note"/> at the end of the first text block, or in a text block of its own when the
@@ -91,24 +65,4 @@ public static class McpUnknownArgumentFilter
             result.Content = [.. result.Content, new TextContentBlock { Text = note }];
         }
     }
-
-    private static string Clean(string name) =>
-        string.Concat(name.Where(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-').Take(MaxNameLength));
-
-    /// <summary>The one argument in <paramref name="known"/> that <paramref name="name"/> is a likely misspelling of,
-    /// or null when there is none or more than one. Case, _ and - don't count (movie_id is movieId); beyond that one
-    /// letter may differ per three, and never more than two.</summary>
-    private static string? Suggest(string name, IEnumerable<string> known)
-    {
-        var simple = Simplify(name);
-        var close = known.Where(k =>
-        {
-            var other = Simplify(k);
-            var allowed = Math.Min(Math.Min(simple.Length, other.Length) / 3, 2);
-            return Math.Abs(simple.Length - other.Length) <= allowed && McpCloseNames.Distance(simple, other) <= allowed;
-        }).Take(2).ToList();
-        return close.Count == 1 ? close[0] : null;
-    }
-
-    private static string Simplify(string name) => name.Replace("_", "").Replace("-", "").ToLowerInvariant();
 }

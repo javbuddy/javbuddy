@@ -80,6 +80,9 @@ Some things have no tool, so you do them in the web UI:
   - `get_library_statistics` with the area `watched` has the figures of the Watched tab. Its `moviesWatched` can be lower than what `list_movies` finds, because it only counts movies with a file, and not those of which only a clip was played. Its times also include what was too short for a play.
   - While the watch history is switched off, each of them says so (`watchHistoryNote`) and still goes by what was recorded before.
 - An argument with a fixed set of values (a movie's status, a sort, a clip kind, a content type, ...) lists them as an `enum` in the tool's input schema, spelled as in the JSON API (`wanted`, `got`, `mostUsed`). The server also takes them in another case.
+- An argument a tool doesn't have:
+  - A tool that makes changes refuses the call when the name is almost right, and changes nothing. The error names the arguments it may have meant: "create_tag has no parentId; did you mean parentTagId? If not, leave it out." Only arguments that weren't sent are named. If the name most likely repeats one that was, because all it resembles were sent or a required one was, the call isn't refused.
+  - In every other case it is ignored and named at the end of the first line. What n8n's AI Agent adds to every call, such as `toolCallId`, isn't mentioned.
 - A write says what it really changed:
   - `bulk_update_movies` gives `changed`, `addedTagIds` and `removedTagIds` for each movie. Sending the `addedTagIds` as `removeTagIds` undoes the adding. Tags taken off can only be added again once they are approved, and then no longer pass down to the movie's clips.
   - `apply_movie_metadata` lists the fields that changed (`applied`) and the others (`unchanged`). A field the fetch has nothing for keeps its value.

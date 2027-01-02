@@ -95,8 +95,8 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
             await ApiActorPhotoOperations.RenameAlbumAsync(actorId, albumId, name, actors, photos, ct),
             a => $"Album {a.Id} is named {McpSummary.Name(a.Name)}.");
 
-    // An argument the tool doesn't have is ignored, so an album id under a misspelled name looks left out: taking the photo
-    // out of its album has to be asked for, never inferred from a missing albumId.
+    // An album id under a name that is almost right is refused, but under any other it is ignored and looks left out: taking
+    // the photo out of its album has to be asked for, never inferred from a missing albumId.
     [McpServerTool(Name = "move_actor_photo", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorPhotoItem))]
     [Description("Move one of an actor's photos into one of their albums (send albumId), or take it out of its album and keep it in the gallery (send removeFromAlbum: true). Exactly one of the two is required: with neither or both, the call is an error and nothing changes. Returns the photo afterwards.")]

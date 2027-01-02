@@ -100,8 +100,8 @@ public static class McpArgumentTypes
         }
         : "";
 
-    // The schema's "type", without the "null" an optional argument's lists beside it.
-    private static string? SchemaType(JsonElement schema)
+    /// <summary>The schema's "type", without the "null" an optional argument's lists beside it.</summary>
+    public static string? SchemaType(JsonElement schema)
     {
         if (schema.ValueKind != JsonValueKind.Object || !schema.TryGetProperty("type", out var type))
         {

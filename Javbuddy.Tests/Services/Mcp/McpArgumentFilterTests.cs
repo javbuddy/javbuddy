@@ -27,6 +27,8 @@ public sealed class McpArgumentFilterTests
 
     private static readonly McpServerTool EditTool = McpServerTool.Create(Edit, new() { Name = "edit" });
 
+    private static readonly McpServerTool ReadTool = McpServerTool.Create(Edit, new() { Name = "read", ReadOnly = true });
+
     private static readonly string[] Values =
     [
         "null", "true", "false", "0", "12", "-1", "-0", "1.0", "1e2", "1.5", "1e-1", "2147483647", "2147483648", "-2147483649",
@@ -119,11 +121,65 @@ public sealed class McpArgumentFilterTests
         Assert.Equal("newest", arguments["sort"].GetString());
     }
 
+    // ---- names that are almost right ----
+
+    private static ApiError Refused(string json) => McpArgumentFilter.Check(EditTool, McpToolCall.Arguments(json)).Error!;
+
+    [Fact]
+    public void ANearMiss_IsRefused_ByAToolThatIsNotReadOnly()
+    {
+        const string Json = """{"movieId": 3, "title": "T", "sort": "name", "tags": [1], "page": 2}""";
+
+        var error = Refused(Json);
+
+        Assert.Equal(ApiErrorKind.Invalid, error.Kind);
+        Assert.Equal("edit has no tags; did you mean tagIds? If not, leave it out.", error.Message);
+        Assert.Equal(["tagIds"], error.FieldErrors!.Keys);
+        Assert.True(McpArgumentFilter.Check(ReadTool, McpToolCall.Arguments(Json)).IsSuccess);
+    }
+
+    [Fact]
+    public void ANearMissOfARequiredArgument_IsOneMistake()
+    {
+        Assert.Equal("edit has no movie_id; did you mean movieId? If not, leave it out.", Refused("""{"movie_id": 3, "title": "T", "sort": "name"}""").Message);
+        // A null in the right place is the same as leaving it out.
+        Assert.Equal("edit has no id; did you mean movieId? If not, leave it out.", Refused("""{"id": 3, "movieId": null, "title": "T", "sort": "name"}""").Message);
+
+        var more = Refused("""{"movie": 3, "sort": "name", "take": "abc", "desk": true}""");
+        Assert.Equal(
+            "edit requires title; it takes movieId, title, sort, take, codes, tagIds, desc. edit has no movie; did you mean movieId? "
+            + "edit has no desk; did you mean desc? If not, leave them out. take must be a whole number, such as 12.",
+            more.Message);
+        Assert.Equal(["title", "movieId", "desc", "take"], more.FieldErrors!.Keys);
+    }
+
+    [Fact]
+    public void ANearMiss_IsNotRefused_WhenItRepeatsAnArgumentOrIsNull()
+    {
+        Assert.True(McpArgumentFilter.Check(EditTool, McpToolCall.Arguments(
+            """{"movieId": 3, "title": "T", "sort": "name", "movie": 3, "id": 3, "titles": ["T"], "takee": null}""")).IsSuccess);
+    }
+
+    [Fact]
+    public void NearMisses_AreCleaned_AndFiveAreShown()
+    {
+        Assert.Equal("edit has no desc with extra characters in its name; did you mean desc? If not, leave it out.",
+            Refused("""{"movieId": 3, "title": "T", "sort": "name", "desc\n": true}""").Message);
+        Assert.Equal("edit has no takee; did you mean take? If not, leave it out.",
+            Refused("""{"movieId": 3, "title": "T", "sort": "name", "<ta\u202ekee>\n": 5}""").Message);
+        // The one that counts is found behind any number of others.
+        Assert.Equal("edit has no takee; did you mean take? If not, leave it out.",
+            Refused("""{"movieId": 3, "title": "T", "sort": "name", "aaaa1": 1, "aaaa2": 1, "aaaa3": 1, "aaaa4": 1, "aaaa5": 1, "aaaa6": 1, "takee": 5}""").Message);
+        var many = Refused("""{"movieId": 3, "title": "T", "sort": "name", "ta_ke": 1, "t_ake": 1, "tak_e": 1, "take_": 1, "_take": 1, "takee": 1, "takes": 1}""").Message;
+        Assert.Equal(5, many.Split("did you mean take?").Length - 1);
+        Assert.EndsWith("? If not, leave them out. 2 more arguments have names that are almost right.", many);
+    }
+
     // ---- the filters together ----
 
-    private static Task<CallToolResult> CallAsync(string json, Func<CallToolResult> answer) =>
+    private static Task<CallToolResult> CallAsync(string json, Func<CallToolResult> answer, McpServerTool? tool = null) =>
         McpUnknownArgumentFilter.Apply(McpMaintenanceFilter.Apply(McpArgumentFilter.Apply((_, _) => ValueTask.FromResult(answer()))))(
-            McpToolCall.Create(EditTool, json), CancellationToken.None).AsTask();
+            McpToolCall.Create(tool ?? ReadTool, json), CancellationToken.None).AsTask();
 
     private const string Good = """{"movieId": 3, "title": "T", "sort": "name", "takee": 5}""";
 
@@ -140,6 +196,15 @@ public sealed class McpArgumentFilterTests
         Assert.True(maintenance.IsError);
         Assert.StartsWith("Not available: ", Text(maintenance));
         Assert.EndsWith(" Ignored unknown arguments: takee (did you mean take?).", Text(maintenance));
+    }
+
+    [Fact]
+    public async Task ARefusedName_IsOnlyInTheError_AndTheToolNeverRuns()
+    {
+        var result = await CallAsync("""{"movieId": 3, "title": "T", "sort": "name", "takee": 5, "page": 2}""", () => throw new InvalidOperationException("The tool mustn't run."), EditTool);
+
+        Assert.True(result.IsError);
+        Assert.Equal("Invalid arguments: edit has no takee; did you mean take? If not, leave it out. (arguments: take) Ignored unknown arguments: page.", Text(result));
     }
 
     [Fact]
