@@ -442,6 +442,8 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         Assert.Equal("ignore", json.GetProperty("action").GetString());
         Assert.False(json.TryGetProperty("targetTagId", out _));
         Assert.Equal(2, json.GetProperty("updated").GetInt32());
+        var skipped = Assert.Single(json.GetProperty("skipped").EnumerateArray());
+        Assert.Equal((parent.Id, "It has subtags."), (skipped.GetProperty("id").GetInt32(), skipped.GetProperty("reason").GetString()));
         Assert.False(await ExistsAsync(first.Id));
         Assert.False(await ExistsAsync(second.Id));
         Assert.True(await ExistsAsync(parent.Id));

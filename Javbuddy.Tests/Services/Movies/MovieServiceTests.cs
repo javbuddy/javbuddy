@@ -1779,6 +1779,106 @@ public class MovieServiceTests
         Assert.Equal("https://example.com/new-cover.jpg", reloaded.MetaBackdropUrl);
     }
 
+    private static readonly MovieMetadataImportOptions EveryField = new()
+    {
+        ImportTitle = true,
+        ImportOriginalTitle = true,
+        ImportReleaseDate = true,
+        ImportStudio = true,
+        ImportLabel = true,
+        ImportSeries = true,
+        ImportDirector = true,
+        ImportRuntime = true,
+        ImportDescription = true,
+        ImportActresses = true,
+        ImportGenres = true,
+        ImportCover = true,
+    };
+
+    private static async Task<(MovieMetadataApplied Result, Movie Movie)> ApplyAsync(TestDbContextFactory factory, int movieId, MovieViewDto scraped, MovieMetadataImportOptions options)
+    {
+        var result = await TestServices.MovieService(factory).ApplyJavinizerMetadataAsync(movieId, scraped, options);
+        await using var db = await factory.CreateDbContextAsync();
+        return (Assert.IsType<MovieMetadataApplied>(result), await db.Movies.Include(m => m.MovieTags).Include(m => m.MovieActors).AsSingleQuery().SingleAsync(m => m.Id == movieId));
+    }
+
+    [Fact]
+    public async Task ApplyJavinizerMetadataAsync_SaysWhichFieldsChanged_AndNoneTheSecondTime()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", MetaStudio = "New Studio", MetaRuntimeMinutes = 130 })).Id;
+
+        var (first, _) = await ApplyAsync(factory, movieId, CreateScrapedMovie(), EveryField);
+        var (second, movie) = await ApplyAsync(factory, movieId, CreateScrapedMovie(), EveryField);
+
+        MovieMetadataField[] same = [MovieMetadataField.Studio, MovieMetadataField.Runtime];
+        Assert.Equal(same.Order(), first.Unchanged.Order());
+        Assert.Equal(Enum.GetValues<MovieMetadataField>().Except(same).Order(), first.Applied.Order());
+        Assert.Empty(second.Applied);
+        Assert.Equal(Enum.GetValues<MovieMetadataField>().Order(), second.Unchanged.Order());
+        Assert.Equal(("ABC-100 New Title", "Drama"), (movie.MetaTitle, movie.MetaGenres));
+    }
+
+    /// <summary>A scrape can have nothing for a field, or only blanks: the field keeps its value.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplyJavinizerMetadataAsync_NothingIncoming_KeepsEveryField(bool blanks)
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100" })).Id;
+        var (_, before) = await ApplyAsync(factory, movieId, CreateScrapedMovie(), EveryField);
+
+        var (result, after) = await ApplyAsync(
+            factory,
+            movieId,
+            blanks
+                ? new MovieViewDto
+                {
+                    Title = " ",
+                    OriginalTitle = "",
+                    Description = " ",
+                    Director = "",
+                    Maker = " ",
+                    Label = "",
+                    Series = " ",
+                    CoverUrl = "",
+                    Actresses = [new ActressViewDto { FirstName = " ", LastName = "" }],
+                    Genres = [new GenreViewDto { Name = " " }],
+                }
+                : new MovieViewDto(),
+            EveryField);
+
+        Assert.Empty(result.Applied);
+        Assert.Equal(Enum.GetValues<MovieMetadataField>().Order(), result.Unchanged.Order());
+        static object?[] Values(Movie m) =>
+            [m.MetaTitle, m.MetaOriginalTitle, m.MetaReleaseDate, m.MetaStudio, m.MetaLabel, m.MetaSeries, m.MetaDirector, m.MetaRuntimeMinutes, m.MetaDescription, m.MetaActresses, m.MetaGenres, m.MetaCoverUrl, m.MetaBackdropUrl, m.MovieTags.Count, m.MovieActors.Count];
+        Assert.DoesNotContain(null, Values(before));
+        Assert.Equal(Values(before), Values(after));
+    }
+
+    /// <summary>Another save stores the same studio just before this one: only what this one changed
+    /// counts.</summary>
+    [Fact]
+    public async Task ApplyJavinizerMetadataAsync_DoesNotCountWhatAnotherSaveChangedFirst()
+    {
+        var race = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(race);
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", MetaTitle = "Old", MetaStudio = "Old" })).Id;
+        race.Do(async () =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            (await db.Movies.SingleAsync()).MetaStudio = "New Studio";
+            await db.SaveChangesAsync();
+        });
+
+        var (result, movie) = await ApplyAsync(factory, movieId, CreateScrapedMovie(), new MovieMetadataImportOptions { ImportTitle = true, ImportStudio = true });
+
+        Assert.Equal([MovieMetadataField.Title], result.Applied);
+        Assert.Equal([MovieMetadataField.Studio], result.Unchanged);
+        Assert.Equal(("ABC-100 New Title", "New Studio"), (movie.MetaTitle, movie.MetaStudio));
+    }
+
     [Fact]
     public async Task ApplyJavinizerMetadataAsync_UnknownMovie_Fails()
     {

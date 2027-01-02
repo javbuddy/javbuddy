@@ -52,6 +52,13 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Equal("APIADD-100", movie.GetProperty("code").GetString());
         Assert.Equal("wanted", movie.GetProperty("status").GetString());
         Assert.Equal(MovieStatus.Missing, (await ReadMovieAsync(id)).Status);
+        // No library folder and no javinizer-go here.
+        Assert.False(movie.GetProperty("metadataFound").GetBoolean());
+        Assert.False(movie.TryGetProperty("metadataSource", out _));
+        Assert.False(string.IsNullOrWhiteSpace(movie.GetProperty("metadataError").GetString()));
+        // Only in the answer to adding it.
+        var read = await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{id}")).JsonAsync();
+        Assert.DoesNotContain(read.EnumerateObject(), p => p.Name.StartsWith("metadata", StringComparison.Ordinal) && p.Name != "metadataSourceUrl");
     }
 
     [Fact]
@@ -200,6 +207,9 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Equal([first.Id, second.Id, 999999], items.Select(i => i.GetProperty("movieId").GetInt32()));
         Assert.Equal([true, true, false], items.Select(i => i.GetProperty("success").GetBoolean()));
         Assert.Equal("Movie not found.", items[2].GetProperty("error").GetString());
+        Assert.Equal([true, true, false], items.Select(i => i.GetProperty("changed").GetBoolean()));
+        Assert.Equal([1, 1, 0], items.Select(i => i.GetProperty("addedTagIds").GetArrayLength()));
+        Assert.All(items, i => Assert.Empty(i.GetProperty("removedTagIds").EnumerateArray()));
         foreach (var id in new[] { first.Id, second.Id })
         {
             var stored = await ReadMovieAsync(id);
@@ -459,6 +469,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Equal(movie.Id, rescan.GetProperty("movieId").GetInt32());
         Assert.False(rescan.GetProperty("localFound").GetBoolean());
         Assert.False(rescan.GetProperty("externalMetadataApplied").GetBoolean());
+        Assert.Equal("javinizer-go isn't configured.", rescan.GetProperty("metadataSkipped").GetString());
     }
 
     [Fact]

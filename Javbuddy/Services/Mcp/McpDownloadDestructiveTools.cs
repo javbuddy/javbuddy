@@ -38,7 +38,7 @@ public sealed class McpDownloadDestructiveTools(
         }
         return McpToolResults.From(
             outcome,
-            grab => $"Sent \"{grab.Title}\" to qBittorrent for {grab.Code} (movie id {grab.MovieId}); it's in the queue.");
+            grab => $"Sent \"{McpSummary.Title(grab.Title)}\" to qBittorrent for {McpSummary.Name(grab.Code)} (movie id {grab.MovieId}); it's in the queue.");
     }
 
     /// <summary>Why the releaseId can't be used when it was given out and is still known, where searching again would be
@@ -81,8 +81,8 @@ public sealed class McpDownloadDestructiveTools(
     {
         var deleted = removal.Removed.Count - removal.Unfollowed.Count;
         var parts = new List<string>();
-        if (deleted > 0) parts.Add($"Removed {deleted} downloads from the queue and qBittorrent; their files are kept.");
-        if (removal.Unfollowed.Count > 0) parts.Add($"Stopped following {removal.Unfollowed.Count} taken-over downloads; their torrents are still in qBittorrent.");
+        if (deleted > 0) parts.Add($"Removed {McpSummary.Count(deleted, "download")} from the queue and qBittorrent; {McpSummary.Noun(deleted, "its", "their")} files are kept.");
+        if (removal.Unfollowed.Count > 0) parts.Add($"Stopped following {McpSummary.Count(removal.Unfollowed.Count, "taken-over download")}; {McpSummary.Noun(removal.Unfollowed.Count, "its torrent is", "their torrents are")} still in qBittorrent.");
         return string.Join(" ", parts);
     }
 }

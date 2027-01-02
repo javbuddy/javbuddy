@@ -36,7 +36,7 @@ public sealed class McpMovieTools(
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiSystemOperations.SearchAsync(query, take, search, ct),
-            r => $"{r.Movies.Count} of {r.MovieTotal} movies and {r.Actors.Count} of {r.ActorTotal} actors match \"{query.Trim()}\".");
+            r => $"{r.Movies.Count} of {McpSummary.Count(r.MovieTotal, "movie")} and {r.Actors.Count} of {McpSummary.Count(r.ActorTotal, "actor")} match \"{McpSummary.Name(query)}\".");
 
     [McpServerTool(Name = "check_codes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(CodeStatusResponse))]
@@ -56,17 +56,17 @@ public sealed class McpMovieTools(
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiSystemOperations.ParseAsync(title, statuses, ct),
-            r => r.Code is null ? "No release code found." : $"{r.Code}: {ApiEnum.Name(r.Status)}{(r.MatchedCode is { } m && m != r.Code ? $" (as {m})" : "")}.");
+            r => r.Code is null ? "No release code found." : $"{McpSummary.Name(r.Code)}: {ApiEnum.Name(r.Status)}{(r.MatchedCode is { } m && m != r.Code ? $" (as {McpSummary.Name(m)})" : "")}.");
 
     [McpServerTool(Name = "lookup_movie", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieLookup))]
-    [Description("A release's metadata by code (title, studio, release date, cast, cover) without adding it: from the r18.dev dump, else javinizer-go. Also says whether the library already has it. Writes nothing.")]
+    [Description("A release's metadata by code (title, studio, release date, cast, cover) without adding it: from the r18.dev dump, else javinizer-go. Adding the movie doesn't take metadata from the dump, so it can find something else, or nothing. Also says whether the library already has it. Writes nothing.")]
     public async Task<CallToolResult> LookupMovie(
         [Description("The release code.")] string code,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiMovieOperations.LookupAsync(code, lookup, ct),
-            r => $"{r.Code}: {r.Title ?? "(no title)"}{(r.Tracked ? ", already in the library" : ", not in the library")}.");
+            r => $"{McpSummary.Name(r.Code)}: {McpSummary.Title(r.Title)}{(r.Tracked ? ", already in the library" : ", not in the library")}.");
 
     [McpServerTool(Name = "list_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<MovieSummary>))]
@@ -93,7 +93,7 @@ public sealed class McpMovieTools(
             take,
             t => ApiMovieOperations.ListAsync(
                 new MovieListQuery(McpResolvers.Name(status), query, studio, genre, filter.Value.ActorId, filter.Value.TagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, actors, tags, ct),
-            "movies");
+            "movie");
     }
 
     [McpServerTool(Name = "get_movie", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -123,7 +123,7 @@ public sealed class McpMovieTools(
         var movie = resolved.Value.Movie;
         return McpToolResults.From(
             await ApiMovieOperations.GetNfoStatusAsync(movie.Id, record: false, nfo, ct),
-            s => $"{movie.Code}: .nfo drift {s.NfoDrift}{(s.HasConflict ? ", with a conflict" : "")}.");
+            s => $"{McpSummary.Name(movie.Code)}: {DriftText(s.NfoDrift)}{(s.HasConflict ? ", with a conflict" : "")}.");
     }
 
     [McpServerTool(Name = "get_movie_clips", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -139,7 +139,7 @@ public sealed class McpMovieTools(
         var movie = resolved.Value.Movie;
         return McpToolResults.From(
             await ApiClipOperations.GetMovieClipsAsync(movie.Id, details, clips, ct),
-            c => $"{movie.Code}: {c.Scenes.Count} scenes, {c.Highlights.Count} highlights, {c.Apexes.Count} apexes.");
+            c => $"{McpSummary.Name(movie.Code)}: {McpSummary.Count(c.Scenes.Count, "scene")}, {McpSummary.Count(c.Highlights.Count, "highlight")}, {McpSummary.Count(c.Apexes.Count, "apex", "apexes")}.");
     }
 
     [McpServerTool(Name = "find_clips", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -163,13 +163,19 @@ public sealed class McpMovieTools(
         return await McpPaging.PageAsync(
             take,
             t => ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), filter.Value.ActorId, filter.Value.TagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, details, actors, tags, ct),
-            "clips");
+            "clip");
     }
 
-    internal static string MovieSummaryLine(MovieDetail movie) => MovieSummaryLine(movie.Code, movie.Id, movie.Title, movie.Status, movie.IsFavorite);
+    private static string MovieSummaryLine(MovieDetail movie) =>
+        $"{McpSummary.Name(movie.Code)} (id {movie.Id}): {McpSummary.Title(movie.Title)}, {ApiEnum.Name(movie.Status)}{(movie.IsFavorite ? ", favorite" : "")}.";
 
-    internal static string MovieSummaryLine(McpMovieState movie) => MovieSummaryLine(movie.Code, movie.Id, movie.Title, movie.Status, movie.IsFavorite);
-
-    private static string MovieSummaryLine(string code, int id, string? title, ApiMovieStatus status, bool isFavorite) =>
-        $"{code} (id {id}): {title ?? "(no title)"}, {ApiEnum.Name(status)}{(isFavorite ? ", favorite" : "")}.";
+    private static string DriftText(ApiNfoDrift drift) => drift switch
+    {
+        ApiNfoDrift.None => "no .nfo drift",
+        ApiNfoDrift.JavbuddyChanged => "changed in Javbuddy since the .nfo was written",
+        ApiNfoDrift.ExternalEdit => "the .nfo was edited outside Javbuddy",
+        ApiNfoDrift.BothChanged => "the .nfo and Javbuddy's metadata both changed",
+        ApiNfoDrift.Unreadable => "the .nfo can't be read",
+        _ => throw new ArgumentOutOfRangeException(nameof(drift), drift, null),
+    };
 }

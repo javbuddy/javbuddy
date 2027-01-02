@@ -758,7 +758,7 @@ public class TagServiceTests
 
         var service = CreateService(factory);
         counter.Reset();
-        var count = await service.IgnoreManyAsync(tagIds);
+        var count = (await service.IgnoreManyAsync(tagIds)).Ignored;
         var selectCount = counter.Count;
         Assert.Equal(tagCount, count);
 
@@ -839,7 +839,7 @@ public class TagServiceTests
         }
 
         var service = CreateService(factory);
-        var count = await service.IgnoreManyAsync([firstId, secondId]);
+        var count = (await service.IgnoreManyAsync([firstId, secondId])).Ignored;
         Assert.Equal(2, count);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -963,6 +963,7 @@ public class TagServiceTests
         var result = await service.AddTagToMovieAsync(movieId, tagId);
 
         Assert.True(result.Success);
+        Assert.True(result.Changed);
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.True(await verifyDb.MovieTags.AnyAsync(mt => mt.MovieId == movieId && mt.TagId == tagId));
         Assert.Equal("Solo", (await verifyDb.Movies.FindAsync(movieId))!.MetaGenres);
@@ -990,6 +991,7 @@ public class TagServiceTests
 
         Assert.False(result.Success);
         Assert.Contains("already on this movie", result.ErrorMessage);
+        Assert.False(result.Changed);
     }
 
     [Fact]
@@ -1018,6 +1020,21 @@ public class TagServiceTests
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.False(await verifyDb.MovieTags.AnyAsync(mt => mt.MovieId == movieId && mt.TagId == tagId));
         Assert.Equal("VR", (await verifyDb.Movies.FindAsync(movieId))!.MetaGenres);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemoveTagFromMovieAsync_SaysWhetherItTookTheMoviesOwnTagOff(bool isOwn)
+    {
+        using var factory = new TestDbContextFactory();
+        var (tag, movie) = (new Tag { Name = "Solo" }, new Movie { Code = "ABC-100" });
+        await factory.AddRangeAsync(tag, movie);
+        await factory.AddAsync(new MovieTag { MovieId = movie.Id, TagId = tag.Id, IsExplicit = isOwn, FromClips = true });
+
+        var result = Assert.IsType<MovieTagRemoval>(await CreateService(factory).RemoveTagFromMovieAsync(movie.Id, tag.Id));
+
+        Assert.Equal((true, isOwn), (result.Success, result.Changed));
     }
 
     [Fact]

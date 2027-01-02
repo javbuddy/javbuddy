@@ -244,7 +244,7 @@ public sealed class ClipActorRefreshDeadlockTests : IDisposable
                 case "rename": Assert.True((await tags.RenameAsync(oldId, "New")).Success); break;
                 case "merge": Assert.True((await tags.MergeAsync(oldId, otherId)).Success); break;
                 case "delete": Assert.True((await tags.DeleteAsync(oldId)).Success); break;
-                default: Assert.All((await tags.EditMovieTagsAsync(movieIds, [otherId], [oldId])).Values, r => Assert.Equal(new MovieTagsEditResult(true), r)); break;
+                default: Assert.All((await tags.EditMovieTagsAsync(movieIds, [otherId], [oldId])).Values, r => Assert.Equal((true, null), (r.Changed, r.ErrorMessage))); break;
             }
         });
 

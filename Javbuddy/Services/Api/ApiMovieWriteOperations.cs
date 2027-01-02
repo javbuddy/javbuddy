@@ -11,6 +11,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Api;
 
+/// <summary>A movie after fetched metadata was applied: which of the fields asked for changed, and which didn't because the fetch
+/// had the same value or none.</summary>
+public sealed record JavinizerApplied(MovieDetail Movie, IReadOnlyList<JavinizerField> Applied, IReadOnlyList<JavinizerField> Unchanged);
+
+/// <summary>A movie after one tag was given to it or taken off it, and whether that call changed the movie's own tags.</summary>
+public sealed record MovieTagChange(MovieDetail Movie, bool Changed);
+
 /// <summary>The movie writes, shared by the REST write routes and the MCP write tools: each checks the movie exists (an
 /// unknown one is <see cref="ApiErrorKind.NotFound"/>), acts through the same service the pages use, and turns a refusal
 /// into <see cref="ApiErrorKind.Unprocessable"/> with its reason (server paths replaced), or into
@@ -283,14 +290,40 @@ public static class ApiMovieWriteOperations
         WriteAsync(id, details, null, () => movies.RemoveActorFromMovieAsync(id, name, ct), ct);
 
     public static Task<ApiOutcome<MovieDetail>> AddTagAsync(int id, int tagId, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
-        WriteAsync(id, details, TagExists(tagId, tags, ct), async () => await tags.AddTagToMovieAsync(id, tagId, ct) is { Success: false } refused
-            ? new OperationResult(false, refused.ErrorMessage) { IsConflict = refused.IsConflict }
-            : new OperationResult(true), ct);
+        WriteAsync(id, details, TagExists(tagId, tags, ct), async () => ToResult(await tags.AddTagToMovieAsync(id, tagId, ct)), ct);
+
+    private static OperationResult ToResult(TagOperationResult added) => new(added.Success, added.ErrorMessage) { IsConflict = added.IsConflict };
 
     /// <summary>Takes the tag off the movie; with <paramref name="includeClips"/>, off its scenes, highlights and
     /// apexes too.</summary>
     public static Task<ApiOutcome<MovieDetail>> RemoveTagAsync(int id, int tagId, bool includeClips, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
         WriteAsync(id, details, TagExists(tagId, tags, ct), () => includeClips ? tags.RemoveTagFromMovieAndClipsAsync(id, tagId, ct) : tags.RemoveTagFromMovieAsync(id, tagId, ct), ct);
+
+    /// <summary><see cref="AddTagAsync"/> for the MCP tool, which says whether this call changed the movie: one that already
+    /// has the tag is no error there. The caller has checked that the movie and the tag exist.</summary>
+    public static async Task<ApiOutcome<MovieTagChange>> GiveTagAsync(int id, int tagId, ITagService tags, IMovieDetailQueryService details, CancellationToken ct)
+    {
+        var added = await tags.AddTagToMovieAsync(id, tagId, ct);
+        return await ToTagChangeAsync(id, ToResult(added), added.Changed, details, ct);
+    }
+
+    /// <summary><see cref="RemoveTagAsync"/> for the MCP tool, as <see cref="GiveTagAsync"/>: a movie without the tag is no
+    /// error.</summary>
+    public static async Task<ApiOutcome<MovieTagChange>> TakeTagOffAsync(int id, int tagId, ITagService tags, IMovieDetailQueryService details, CancellationToken ct)
+    {
+        var removed = await tags.RemoveTagFromMovieAsync(id, tagId, ct);
+        return await ToTagChangeAsync(id, removed, (removed as MovieTagRemoval)?.Changed, details, ct);
+    }
+
+    private static async Task<ApiOutcome<MovieTagChange>> ToTagChangeAsync(int id, OperationResult result, bool? changed, IMovieDetailQueryService details, CancellationToken ct)
+    {
+        if (!result.Success && changed != false)
+        {
+            return ApiError.RefusedWithNames(result);
+        }
+        var movie = await ApiMovieOperations.GetDetailAsync(id, details, ct);
+        return movie.IsSuccess ? ApiOutcome.Ok(new MovieTagChange(movie.Value, changed ?? true)) : movie.Error;
+    }
 
     public static async Task<ApiOutcome<MovieRescan>> RescanAsync(int id, IMovieRescanService rescan, IMovieDetailQueryService details, CancellationToken ct)
     {
@@ -335,8 +368,9 @@ public static class ApiMovieWriteOperations
     public static ApiError FetchGone() => ApiError.Gone(FetchGoneMessage);
 
     /// <summary>Applies <paramref name="fields"/> from the javinizer-go fetch held under <paramref name="fetchId"/> for
-    /// movie <paramref name="id"/>, and answers the movie afterwards. At least one field is required.</summary>
-    public static async Task<ApiOutcome<MovieDetail>> ApplyJavinizerAsync(
+    /// movie <paramref name="id"/>, and answers the movie afterwards with what really changed. At least one field is
+    /// required.</summary>
+    public static async Task<ApiOutcome<JavinizerApplied>> ApplyJavinizerAsync(
         int id,
         string? fetchId,
         IReadOnlyList<JavinizerField>? fields,
@@ -369,7 +403,20 @@ public static class ApiMovieWriteOperations
 
         var options = MovieMetadataFetchDiff.ToImportOptions(fields!.Select(ApiMappers.ToMovieMetadataField));
         var result = await movies.ApplyJavinizerMetadataAsync(id, scraped, options, ct);
-        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, ct) : ApiError.Refused(result);
+        if (!result.Success)
+        {
+            return ApiError.Refused(result);
+        }
+        var movie = await ApiMovieOperations.GetDetailAsync(id, details, ct);
+        if (!movie.IsSuccess)
+        {
+            return movie.Error;
+        }
+        var applied = (MovieMetadataApplied)result;
+        return ApiOutcome.Ok(new JavinizerApplied(
+            movie.Value,
+            [.. applied.Applied.Select(ApiMappers.ToJavinizerField)],
+            [.. applied.Unchanged.Select(ApiMappers.ToJavinizerField)]));
     }
 
     /// <summary>Writes Javbuddy's metadata into the movie's existing .nfo.</summary>

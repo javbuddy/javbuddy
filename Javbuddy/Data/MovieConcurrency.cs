@@ -199,7 +199,7 @@ internal static class MovieVersioning
 
     private static object? StoredValue(PropertyEntry property, Movie now) => property.Metadata.PropertyInfo!.GetValue(now);
 
-    private static bool Same(PropertyEntry property, object? left, object? right) =>
+    internal static bool Same(PropertyEntry property, object? left, object? right) =>
         // Postgres keeps microseconds, so a time this context saved itself reads back a few ticks off.
         left is DateTime a && right is DateTime b
             ? Math.Abs(a.Ticks - b.Ticks) < TimeSpan.TicksPerMicrosecond
@@ -336,4 +336,75 @@ public static class MovieConcurrency
             if (movieId is { } id && ids.Contains(id)) entry.State = EntityState.Detached;
         }
     }
+}
+
+/// <summary>Notes what the saves of one <see cref="AppDbContext"/> really change on its movies, for a writer that reports it. Comparing
+/// the movie before and after the work would count what another save changed in between as this one's. Looked at as each save
+/// is sent, when it has been put on top of the others (<see cref="MovieVersioning"/>): a value another save stored first is no
+/// longer a change then. A save that fails isn't counted. Dispose before the context.</summary>
+public sealed class MovieSaveLog : IDisposable
+{
+    private readonly AppDbContext db;
+    private readonly HashSet<(int MovieId, string Property)> pending = [];
+    private readonly HashSet<(int MovieId, string Property)> saved = [];
+
+    public MovieSaveLog(AppDbContext db)
+    {
+        this.db = db;
+        db.SavingChanges += Note;
+        db.SavedChanges += Keep;
+    }
+
+    /// <summary>Whether a save changed one of the movie's <paramref name="properties"/>. <see cref="Movie.MovieActors"/> stands
+    /// for its cast links and <see cref="Movie.MovieTags"/> for its own tags (not those its clips give it).</summary>
+    public bool Changed(int movieId, params ReadOnlySpan<string> properties)
+    {
+        foreach (var property in properties)
+        {
+            if (saved.Contains((movieId, property))) return true;
+        }
+        return false;
+    }
+
+    public void Dispose()
+    {
+        db.SavingChanges -= Note;
+        db.SavedChanges -= Keep;
+    }
+
+    private void Note(object? sender, SavingChangesEventArgs e)
+    {
+        pending.Clear();
+        foreach (var entry in db.ChangeTracker.Entries())
+        {
+            switch (entry.Entity)
+            {
+                case Movie movie when entry.State == EntityState.Modified:
+                    pending.UnionWith(entry.Properties
+                        .Where(p => p.IsModified && !MovieVersioning.Same(p, p.OriginalValue, p.CurrentValue))
+                        .Select(p => (movie.Id, p.Metadata.Name)));
+                    break;
+                case MovieTag tag when IsOwnTagChange(entry):
+                    pending.Add((tag.MovieId, nameof(Movie.MovieTags)));
+                    break;
+                case MovieActor cast when entry.State is EntityState.Added or EntityState.Deleted:
+                    pending.Add((cast.MovieId, nameof(Movie.MovieActors)));
+                    break;
+            }
+        }
+    }
+
+    private static bool IsOwnTagChange(EntityEntry entry)
+    {
+        var isOwn = entry.Property(nameof(MovieTag.IsExplicit));
+        return entry.State switch
+        {
+            EntityState.Added => isOwn.CurrentValue is true,
+            EntityState.Deleted => isOwn.OriginalValue is true,
+            EntityState.Modified => !Equals(isOwn.OriginalValue, isOwn.CurrentValue),
+            _ => false,
+        };
+    }
+
+    private void Keep(object? sender, SavedChangesEventArgs e) => saved.UnionWith(pending);
 }

@@ -130,7 +130,7 @@ public sealed class McpToolResultsTests
     [Fact]
     public void FromPage_SummarizesThePage()
     {
-        var result = McpToolResults.FromPage(ApiOutcome.Ok(new Page<int>([1, 2], 10, 4, 2)), "movies");
+        var result = McpToolResults.FromPage(ApiOutcome.Ok(new Page<int>([1, 2], 10, 4, 2)), "movie");
 
         Assert.Equal("2 of 10 movies (from 4).", Assert.IsType<TextContentBlock>(result.Content[0]).Text);
     }

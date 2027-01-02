@@ -103,7 +103,9 @@ public sealed record MissingMovie(int Id, string Code, string? Title, string? St
 /// filter value. <c>matchedCode</c> is the library code a by-code lookup resolved to (null from
 /// /movies/{id}). <c>streamUrl</c> plays the main version, null when the movie has no local video;
 /// <c>jellyfinUrl</c> is null when it has no linked Jellyfin item. <c>nfoDrift</c> is the .nfo drift last recorded (see
-/// /movies/{id}/nfo for a fresh check). <c>review</c> is where it stands in the Cleanup review.</summary>
+/// /movies/{id}/nfo for a fresh check). <c>review</c> is where it stands in the Cleanup review. Only the answer to adding a
+/// movie has the last three: <c>metadataFound</c>, whether the add found metadata for it; <c>metadataSource</c>, where;
+/// and <c>metadataError</c>, why it found none. Each is left out when there's nothing to say.</summary>
 public sealed record MovieDetail(
     int Id,
     string Code,
@@ -134,7 +136,19 @@ public sealed record MovieDetail(
     string WebUrl,
     string? JellyfinUrl,
     string? StreamUrl,
-    string? MatchedCode);
+    string? MatchedCode,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? MetadataFound = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AddedMetadataSource? MetadataSource = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MetadataError = null);
+
+/// <summary>Where an added movie's metadata came from: <c>library</c>, the .nfo in its library folder, or
+/// <c>javinizer</c>.</summary>
+[JsonConverter(typeof(ApiEnumConverter<AddedMetadataSource>))]
+public enum AddedMetadataSource
+{
+    [JsonStringEnumMemberName("library")] Library,
+    [JsonStringEnumMemberName("javinizer")] Javinizer,
+}
 
 /// <summary>A genre (a plain tag) as its parts: <c>name</c>, <c>parentName</c> (the parent tag's name for a subtag, else
 /// null), and <c>value</c>, the form the <c>genre</c> filter of GET /movies and <c>filter.genres</c> of POST

@@ -10,9 +10,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
 
+/// <summary>Where an added movie's metadata came from.</summary>
+public enum MovieMetadataSource
+{
+    Library,
+    Javinizer,
+}
+
 /// <summary>The movie added. <see cref="NfoUnreadable"/>: its folder has an .nfo that couldn't be read, and
 /// <see cref="MetadataError"/> says why; javinizer-go wasn't asked then.</summary>
-public sealed record MovieAddResult(Movie Movie, bool MetadataFound, string? MetadataError, bool NfoUnreadable = false);
+public sealed record MovieAddResult(Movie Movie, bool MetadataFound, string? MetadataError, bool NfoUnreadable = false)
+{
+    /// <summary>Null when it got no metadata. <see cref="MetadataFound"/> is also true for a movie whose folder has no .nfo:
+    /// there was nothing to take, and javinizer-go wasn't asked.</summary>
+    public MovieMetadataSource? MetadataSource { get; init; }
+}
 
 /// <summary><see cref="IMovieAddService.AddIfNotTrackedAsync"/>'s outcome: <see cref="Added"/> when the movie was
 /// added, else <see cref="Existing"/>, the tracked movie the code already matches (it carries only <c>Id</c>,
@@ -197,7 +209,7 @@ public sealed class MovieAddService(
             }
             return local.Metadata.NfoReadError is { } error
                 ? new MovieAddResult(movie, false, error, NfoUnreadable: true)
-                : new MovieAddResult(movie, true, null);
+                : new MovieAddResult(movie, true, null) { MetadataSource = local.Metadata.HasNfoMetadata ? MovieMetadataSource.Library : null };
         }
 
         var scrapeResult = await javinizerClient.ScrapeAsync(code, ct);
@@ -209,7 +221,7 @@ public sealed class MovieAddService(
                 await MovieActorAssociation.SynchronizeAsync(db, tracked, ct);
                 await TagNormalization.ApplyToMovieAsync(db, tracked, scrapeResult.Movie.Genres?.Select(g => g.Name) ?? [], ct);
             }, ct);
-            return new MovieAddResult(movie, true, null);
+            return new MovieAddResult(movie, true, null) { MetadataSource = MovieMetadataSource.Javinizer };
         }
 
         return new MovieAddResult(movie, false, scrapeResult.ErrorMessage);

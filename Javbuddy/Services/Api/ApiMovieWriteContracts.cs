@@ -36,8 +36,10 @@ public sealed record MovieBulkEditResponse(IReadOnlyList<MovieBulkEditItem> Item
 
 /// <summary><c>success</c>: every part of the edit now holds for the movie (one it already had counts). When false,
 /// <c>error</c> says what didn't apply; a movie's status and favorite flag are saved before its tags change, so those
-/// may have applied anyway.</summary>
-public sealed record MovieBulkEditItem(int MovieId, bool Success, string? Error);
+/// may have applied anyway. <c>changed</c>: this edit changed something about the movie. <c>addedTagIds</c> and
+/// <c>removedTagIds</c> are the tags it really gave the movie and took off it. Taking the added ones off again undoes the adding; a removed one
+/// added again no longer passes down to the movie's clips, if it did.</summary>
+public sealed record MovieBulkEditItem(int MovieId, bool Success, string? Error, bool Changed, IReadOnlyList<int> AddedTagIds, IReadOnlyList<int> RemovedTagIds);
 
 /// <summary>PATCH /movies/{id}/metadata. Only the fields sent change. For a text field or <c>releaseDate</c>,
 /// <c>null</c> (or "") clears it; <c>contentType</c> can't be cleared. <c>title</c> is the display title (shown
@@ -71,7 +73,7 @@ public sealed record MovieFilePatch(
 
 /// <summary>POST /movies/{id}/rescan: what the single-movie rescan did. <c>nfoUnreadable</c>: the movie's .nfo couldn't be
 /// read, so nothing was taken from it; <c>message</c> says why. <c>externalMetadataApplied</c>: javinizer-go filled in at
-/// least one field that was empty.</summary>
+/// least one field that was empty. <c>metadataSkipped</c>: why javinizer-go wasn't asked, null when it was.</summary>
 public sealed record MovieRescan(
     int MovieId,
     bool LocalFound,
@@ -82,7 +84,8 @@ public sealed record MovieRescan(
     bool ActorsSynchronized,
     bool JellyfinLinked,
     bool TrickplayQueued,
-    string? Message);
+    string? Message,
+    string? MetadataSkipped);
 
 /// <summary>A field "Refresh with Javinizer" can apply. <c>cast</c> also relinks tracked actors and <c>genres</c> also
 /// retags the movie.</summary>

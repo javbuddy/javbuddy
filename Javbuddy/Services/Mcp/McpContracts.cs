@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Javbuddy.Services.Api;
 
 namespace Javbuddy.Services.Mcp;
@@ -5,10 +6,19 @@ namespace Javbuddy.Services.Mcp;
 // The few results only the MCP tools have. Most wrap the REST contracts (Services/Api); the movie write tools answer a
 // compact movie state instead of the full MovieDetail, so a one-field change doesn't send the whole movie back into the
 // assistant's context. A tool's structured content is always a JSON object, so a list comes in ItemList or Page.
+// A flag or a list that says what a write did is always in that tool's answer, also when it's false or empty. A text that
+// explains something (a warning, an error, why a step was skipped) is null, or left out, when there is nothing to explain.
 
 /// <summary>add_movie and add_discovery_candidate: the movie's state, and whether this call added it (false: the
-/// library already tracked it, under <c>matchedCode</c>).</summary>
-public sealed record McpMovieAdd(bool Added, string? MatchedCode, McpMovieState Movie);
+/// library already tracked it, under <c>matchedCode</c>). <c>metadataFound</c> is whether the add found metadata, from
+/// <c>metadataSource</c>; when it looked and found none, <c>metadataError</c> says why.</summary>
+public sealed record McpMovieAdd(
+    bool Added,
+    string? MatchedCode,
+    McpMovieState Movie,
+    bool MetadataFound,
+    AddedMetadataSource? MetadataSource,
+    string? MetadataError);
 
 /// <summary>dismiss_discovery_candidate: the candidate is dismissed (it already was, or is now).</summary>
 public sealed record McpDiscoveryDismiss(int CandidateId, bool Dismissed);
@@ -21,7 +31,8 @@ public sealed record McpDeleted(string Kind, int Id, string Name);
 /// <summary>A movie as the movie write tools answer it: what those tools change, and no more (get_movie has the full
 /// detail). <c>tags</c> are all its tags, each with the id untag_movie takes and its label ("Parent › Name" for a
 /// subtag); <c>cast</c> each name with the tracked actor it matched (null when none); <c>review</c> its Cleanup review
-/// state; <c>nfoDrift</c> the .nfo drift last recorded.</summary>
+/// state; <c>nfoDrift</c> the .nfo drift last recorded. Only untag_movie answers <c>stillFromClips</c>, whether the movie's
+/// clips still give it the tag, and only set_movie_status a <c>warning</c>, when the status won't last.</summary>
 public sealed record McpMovieState(
     int Id,
     string Code,
@@ -32,7 +43,9 @@ public sealed record McpMovieState(
     IReadOnlyList<McpCastName> Cast,
     MovieReviewState Review,
     ApiNfoDrift NfoDrift,
-    string WebUrl);
+    string WebUrl,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? StillFromClips = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Warning = null);
 
 /// <summary>One of a movie's tags: its id and label.</summary>
 public sealed record McpMovieTag(int Id, string Label);
@@ -42,8 +55,15 @@ public sealed record McpCastName(string Name, int? ActorId);
 
 /// <summary>update_movie_metadata and apply_movie_metadata: the movie's state, and each edited or applied field's value
 /// now, as text (a date as "2024-05-01", the runtime in minutes, cast and genres as the movie stores them); null is an
-/// empty field. <c>warning</c> is set when the edits were saved but something around them wasn't done.</summary>
-public sealed record McpMovieMetadataResult(McpMovieState Movie, IReadOnlyDictionary<string, string?> Fields, string? Warning);
+/// empty field. <c>warning</c> is set when the edits were saved but something around them wasn't done. Only
+/// apply_movie_metadata answers the last two: of the fields it was asked to apply, those that changed (<c>applied</c>) and
+/// those that didn't (<c>unchanged</c>).</summary>
+public sealed record McpMovieMetadataResult(
+    McpMovieState Movie,
+    IReadOnlyDictionary<string, string?> Fields,
+    string? Warning,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<JavinizerField>? Applied = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<JavinizerField>? Unchanged = null);
 
 /// <summary>search_releases: the movie's releases with the most seeders, most first (at most
 /// <see cref="McpDownloadTools.MaxReleases"/>), and <c>total</c>, how many Prowlarr found. Each <c>releaseId</c> grabs

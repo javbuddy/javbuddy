@@ -48,6 +48,12 @@ public static class McpErrorWording
         [ActorAliasClashes.UseMergeTool] = "If these are the same person, use merge_actors instead (offered only with Mcp__AllowDestructive=true).",
     };
 
+    /// <summary>A successful rescan's message in the tools' terms: it can name a button of the web UI.</summary>
+    public static string? ForRescan(string? message) => message?.Replace(
+        MovieRescanService.UseMarkAsWanted,
+        "If you deleted the files, set the movie to wanted with set_movie_status.",
+        StringComparison.Ordinal);
+
     // The tool a call is for, for the errors made anywhere within it. Set for that call only: a value set in an async method
     // doesn't reach its caller.
     private static readonly AsyncLocal<string?> CurrentTool = new();

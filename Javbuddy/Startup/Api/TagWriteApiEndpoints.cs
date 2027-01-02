@@ -65,7 +65,7 @@ public static class TagWriteApiEndpoints
 
         tags.MapPost("/bulk", BulkAsync)
             .WithSummary("Apply one action to up to 500 tags: approve, ignore or merge")
-            .WithDescription("approve counts only the tags that were awaiting review. ignore skips (and doesn't count) a tag with subtags. merge needs targetTagId and skips the target if it's among tagIds; merging only the target into itself is a 422. Every id must name a tag /tags lists, else 404 and nothing changes.")
+            .WithDescription("approve counts only the tags that were awaiting review. ignore skips a tag with subtags: it isn't counted, and skipped lists it with the reason. merge needs targetTagId and skips the target if it's among tagIds; merging only the target into itself is a 422. Every id must name a tag /tags lists, else 404 and nothing changes.")
             .Produces<TagBulkResult>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)

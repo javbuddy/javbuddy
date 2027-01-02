@@ -79,6 +79,24 @@ public static class MovieMetadataFetchDiff
         return options;
     }
 
+    /// <summary>The fields <paramref name="options"/> apply.</summary>
+    public static IEnumerable<MovieMetadataField> FieldsOf(MovieMetadataImportOptions options) => Enum.GetValues<MovieMetadataField>().Where(field => field switch
+    {
+        MovieMetadataField.Title => options.ImportTitle,
+        MovieMetadataField.OriginalTitle => options.ImportOriginalTitle,
+        MovieMetadataField.ReleaseDate => options.ImportReleaseDate,
+        MovieMetadataField.Studio => options.ImportStudio,
+        MovieMetadataField.Label => options.ImportLabel,
+        MovieMetadataField.Series => options.ImportSeries,
+        MovieMetadataField.Director => options.ImportDirector,
+        MovieMetadataField.Runtime => options.ImportRuntime,
+        MovieMetadataField.Description => options.ImportDescription,
+        MovieMetadataField.Cast => options.ImportActresses,
+        MovieMetadataField.Genres => options.ImportGenres,
+        MovieMetadataField.Cover => options.ImportCover,
+        _ => throw new ArgumentOutOfRangeException(nameof(options), field, null),
+    });
+
     /// <summary>The scrape has a value, and it isn't the current one (ignoring surrounding whitespace).</summary>
     public static bool Differs(string? current, string? incoming) =>
         !string.IsNullOrWhiteSpace(incoming) && !string.Equals(current?.Trim(), incoming.Trim(), StringComparison.Ordinal);

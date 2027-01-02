@@ -226,8 +226,8 @@ public static class ApiTagOperations
     }
 
     /// <summary>Ignores up to <paramref name="maxTags"/> tags at once (repeated ids count once), as the Tags page's bulk
-    /// Ignore does: how many were ignored. A tag with subtags is skipped, and isn't counted. Every id must name a tag
-    /// /tags lists, or nothing is ignored.</summary>
+    /// Ignore does: how many were ignored. A tag with subtags is skipped: it isn't counted, and is listed with the reason.
+    /// Every id must name a tag /tags lists, or nothing is ignored.</summary>
     public static async Task<ApiOutcome<TagBulkResult>> IgnoreManyAsync(IReadOnlyList<int>? tagIds, int maxTags, ITagService tags, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -242,7 +242,10 @@ public static class ApiTagOperations
             return ApiError.TagNotFound(unknown);
         }
         var ignored = await tags.IgnoreManyAsync(ids, ct);
-        return ApiOutcome.Ok(new TagBulkResult(TagBulkAction.Ignore, ignored));
+        return ApiOutcome.Ok(new TagBulkResult(
+            TagBulkAction.Ignore,
+            ignored.Ignored,
+            Skipped: [.. ignored.Skipped.Select(s => new TagBulkSkipped(s.Id, s.Reason))]));
     }
 
     /// <summary>Merges up to <paramref name="maxTags"/> tags into <paramref name="targetTagId"/> at once (repeated ids

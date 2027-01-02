@@ -156,7 +156,7 @@ public sealed class TagRulePrecedenceTests : IDisposable
         var tag = await AddTagAsync("Solo");
         await factory.AddAsync(new IgnoredTag { Value = "solo", MatchMode = TagMatchMode.Exact });
 
-        if (bulk) Assert.Equal(1, await service.IgnoreManyAsync([tag]));
+        if (bulk) Assert.Equal(1, (await service.IgnoreManyAsync([tag])).Ignored);
         else Assert.True((await service.IgnoreAsync(tag)).Success);
 
         Assert.Null(await ImportAsync("Solo"));

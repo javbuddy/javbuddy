@@ -364,7 +364,7 @@ public class ApiOperationsTests
         details.ExistsAsync(5, Arg.Any<CancellationToken>()).Returns(readsBeforeItIsGone is not null);
         var reads = 0;
         details.GetByIdAsync(5, Arg.Any<CancellationToken>()).Returns(_ => ++reads <= readsBeforeItIsGone ? new Movie { Id = 5, Code = "ABP-5" } : null);
-        movies.ApplyJavinizerMetadataAsync(5, Arg.Any<MovieViewDto>(), Arg.Any<MovieMetadataImportOptions>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        movies.ApplyJavinizerMetadataAsync(5, Arg.Any<MovieViewDto>(), Arg.Any<MovieMetadataImportOptions>(), Arg.Any<CancellationToken>()).Returns(new MovieMetadataApplied([MovieMetadataField.Title], []));
         var handoffs = new ApiHandoffCache(TimeProvider.System);
 
         var mcp = await MovieTools(movies, details, handoffs).ApplyMovieMetadata(Fetched(handoffs), [JavinizerField.Title]);
