@@ -4,8 +4,9 @@ using Javbuddy.Services.Infrastructure;
 namespace Javbuddy.Services.Mcp;
 
 /// <summary>Reads the MCP server's settings, environment only like the API key: <c>Mcp:Key</c> (env <c>Mcp__Key</c>),
-/// <c>Mcp:Enabled</c> (env <c>Mcp__Enabled</c>, default true) and <c>Mcp:AllowDestructive</c> (env
-/// <c>Mcp__AllowDestructive</c>, default false). A switch value that isn't true or false counts as unset. The server
+/// <c>Mcp:Enabled</c> (env <c>Mcp__Enabled</c>, default true), <c>Mcp:AllowDestructive</c> (env
+/// <c>Mcp__AllowDestructive</c>, default false) and <c>Mcp:AllowWatchHistory</c> (env <c>Mcp__AllowWatchHistory</c>,
+/// default false). A switch value that isn't true or false counts as unset. The server
 /// needs a key: <c>Mcp__Key</c> when set (then <c>/mcp</c> accepts only it, and <c>/api/v1</c> never does), otherwise
 /// <c>Api__Key</c>; with neither it is off whatever <c>Mcp__Enabled</c> says.</summary>
 public static class McpEnvConfig
@@ -39,6 +40,12 @@ public static class McpEnvConfig
     /// this so they can only ever be added behind it.</summary>
     public static bool AllowDestructive(IConfiguration configuration) =>
         EnvConfig.GetBool(configuration, "Mcp:AllowDestructive") ?? false;
+
+    /// <summary>Whether the tools may say what was watched. The registration reads this for the tools that are about nothing
+    /// else (McpEndpoints.WatchHistoryToolTypes), <see cref="McpWatchHistory.Refusal"/> for each call of them and of the
+    /// arguments of other tools. Apart from <see cref="AllowDestructive"/>: neither brings the other.</summary>
+    public static bool AllowWatchHistory(IConfiguration configuration) =>
+        EnvConfig.GetBool(configuration, "Mcp:AllowWatchHistory") ?? false;
 
     /// <summary>Startup warnings about the API and MCP keys: one for each key shorter than
     /// <see cref="ApiEnvConfig.MinKeyLength"/>, and one when <c>Mcp:Key</c> is the same as <c>Api:Key</c>, since

@@ -52,6 +52,9 @@ public static class McpSummary
     public static string Warning(string? warning, string code) =>
         warning is null ? "" : $" Warning: {(code.Length > 0 ? warning.Replace(code, Name(code), StringComparison.Ordinal) : warning)}";
 
+    /// <summary>The summary with one of Javbuddy's own notes after it, if there is one.</summary>
+    public static string WithNote(string summary, string? note) => note is null ? summary : $"{summary} {note}";
+
     /// <summary>The text with each control character, line break and invisible character that changes the reading
     /// direction as a space: names and codes are the caller's or a website's.</summary>
     public static string OneLine(string text) => string.Create(text.Length, text, static (span, source) =>

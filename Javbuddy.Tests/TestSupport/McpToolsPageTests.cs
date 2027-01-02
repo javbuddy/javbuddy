@@ -26,11 +26,12 @@ public sealed class McpToolsPageTests
     public void Cell_ShowsTheTextAsItIs(string text, string expected) => Assert.Equal(expected, McpToolsPage.Cell(text));
 
     [Theory]
-    [InlineData(true, false, "read")]
-    [InlineData(false, false, "write")]
-    [InlineData(false, true, "needs `Mcp__AllowDestructive`")]
-    public void Row_SaysWhatTheToolNeeds(bool readOnly, bool needsAllowDestructive, string access) =>
-        Assert.Equal($"| `do_it` | Do it. | {access} |", McpToolsPage.Row(new("do_it", "Do it. Returns it.", readOnly, needsAllowDestructive)));
+    [InlineData(true, null, "read")]
+    [InlineData(false, null, "write")]
+    [InlineData(false, "Mcp__AllowDestructive", "needs `Mcp__AllowDestructive`")]
+    [InlineData(true, "Mcp__AllowWatchHistory", "needs `Mcp__AllowWatchHistory`")]
+    public void Row_SaysWhatTheToolNeeds(bool readOnly, string? neededSetting, string access) =>
+        Assert.Equal($"| `do_it` | Do it. | {access} |", McpToolsPage.Row(new("do_it", "Do it. Returns it.", readOnly, neededSetting)));
 
     [Fact]
     public void ReplacePagePart_KeepsTheRestOfThePage()

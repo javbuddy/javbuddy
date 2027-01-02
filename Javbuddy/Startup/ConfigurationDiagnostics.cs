@@ -41,6 +41,7 @@ public static class ConfigurationDiagnostics
         Bool("Jellyfin:Enabled"),
         Bool("Mcp:Enabled"),
         Bool("Mcp:AllowDestructive"),
+        Bool("Mcp:AllowWatchHistory"),
         Bool("MinnanoAv:UseChallengeSolver"),
         Bool("NewMovieArtwork:GenerateExtraFanart"),
         Bool("NewMovieArtwork:GeneratePosterAndFanart"),

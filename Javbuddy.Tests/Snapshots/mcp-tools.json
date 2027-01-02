@@ -4142,7 +4142,8 @@
               "library",
               "overview",
               "scenes",
-              "storage"
+              "storage",
+              "watched"
             ],
             "type": "string"
           }
@@ -4283,7 +4284,8 @@
               "library",
               "overview",
               "scenes",
-              "storage"
+              "storage",
+              "watched"
             ],
             "type": "string"
           },
@@ -4791,6 +4793,203 @@
               "libraries",
               "sceneRemovals",
               "sizeBytes"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "watchHistoryNote": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "watched": {
+            "default": null,
+            "properties": {
+              "clipPlays": {
+                "type": "integer"
+              },
+              "moviePlays": {
+                "type": "integer"
+              },
+              "moviesWatched": {
+                "type": "integer"
+              },
+              "moviesWithFile": {
+                "type": "integer"
+              },
+              "recordedSince": {
+                "format": "date-time",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "secondsInClips": {
+                "type": "number"
+              },
+              "secondsWatched": {
+                "type": "number"
+              },
+              "topActorsByPlays": {
+                "items": {
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "plays": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "plays"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "topActorsByTime": {
+                "items": {
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "secondsWatched": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "secondsWatched"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "topApexes": {
+                "items": {
+                  "$ref": "#/properties/watched/properties/topScenes/items"
+                },
+                "type": "array"
+              },
+              "topHighlights": {
+                "items": {
+                  "$ref": "#/properties/watched/properties/topScenes/items"
+                },
+                "type": "array"
+              },
+              "topMoviesByPlays": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "plays": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "id",
+                    "plays"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "topMoviesByTime": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "secondsWatched": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "id",
+                    "secondsWatched"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "topScenes": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "movieId": {
+                      "type": "integer"
+                    },
+                    "plays": {
+                      "type": "integer"
+                    },
+                    "startSeconds": {
+                      "type": "number"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "id",
+                    "movieId",
+                    "plays",
+                    "startSeconds",
+                    "title"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "clipPlays",
+              "moviePlays",
+              "moviesWatched",
+              "moviesWithFile",
+              "recordedSince",
+              "secondsInClips",
+              "secondsWatched",
+              "topActorsByPlays",
+              "topActorsByTime",
+              "topApexes",
+              "topHighlights",
+              "topMoviesByPlays",
+              "topMoviesByTime",
+              "topScenes"
             ],
             "type": [
               "null",
@@ -6617,6 +6816,13 @@
               "integer",
               "null"
             ]
+          },
+          "watched": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -6741,6 +6947,13 @@
           },
           "total": {
             "type": "integer"
+          },
+          "watchHistoryNote": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -10656,6 +10869,139 @@
           "parentTagId",
           "sceneCount",
           "subtagCount"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "watchHistoryTools": {
+    "get_watch_history": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "properties": {
+          "actorId": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "from": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "movieId": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "skip": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "take": {
+            "default": 25,
+            "maximum": 100,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "to": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_watch_history",
+      "outputSchema": {
+        "properties": {
+          "items": {
+            "items": {
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "apex",
+                    "highlight",
+                    "movie",
+                    "scene"
+                  ],
+                  "type": "string"
+                },
+                "movieId": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "secondsWatched": {
+                  "type": "number"
+                },
+                "startedAt": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "title": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "code",
+                "kind",
+                "movieId",
+                "secondsWatched",
+                "startedAt",
+                "title"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "skip": {
+            "type": "integer"
+          },
+          "take": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "watchHistoryNote": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "skip",
+          "take",
+          "total"
         ],
         "type": "object"
       }

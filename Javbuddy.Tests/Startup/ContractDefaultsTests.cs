@@ -26,7 +26,7 @@ public sealed class ContractDefaultsFixture : IAsyncLifetime
 {
     private const int Movies = 12;
 
-    public McpToolsAppFactory App { get; } = new();
+    public McpToolsAppFactory App { get; } = new McpAllToolsAppFactory();
 
     public int ActorId { get; private set; }
 
@@ -110,8 +110,8 @@ public sealed class ContractDefaultsFixture : IAsyncLifetime
 /// OpenAPI document, the <c>take</c> in the committed <c>mcp-tools.json</c>, and the direction of each sort in the
 /// committed <c>contract-values.json</c>. Each default's answer also has to differ from the other values', so a library
 /// or an integration that answers everything alike can't hide a wrong one.</summary>
-public sealed partial class ContractDefaultsTests(ContractDefaultsFixture fixture, McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory destructiveFactory)
-    : IClassFixture<ContractDefaultsFixture>, IClassFixture<McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory>
+public sealed partial class ContractDefaultsTests(ContractDefaultsFixture fixture, McpAllSettingsAppFactory allSettingsFactory)
+    : IClassFixture<ContractDefaultsFixture>, IClassFixture<McpAllSettingsAppFactory>
 {
     private readonly HttpClient client = fixture.App.CreateApiClient();
 
@@ -289,6 +289,7 @@ public sealed partial class ContractDefaultsTests(ContractDefaultsFixture fixtur
     public async Task EveryToolWithoutTakeAndSkip_UsesTheCommittedDefaults()
     {
         var tools = Committed("mcp-tools.json")["tools"]!.AsObject().Concat(Committed("mcp-tools.json")["destructiveTools"]!.AsObject())
+            .Concat(Committed("mcp-tools.json")["watchHistoryTools"]!.AsObject())
             .Where(t => t.Value!["inputSchema"]!["properties"]!["take"] is not null).ToList();
         await using var mcp = await fixture.App.ConnectMcpAsync();
         Assert.NotEmpty(tools);
@@ -354,7 +355,7 @@ public sealed partial class ContractDefaultsTests(ContractDefaultsFixture fixtur
     [InlineData("merge_tags")]
     public async Task MergingTags_AddsAReplacementRuleOnlyWhenAsked(string how)
     {
-        var app = destructiveFactory;
+        var app = allSettingsFactory;
         var dbFactory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         foreach (var asked in new bool?[] { null, true })
         {

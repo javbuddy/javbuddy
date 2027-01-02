@@ -35,14 +35,17 @@ public class ApiEnumContractTests
     {
         var enums = ContractTypes()
             .SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-            .Select(p => (Property: $"{p.DeclaringType!.Name}.{p.Name}", Type: Unwrap(p.PropertyType)))
+            .Select(p => (Property: $"{p.DeclaringType!.Name}.{p.Name}", Owner: p.DeclaringType.Namespace, Type: Unwrap(p.PropertyType)))
             .Where(p => p.Type.IsEnum)
             .ToList();
 
         Assert.NotEmpty(enums);
         Assert.All(enums, p =>
         {
-            Assert.True(p.Type.Namespace == typeof(ApiMappers).Namespace, $"{p.Property} is the app's own enum {p.Type.FullName}.");
+            // An enum of MCP's own only in MCP's own contracts: the JSON API must not get one.
+            Assert.True(
+                p.Type.Namespace == typeof(ApiMappers).Namespace || (p.Type.Namespace == typeof(McpMappers).Namespace && p.Owner == typeof(McpMappers).Namespace),
+                $"{p.Property} has the enum {p.Type.FullName}, which isn't the API's.");
             var converter = p.Type.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType;
             Assert.True(converter == typeof(ApiEnumConverter<>).MakeGenericType(p.Type), $"{p.Type.Name} ({p.Property}) doesn't carry ApiEnumConverter.");
             Assert.All(p.Type.GetFields(BindingFlags.Public | BindingFlags.Static), f =>

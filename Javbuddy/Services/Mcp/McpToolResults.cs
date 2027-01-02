@@ -74,7 +74,17 @@ public static class McpToolResults
     /// <summary>A page as <see cref="Ok{T}"/>, summarized as "n of total movies"; <paramref name="what"/> is one item
     /// ("movie").</summary>
     public static CallToolResult FromPage<T>(ApiOutcome<Page<T>> outcome, string what) =>
-        From(outcome, page => $"{page.Items.Count} of {McpSummary.Count(page.Total, what)} (from {page.Skip}).");
+        From(outcome, page => PageSummary(page, what));
+
+    /// <summary>The same as an <see cref="McpPage{T}"/>, with the note, if any, also at the end of the summary.</summary>
+    public static CallToolResult FromPage<T>(ApiOutcome<Page<T>> outcome, string what, string? watchHistoryNote) =>
+        !outcome.IsSuccess
+            ? Error(outcome.Error)
+            : Ok(
+                new McpPage<T>(outcome.Value.Items, outcome.Value.Total, outcome.Value.Skip, outcome.Value.Take, watchHistoryNote),
+                McpSummary.WithNote(PageSummary(outcome.Value, what), watchHistoryNote));
+
+    private static string PageSummary<T>(Page<T> page, string what) => $"{page.Items.Count} of {McpSummary.Count(page.Total, what)} (from {page.Skip}).";
 
     public static string Label(ApiErrorKind kind) => kind switch
     {

@@ -475,13 +475,14 @@ public class LibraryStatisticsServiceTests
 
         var stats = await Service(factory, time: December).GetWatchedAsync();
 
+        await using var db = await factory.CreateDbContextAsync();
+        var ids = await db.Movies.ToDictionaryAsync(m => m.Code, m => m.Id);
         Assert.Equal((6159, 4, 5, 3), (stats.Seconds, stats.Plays, stats.LocalMovies, stats.Watched));
-        Assert.Equal([new("WAT-001", 2), new("WAT-002", 1), new("WAT-003", 1)], stats.Most.ByPlays);
-        Assert.Equal([new("WAT-002", 5000), new("WAT-001", 999), new("WAT-004", 100), new("WAT-003", 60)], stats.Most.ByTime);
+        Assert.Equal([new("WAT-001", 2, ids["WAT-001"]), new("WAT-002", 1, ids["WAT-002"]), new("WAT-003", 1, ids["WAT-003"])], stats.Most.ByPlays);
+        Assert.Equal([new("WAT-002", 5000, ids["WAT-002"]), new("WAT-001", 999, ids["WAT-001"]), new("WAT-004", 100, ids["WAT-004"]), new("WAT-003", 60, ids["WAT-003"])], stats.Most.ByTime);
         Assert.Equal(12, stats.PerMonth.Count);
         Assert.Equal([60, 400, 699], new[] { stats.PerMonth[0], stats.PerMonth[^2], stats.PerMonth[^1] }.Select(m => m.Seconds));
         Assert.Equal(Utc(2025, 12, 31), stats.Since);
-        await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(["WAT-004", "WAT-005", "WAT-006"],
             await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.NeverWatched], DateTime.UtcNow).Select(m => m.Code).Order().ToListAsync());
     }
@@ -522,11 +523,11 @@ public class LibraryStatisticsServiceTests
 
         Assert.Equal((6100, 6038, 0, 6, 0), (stats.Seconds, stats.ClipSeconds, stats.Plays, stats.ClipPlays, stats.Watched));
         Assert.Equal(new WatchedMonth(new DateTime(2026, 12, 1), 6100, 6038), stats.PerMonth[^1]);
-        Assert.Equal([new("WAT-001", 6100)], stats.Most.ByTime);
+        Assert.Equal([new("WAT-001", 6100, movie.Id)], stats.Most.ByTime);
         Assert.Empty(stats.Most.ByPlays);
-        Assert.Equal([new(scenes[1].Id, "WAT-001", "Second", 600, 2)], stats.Clips.Scenes);
-        Assert.Equal([new(highlight.Id, "WAT-001", "Best", 700, 1)], stats.Clips.Highlights);
-        Assert.Equal([new(apexes[0].Id, "WAT-001", "Apex", 715, 1), new(apexes[1].Id, "WAT-001", "Apex", 720, 1)], stats.Clips.Apexes);
+        Assert.Equal([new(scenes[1].Id, movie.Id, "WAT-001", "Second", 600, 2)], stats.Clips.Scenes);
+        Assert.Equal([new(highlight.Id, movie.Id, "WAT-001", "Best", 700, 1)], stats.Clips.Highlights);
+        Assert.Equal([new(apexes[0].Id, movie.Id, "WAT-001", "Apex", 715, 1), new(apexes[1].Id, movie.Id, "WAT-001", "Apex", 720, 1)], stats.Clips.Apexes);
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(1, await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.NeverWatched], DateTime.UtcNow).CountAsync());
     }

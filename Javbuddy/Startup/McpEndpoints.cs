@@ -44,6 +44,13 @@ public static class McpEndpoints
         typeof(McpActorPhotoDestructiveTools),
     ];
 
+    /// <summary>The tools that tell what was watched, offered only with <c>Mcp__AllowWatchHistory=true</c>. They only read.
+    /// They and other tools' arguments that need the same setting refuse a call without it (<see cref="McpWatchHistory"/>).</summary>
+    public static readonly IReadOnlyList<Type> WatchHistoryToolTypes =
+    [
+        typeof(McpWatchHistoryTools),
+    ];
+
     /// <summary>Whether the request is for the MCP endpoint, which answers errors without the app's HTML pages.</summary>
     public static bool IsMcpRequest(HttpRequest request) => request.Path.StartsWithSegments(Route, StringComparison.OrdinalIgnoreCase);
 
@@ -91,6 +98,10 @@ public static class McpEndpoints
         if (McpEnvConfig.AllowDestructive(configuration) && DestructiveToolTypes.Count > 0)
         {
             mcp.WithTools(toolTypes: DestructiveToolTypes);
+        }
+        if (McpEnvConfig.AllowWatchHistory(configuration))
+        {
+            mcp.WithTools(toolTypes: WatchHistoryToolTypes);
         }
         return services;
     }

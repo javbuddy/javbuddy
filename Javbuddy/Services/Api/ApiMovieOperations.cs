@@ -10,8 +10,9 @@ using Javbuddy.Services.Tags;
 namespace Javbuddy.Services.Api;
 
 /// <summary>The filters <see cref="ApiMovieOperations.ListAsync"/> takes: the common Movies grid filters, a sort and a
-/// page. Each is as the caller sent it, checked there; only the .nfo drift, which GET /movies doesn't take, comes as
-/// values.</summary>
+/// page. Each is as the caller sent it, checked there; only the last two, which GET /movies doesn't take, come as values.</summary>
+/// <param name="Watched">Whether the movie or one of its clips was ever played. Only list_movies has this, behind
+/// <c>Mcp__AllowWatchHistory</c>; the JSON API never says what was watched.</param>
 public sealed record MovieListQuery(
     string? Status = null,
     string? Text = null,
@@ -26,7 +27,8 @@ public sealed record MovieListQuery(
     int? Take = null,
     string? ReleasedFrom = null,
     string? ReleasedTo = null,
-    IReadOnlyCollection<ApiNfoDrift>? NfoDrift = null);
+    IReadOnlyCollection<ApiNfoDrift>? NfoDrift = null,
+    bool? Watched = null);
 
 /// <summary>The library's movies, read: the operations behind the REST movie routes and the MCP movie tools, so both
 /// filter, sort, page, match codes and report errors the same way.</summary>
@@ -77,7 +79,7 @@ public static class ApiMovieOperations
         ResolveSort(query.Sort, query.Desc, errors, out var sort);
         // Blank counts as left out, as for the other texts here. A body is taken at its word instead (CheckFilterRanges).
         var (releasedFrom, releasedTo) = (query.ReleasedFrom.TrimToNull(), query.ReleasedTo.TrimToNull());
-        CheckReleased(releasedFrom, releasedTo, "", errors);
+        CheckDates("releasedFrom", releasedFrom, "releasedTo", releasedTo, errors);
 
         var filter = new MovieGridFilter(
             Status: status,
@@ -89,7 +91,8 @@ public static class ApiMovieOperations
             NfoDriftKinds: query.NfoDrift?.Select(ApiMappers.ToNfoDriftKind).ToList(),
             NonFavoritesOnly: query.Favorite == false,
             ReleasedFrom: ParseDate(releasedFrom),
-            ReleasedTo: ParseDate(releasedTo));
+            ReleasedTo: ParseDate(releasedTo),
+            MovieOrClipPlayed: query.Watched);
 
         if (query.ActorId is { } actorId && !await actors.ExistsAsync(actorId, ct))
         {
@@ -162,16 +165,14 @@ public static class ApiMovieOperations
             : null;
 
     /// <summary>A date sent as text, in the one form taken: 2024-05-01, with nothing around it. Null for anything else, which
-    /// <see cref="CheckReleased"/> refuses unless it is null itself, and so left out.</summary>
+    /// <see cref="CheckDates"/> refuses unless it is null itself, and so left out.</summary>
     public static DateOnly? ParseDate(string? text) =>
         DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
 
     /// <summary>Adds an error for each of the two that isn't a date, or for a to before its from. Only null is left out: a blank
-    /// date in the filter of a .nfo push, say from an empty variable in a script, must not widen it to every movie.
-    /// <paramref name="prefix"/> is what comes before their names ("filter." in a body).</summary>
-    private static void CheckReleased(string? from, string? to, string prefix, Dictionary<string, string[]> errors)
+    /// date in the filter of a .nfo push, say from an empty variable in a script, must not widen it to every movie.</summary>
+    public static void CheckDates(string fromField, string? from, string toField, string? to, Dictionary<string, string[]> errors)
     {
-        var (fromField, toField) = ($"{prefix}releasedFrom", $"{prefix}releasedTo");
         foreach (var (field, text) in new[] { (fromField, from), (toField, to) })
         {
             if (text is not null && ParseDate(text) is null)
@@ -189,7 +190,7 @@ public static class ApiMovieOperations
     /// year outside 1-9999, or a min above its max; and for release dates that aren't dates or are the wrong way round.</summary>
     public static void CheckFilterRanges(MovieQueryFilter? filter, Dictionary<string, string[]> errors)
     {
-        CheckReleased(filter?.ReleasedFrom, filter?.ReleasedTo, "filter.", errors);
+        CheckDates("filter.releasedFrom", filter?.ReleasedFrom, "filter.releasedTo", filter?.ReleasedTo, errors);
         if (filter?.Counts is { } counts)
         {
             Check("counts.scenes", counts.Scenes, NegativeError);

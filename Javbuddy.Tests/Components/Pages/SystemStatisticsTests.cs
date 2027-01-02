@@ -59,8 +59,8 @@ public class SystemStatisticsTests : BunitContext
 
     private static readonly WatchedStatistics Watched = new(
         Seconds: 46800, ClipSeconds: 7200, Plays: 3, ClipPlays: 6, LocalMovies: 5, Watched: 2,
-        new MostWatched([new WatchedMovie("WAT-001", 2)], [new WatchedMovie("WAT-002", 5400), new WatchedMovie("WAT-003", 20, Deleted: true)]),
-        new MostPlayedClips([new PlayedClip(7, "WAT-001", "Scene 2", 600, 3)], [new PlayedClip(8, "WAT-001", "Best", 700, 2)], [new PlayedClip(9, "WAT-002", "Apex", 715.5, 1)]),
+        new MostWatched([new WatchedMovie("WAT-001", 2, 1)], [new WatchedMovie("WAT-002", 5400, 2), new WatchedMovie("WAT-003", 20, MovieId: null)]),
+        new MostPlayedClips([new PlayedClip(7, 1, "WAT-001", "Scene 2", 600, 3)], [new PlayedClip(8, 1, "WAT-001", "Best", 700, 2)], [new PlayedClip(9, 2, "WAT-002", "Apex", 715.5, 1)]),
         new MostWatchedActors([new ActorStat(2, "Sample Actor2", 77, 9000)], [new ActorStat(1, "Sample Actor1", null, 6)]),
         [new WatchedMonth(new DateTime(2026, 11, 1), 0, 0), new WatchedMonth(new DateTime(2026, 12, 1), 5400, 1800)],
         Since: new DateTime(2026, 11, 15, 12, 0, 0, DateTimeKind.Utc));

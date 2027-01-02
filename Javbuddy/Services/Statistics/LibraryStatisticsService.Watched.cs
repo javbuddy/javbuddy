@@ -34,8 +34,11 @@ public sealed record WatchedStatistics(
 /// <param name="ByTime">In seconds, the time of the movie's clips included.</param>
 public sealed record MostWatched(IReadOnlyList<WatchedMovie> ByPlays, IReadOnlyList<WatchedMovie> ByTime);
 
-/// <param name="Deleted">The movie isn't in the library any more.</param>
-public sealed record WatchedMovie(string Code, double Value, bool Deleted = false);
+/// <param name="MovieId">Null when the movie isn't in the library any more.</param>
+public sealed record WatchedMovie(string Code, double Value, int? MovieId)
+{
+    public bool Deleted => MovieId is null;
+}
 
 /// <summary>A movie counts in full for each of its actors, a clip only for the ones in it. Deleted ones count for the actors
 /// saved with their playbacks (<see cref="PlaybackDetails"/>).</summary>
@@ -46,7 +49,7 @@ public sealed record MostWatchedActors(IReadOnlyList<ActorStat> ByTime, IReadOnl
 public sealed record MostPlayedClips(IReadOnlyList<PlayedClip> Scenes, IReadOnlyList<PlayedClip> Highlights, IReadOnlyList<PlayedClip> Apexes);
 
 /// <param name="StartSeconds">Where it starts to play; for an apex, its lead-in before it.</param>
-public sealed record PlayedClip(int Id, string Code, string Title, double StartSeconds, int Plays);
+public sealed record PlayedClip(int Id, int MovieId, string Code, string Title, double StartSeconds, int Plays);
 
 /// <summary>The time watched in one month, <paramref name="ClipSeconds"/> of it in clips. <paramref name="Month"/> is its
 /// first day.</summary>
@@ -97,8 +100,8 @@ public sealed partial class LibraryStatisticsService
             await local.CountAsync(ct),
             await local.CountAsync(m => plays.Any(p => p.MovieId == m.Id), ct),
             new MostWatched(
-                [.. byPlays.Select(m => new WatchedMovie(m.Code, m.Plays, m.MovieId is null))],
-                [.. byTime.Select(m => new WatchedMovie(m.Code, m.Seconds, m.MovieId is null))]),
+                [.. byPlays.Select(m => new WatchedMovie(m.Code, m.Plays, m.MovieId))],
+                [.. byTime.Select(m => new WatchedMovie(m.Code, m.Seconds, m.MovieId))]),
             await MostPlayedClipsAsync(clipPlays, ct),
             await MostWatchedActorsAsync(db, playbacks, ct),
             months,
@@ -132,7 +135,7 @@ public sealed partial class LibraryStatisticsService
             [.. from clip in clips
                 let name = named.GetValueOrDefault(new ClipKey(kind, clip.ClipId, clip.MovieId))
                 where name is not null
-                select new PlayedClip(clip.ClipId, clip.Code, name.Title, name.StartSeconds, clip.Plays)];
+                select new PlayedClip(clip.ClipId, clip.MovieId, clip.Code, name.Title, name.StartSeconds, clip.Plays)];
     }
 
     /// <summary>What the clips are called and look like, as on their cards; without those that are deleted.</summary>

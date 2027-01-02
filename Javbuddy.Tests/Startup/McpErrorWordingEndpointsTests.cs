@@ -25,15 +25,15 @@ namespace Javbuddy.Tests.Startup;
 /// <summary>What the MCP tools' errors say, over the real app with every tool there is: only the tool's own argument names and
 /// no REST route, advice that works when it is followed, names as they were sent, and no server path whichever service an
 /// error comes from.</summary>
-public sealed partial class McpErrorWordingEndpointsTests : IClassFixture<McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory>
+public sealed partial class McpErrorWordingEndpointsTests : IClassFixture<McpAllSettingsAppFactory>
 {
     private const int Unknown = 987654;
 
     private static int sequence;
 
-    private readonly McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory factory;
+    private readonly McpAllSettingsAppFactory factory;
 
-    public McpErrorWordingEndpointsTests(McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory factory)
+    public McpErrorWordingEndpointsTests(McpAllSettingsAppFactory factory)
     {
         this.factory = factory;
         factory.ResetDownloadClients();

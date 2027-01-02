@@ -123,6 +123,13 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["reset_actor_portrait"] = (false, true, true, false),
         };
 
+    /// <summary>The tools <c>Mcp__AllowWatchHistory=true</c> adds, with the same hints.</summary>
+    public static readonly IReadOnlyDictionary<string, (bool ReadOnly, bool Destructive, bool Idempotent, bool OpenWorld)> ExpectedWatchHistoryTools =
+        new Dictionary<string, (bool, bool, bool, bool)>
+        {
+            ["get_watch_history"] = (true, false, true, false),
+        };
+
     /// <summary>The tools on by default that carry a destructive hint: rescan_movie may crop a landscape poster.jpg in
     /// place, as the web UI's Rescan does, run_task runs tasks that remove old backups and unused images or have artwork
     /// written into movie folders, set_actor_portrait replaces any portrait uploaded before, and the others overwrite or
@@ -506,7 +513,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("list_movies", "sort", "added", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast")]
     [InlineData("list_movies", "nfoDrift", "any", "none", "javbuddyChanged", "externalEdit", "bothChanged", "unreadable")]
     [InlineData("list_filter_options", "kind", "studio", "genre", "codec")]
-    [InlineData("get_library_statistics", "area", "overview", "storage", "library", "actors", "scenes")]
+    [InlineData("get_library_statistics", "area", "overview", "storage", "library", "actors", "scenes", "watched")]
     [InlineData("find_clips", "kind", "scene", "highlight", "apex")]
     [InlineData("find_clips", "sort", "release", "added")]
     [InlineData("list_tags", "sort", "name", "mostUsed", "leastUsed", "newest")]
@@ -2201,9 +2208,9 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
     [Fact]
     public async Task ToolsList_IdArgumentsNameTheirThing_AndListsArePlural()
     {
-        await using var client = await ConnectAsync();
+        using var withAllSettings = new McpAllSettingsAppFactory();
+        await using var client = await withAllSettings.ConnectMcpAsync();
 
-        // With Mcp__AllowDestructive=true, so every tool there is.
         McpEndpointsTests.AssertArgumentNames(await client.ListToolsAsync(cancellationToken: CancellationToken.None));
     }
 
@@ -2276,10 +2283,10 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
     [Fact]
     public async Task EveryTool_WithAnArgumentOfAWrongType_NamesIt_AndNeverRuns()
     {
-        await using var client = await ConnectAsync();
+        using var withAllSettings = new McpAllSettingsAppFactory();
+        await using var client = await withAllSettings.ConnectMcpAsync();
         var calls = 0;
 
-        // With Mcp__AllowDestructive=true, so every tool there is.
         foreach (var tool in await client.ListToolsAsync(cancellationToken: CancellationToken.None))
         {
             var arguments = tool.JsonSchema.TryGetProperty("properties", out var properties) ? properties.EnumerateObject().ToList() : [];

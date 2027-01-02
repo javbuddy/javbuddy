@@ -75,6 +75,5 @@ public sealed partial class LibraryStatisticsService(
 
     private DateTime Local(DateTime utc) => MonthStat.Local(utc, timeProvider.LocalTimeZone);
 
-    // Not ConvertTimeToUtc, which throws for a midnight that daylight saving skips.
-    private DateTime Utc(DateTime local) => new DateTimeOffset(local, timeProvider.LocalTimeZone.GetUtcOffset(local)).UtcDateTime;
+    private DateTime Utc(DateTime local) => MonthStat.Utc(local, timeProvider.LocalTimeZone);
 }
