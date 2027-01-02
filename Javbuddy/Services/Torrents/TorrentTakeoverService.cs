@@ -58,7 +58,8 @@ public interface ITorrentTakeoverService
 
     /// <summary>Links a finished torrent to the movie <paramref name="code"/> names, matched and, when it isn't tracked yet,
     /// added by <see cref="IMovieAddService.AddIfNotTrackedAsync"/>, and records it as a download, so it can be sorted. A torrent already tracked
-    /// returns its existing download (<see cref="TorrentTakeoverResult.AlreadyFollowed"/>), also when that is sorted. qBittorrent itself isn't changed: no tag, no category.</summary>
+    /// returns its existing download (<see cref="TorrentTakeoverResult.AlreadyFollowed"/>), also when that is sorted. So does a call that comes while another
+    /// one is taking the same torrent over: it waits for that one first. qBittorrent itself isn't changed: no tag, no category.</summary>
     Task<TorrentTakeoverResult> TakeOverAsync(string hash, string code, CancellationToken ct = default);
 }
 
@@ -68,6 +69,7 @@ public sealed partial class TorrentTakeoverService(
     IQBittorrentClient qBittorrentClient,
     IDbContextFactory<AppDbContext> dbFactory,
     IMovieAddService movieAddService,
+    TorrentTakeoverLock takeoverLock,
     TorrentChangeNotifier changeNotifier) : ITorrentTakeoverService
 {
     public async Task<ClientTorrentList> ListAsync(CancellationToken ct = default)
@@ -134,6 +136,9 @@ public sealed partial class TorrentTakeoverService(
         code = code.Trim();
         if (string.IsNullOrWhiteSpace(hash)) return TorrentTakeoverResult.Failure("No torrent selected.", TorrentTakeoverFailure.Invalid);
         if (code.Length == 0) return TorrentTakeoverResult.Failure("Enter the movie code.", TorrentTakeoverFailure.Invalid);
+
+        // Held to the end, over adding the movie too: of two calls with different codes, only the first one's movie is added.
+        using var turn = await takeoverLock.TakeAsync(hash, ct);
 
         // Re-read the torrent rather than trusting what the page loaded: it may have been removed since.
         var lookup = await qBittorrentClient.GetTorrentsByHashAsync([hash], ct);

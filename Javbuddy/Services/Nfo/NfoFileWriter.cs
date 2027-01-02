@@ -43,7 +43,7 @@ public static class NfoFileWriter
 
     private static readonly UTF8Encoding Utf8NoBom = new(false);
 
-    private static readonly Dictionary<string, PathLock> PathLocks = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private static readonly KeyedLock PathLocks = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     /// <summary>Writes <paramref name="content"/> as UTF-8 (no BOM), with an XML declaration that names another
     /// encoding corrected to say so. When <paramref name="expectedContent"/> is given, the file is re-read first and nothing is written
@@ -190,67 +190,8 @@ public static class NfoFileWriter
     private static FileStream OpenNewTemp(string tempPath) =>
         new(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 4096, useAsync: true);
 
-    /// <summary>Takes the per-path lock for <paramref name="nfoPath"/>; dispose the result to release
-    /// it. Entries are reference-counted and dropped when the last holder releases, so the table only
-    /// ever holds the .nfo files being written right now.</summary>
-    private static async Task<IDisposable> AcquireAsync(string nfoPath, CancellationToken ct)
-    {
-        var key = Path.GetFullPath(nfoPath);
-        PathLock entry;
-        lock (PathLocks)
-        {
-            if (!PathLocks.TryGetValue(key, out entry!))
-            {
-                entry = new PathLock();
-                PathLocks[key] = entry;
-            }
-            entry.RefCount++;
-        }
-
-        try
-        {
-            await entry.Semaphore.WaitAsync(ct);
-        }
-        catch
-        {
-            Release(key, entry, held: false);
-            throw;
-        }
-
-        return new PathLockHandle(key, entry);
-    }
-
-    private static void Release(string key, PathLock entry, bool held)
-    {
-        if (held) entry.Semaphore.Release();
-        lock (PathLocks)
-        {
-            if (--entry.RefCount == 0)
-            {
-                PathLocks.Remove(key);
-            }
-        }
-    }
-
-    private sealed class PathLock
-    {
-        public SemaphoreSlim Semaphore { get; } = new(1, 1);
-
-        public int RefCount { get; set; }
-    }
-
-    private sealed class PathLockHandle(string key, PathLock entry) : IDisposable
-    {
-        private int disposed;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref disposed, 1) == 0)
-            {
-                Release(key, entry, held: true);
-            }
-        }
-    }
+    /// <summary>Takes the per-path lock for <paramref name="nfoPath"/>; dispose the result to release it.</summary>
+    private static Task<IDisposable> AcquireAsync(string nfoPath, CancellationToken ct) => PathLocks.TakeAsync(Path.GetFullPath(nfoPath), ct);
 
     private static async Task<bool> HoldsAsync(string path, string expectedContent, CancellationToken ct)
     {
