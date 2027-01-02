@@ -1,5 +1,7 @@
+using System.Reflection;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Mcp;
+using ModelContextProtocol.Server;
 
 namespace Javbuddy.Startup;
 
@@ -84,7 +86,7 @@ public static class McpEndpoints
                 + "The movie's .nfo is written with them and may replace one that is there. No tool deletes a movie's files there, but "
                 + "sort_download and rescan_movie may replace a landscape poster.jpg with a portrait crop. "
             : "No tool moves or deletes files in the media library, but rescan_movie may replace a landscape poster.jpg there with a portrait crop. ";
-        var mcp = services.AddMcpServer(options =>
+        services.AddMcpServer(options =>
             {
                 options.ServerInfo = new() { Name = "Javbuddy", Version = Services.Api.ApiSystemOperations.Version };
                 options.ServerInstructions =
@@ -113,19 +115,36 @@ public static class McpEndpoints
                 .AddCallToolFilter(McpMaintenanceFilter.Apply)
                 .AddCallToolFilter(McpArgumentFilter.Apply)
                 .AddGetPromptFilter(McpPromptArgumentFilter.Apply))
-            // Named, so it binds to the overload taking tool types, not WithTools<T>(T target) with the list as T.
-            .WithTools(toolTypes: ToolTypes)
+            // Named, so it binds to the overload taking prompt types, not WithPrompts<T>(T target) with the list as T.
             .WithPrompts(promptTypes: PromptTypes);
 
-        if (allowDestructive && DestructiveToolTypes.Count > 0)
+        services.AddTools(ToolTypes);
+        if (allowDestructive)
         {
-            mcp.WithTools(toolTypes: DestructiveToolTypes);
+            services.AddTools(DestructiveToolTypes);
         }
         if (McpEnvConfig.AllowWatchHistory(configuration))
         {
-            mcp.WithTools(toolTypes: WatchHistoryToolTypes);
+            services.AddTools(WatchHistoryToolTypes);
         }
         return services;
+    }
+
+    /// <summary>Registers the tools, which are public instance methods, as the SDK's <c>WithTools(toolTypes)</c> does, which has no way to pass
+    /// <see cref="McpSchemas.Options"/>: each call gets a new instance of the class, built by DI.</summary>
+    private static void AddTools(this IServiceCollection services, IReadOnlyList<Type> toolTypes)
+    {
+        foreach (var type in toolTypes)
+        {
+            foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                .Where(m => m.IsDefined(typeof(McpServerToolAttribute))))
+            {
+                services.AddSingleton(provider => McpServerTool.Create(
+                    method,
+                    request => ActivatorUtilities.CreateInstance(request.Services!, type),
+                    new McpServerToolCreateOptions { Services = provider, SchemaCreateOptions = McpSchemas.Options }));
+            }
+        }
     }
 
     public static void MapMcpEndpoints(this WebApplication app)

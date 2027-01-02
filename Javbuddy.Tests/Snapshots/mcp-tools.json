@@ -1885,7 +1885,10 @@
           },
           "fields": {
             "additionalProperties": {
-              "type": "string"
+              "type": [
+                "null",
+                "string"
+              ]
             },
             "type": "object"
           },
@@ -11210,7 +11213,10 @@
           },
           "fields": {
             "additionalProperties": {
-              "type": "string"
+              "type": [
+                "null",
+                "string"
+              ]
             },
             "type": "object"
           },
