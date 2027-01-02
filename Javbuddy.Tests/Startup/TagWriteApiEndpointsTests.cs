@@ -340,13 +340,14 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     // ---- ignore ----
 
     [Fact]
-    public async Task Ignore_Is204_DeletesTheTagAndRecordsItIgnored()
+    public async Task Ignore_Is200_WithWhatTheTagCameOff_DeletesTheTagAndRecordsItIgnored()
     {
         var tag = await SeedAsync(new Tag { Name = "Tagignore One", NeedsReview = true });
+        var movieId = await SeedTaggedMovieAsync("TAGIGNORE-1", tag.Id);
 
-        var response = await factory.CreateApiClient().PostAsync($"/api/v1/tags/{tag.Id}/ignore", null);
+        var json = await (await factory.CreateApiClient().PostAsync($"/api/v1/tags/{tag.Id}/ignore", null)).JsonAsync();
 
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        AssertTakenOff(json, tag, 1, 2, [movieId]);
         Assert.False(await ExistsAsync(tag.Id));
         Assert.True(await QueryAsync(db => db.IgnoredTags.AnyAsync(i => i.Value == "Tagignore One")));
         await (await factory.CreateApiClient().PostAsync($"/api/v1/tags/{tag.Id}/ignore", null)).ProblemAsync(HttpStatusCode.NotFound);
@@ -382,6 +383,9 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         Assert.Equal(target.Id, json.GetProperty("id").GetInt32());
         Assert.Equal(1, json.GetProperty("movieCount").GetInt32());
         Assert.False(json.GetProperty("needsReview").GetBoolean());
+        AssertTakenOff(json.GetProperty("merged"), source, 1, 0, null);
+        var read = await (await factory.CreateApiClient().GetAsync($"/api/v1/tags/{target.Id}")).JsonAsync();
+        Assert.False(read.TryGetProperty("merged", out _));
         Assert.False(await ExistsAsync(source.Id));
         Assert.True(await QueryAsync(db => db.TagReplacementRules.AnyAsync(r => r.SourceValue == "Tagmerge Source" && r.TargetTagId == target.Id)));
     }
@@ -405,20 +409,21 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     // ---- DELETE /tags/{id} ----
 
     [Fact]
-    public async Task Delete_Is204_WithSubtags_Is422_AnActorTag_Is404()
+    public async Task Delete_Is200_WithWhatTheTagCameOff_WithSubtags_Is422_AnActorTag_Is404()
     {
         var tag = await SeedAsync(new Tag { Name = "Tagdelete One" });
+        var movieId = await SeedTaggedMovieAsync("TAGDELETE-1", tag.Id);
         var parent = await SeedAsync(new Tag { Name = "Tagdelete Parent" });
         await SeedAsync(new Tag { Name = "Tagdelete Child", ParentTagId = parent.Id });
         var actorTag = await SeedAsync(new Tag { Name = "Tagdelete Actor Tag", IsActorTag = true });
         var client = factory.CreateApiClient();
 
-        var response = await client.DeleteAsync($"/api/v1/tags/{tag.Id}");
+        var json = await (await client.DeleteAsync($"/api/v1/tags/{tag.Id}")).JsonAsync();
         await (await client.DeleteAsync($"/api/v1/tags/{parent.Id}")).ProblemAsync(HttpStatusCode.UnprocessableEntity);
         await (await client.DeleteAsync($"/api/v1/tags/{actorTag.Id}")).ProblemAsync(HttpStatusCode.NotFound);
         await (await client.DeleteAsync($"/api/v1/tags/{tag.Id}")).ProblemAsync(HttpStatusCode.NotFound);
 
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        AssertTakenOff(json, tag, 1, 2, [movieId]);
         Assert.False(await ExistsAsync(tag.Id));
         Assert.False(await QueryAsync(db => db.IgnoredTags.AnyAsync(i => i.Value == "Tagdelete One")));
         Assert.True(await ExistsAsync(parent.Id));
@@ -434,6 +439,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         var second = await SeedAsync(new Tag { Name = "Tagbulkignore Two" });
         var parent = await SeedAsync(new Tag { Name = "Tagbulkignore Parent" });
         await SeedAsync(new Tag { Name = "Tagbulkignore Child", ParentTagId = parent.Id });
+        var movieId = await SeedTaggedMovieAsync("TAGBULKIGNORE-1", second.Id);
 
         var json = await (await factory.CreateApiClient().PostAsync(
             "/api/v1/tags/bulk",
@@ -444,6 +450,11 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         Assert.Equal(2, json.GetProperty("updated").GetInt32());
         var skipped = Assert.Single(json.GetProperty("skipped").EnumerateArray());
         Assert.Equal((parent.Id, "It has subtags."), (skipped.GetProperty("id").GetInt32(), skipped.GetProperty("reason").GetString()));
+        Assert.Equal(["id", "reason"], skipped.EnumerateObject().Select(p => p.Name));
+        var gone = json.GetProperty("tags").EnumerateArray().ToList();
+        Assert.Equal(2, gone.Count);
+        AssertTakenOff(gone[0], first, 0, 0, []);
+        AssertTakenOff(gone[1], second, 1, 2, [movieId]);
         Assert.False(await ExistsAsync(first.Id));
         Assert.False(await ExistsAsync(second.Id));
         Assert.True(await ExistsAsync(parent.Id));
@@ -471,6 +482,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         var first = await SeedAsync(new Tag { Name = "Tagbulkmerge One" });
         var second = await SeedAsync(new Tag { Name = "Tagbulkmerge Two" });
         var target = await SeedAsync(new Tag { Name = "Tagbulkmerge Target" });
+        await SeedTaggedMovieAsync("TAGBULKMERGE-1", second.Id);
         var client = factory.CreateApiClient();
 
         var json = await (await client.PostAsync(
@@ -481,9 +493,38 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         Assert.Equal("merge", json.GetProperty("action").GetString());
         Assert.Equal(2, json.GetProperty("updated").GetInt32());
         Assert.Equal(target.Id, json.GetProperty("targetTagId").GetInt32());
+        var gone = json.GetProperty("tags").EnumerateArray().ToList();
+        Assert.Equal(2, gone.Count);
+        AssertTakenOff(gone[0], first, 0, 0, null);
+        AssertTakenOff(gone[1], second, 1, 2, null);
         Assert.False(await ExistsAsync(first.Id));
         Assert.False(await ExistsAsync(second.Id));
         Assert.True(await ExistsAsync(target.Id));
+    }
+
+    /// <summary>A movie with the tag as its own and on two scenes.</summary>
+    private async Task<int> SeedTaggedMovieAsync(string code, int tagId)
+    {
+        var movie = await SeedMovieAsync(code);
+        await QueryAsync(async db =>
+        {
+            db.MovieTags.Add(new MovieTag { MovieId = movie.Id, TagId = tagId });
+            db.Scenes.AddRange(
+                new Scene { MovieId = movie.Id, StartSeconds = 0, SceneTags = { new SceneTag { TagId = tagId } } },
+                new Scene { MovieId = movie.Id, StartSeconds = 60, SceneTags = { new SceneTag { TagId = tagId } } });
+            return await db.SaveChangesAsync();
+        });
+        return movie.Id;
+    }
+
+    /// <summary>Without <paramref name="movieIds"/>, the field has to be missing.</summary>
+    private static void AssertTakenOff(JsonElement json, Tag tag, int movies, int scenes, int[]? movieIds)
+    {
+        Assert.Equal(
+            (tag.Id, tag.Name, movies, scenes),
+            (json.GetProperty("id").GetInt32(), json.GetProperty("name").GetString(), json.GetProperty("movieCount").GetInt32(), json.GetProperty("sceneCount").GetInt32()));
+        Assert.Equal(movieIds is not null, json.TryGetProperty("movieIds", out var ids));
+        if (movieIds is not null) Assert.Equal(movieIds, ids.EnumerateArray().Select(id => id.GetInt32()));
     }
 
     private async Task<Movie> SeedMovieAsync(string code)

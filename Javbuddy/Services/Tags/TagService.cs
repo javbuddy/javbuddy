@@ -34,6 +34,10 @@ public sealed record TagOperationResult(bool Success, string? ErrorMessage = nul
     /// movie already has it as its own. Null for any other refusal, and for anything but that call.</summary>
     public bool? Changed { get; init; }
 
+    /// <summary>What the tag was taken off. Set when it was ignored, deleted or merged into another (each merged tag
+    /// then).</summary>
+    public TagsTakenOff? TakenOff { get; init; }
+
     /// <summary><see cref="IgnoreLifted"/> and <see cref="Warning"/> as sentences to put after "Tag created.", with a space
     /// before each; empty when there's nothing to add.</summary>
     public static string CreatedNotes(bool ignoreLifted, string? warning) =>
@@ -61,7 +65,24 @@ public sealed record MovieTagsEditResult(bool Changed, string? ErrorMessage = nu
 }
 
 /// <summary>What ignoring several tags did: how many were ignored, and each of the others with the reason.</summary>
-public sealed record TagsIgnoredResult(int Ignored, IReadOnlyList<SkippedTag> Skipped);
+public sealed record TagsIgnoredResult(int Ignored, IReadOnlyList<SkippedTag> Skipped)
+{
+    /// <summary>What the ignored tags were taken off.</summary>
+    public TagsTakenOff TakenOff { get; init; } = TagsTakenOff.Nothing;
+}
+
+/// <summary>What one tag that is gone was taken off. The counts are those of <see cref="TagListItem"/>: the movies that had it,
+/// also only through a clip, and the scenes. <paramref name="OwnMovieIds"/> are the movies that had it as their own, the
+/// lowest ids first and at most <see cref="TagService.MaxOwnMovieIds"/>; a merge leaves them empty, since those movies have
+/// the target instead.</summary>
+public sealed record TagTakenOff(int Id, string Name, int MovieCount, int SceneCount, IReadOnlyList<int> OwnMovieIds);
+
+/// <summary>What the tags that are gone were taken off, in the order of their ids. <paramref name="Movies"/> and
+/// <paramref name="Scenes"/> count one that had several of them once.</summary>
+public sealed record TagsTakenOff(IReadOnlyList<TagTakenOff> Tags, int Movies, int Scenes)
+{
+    public static readonly TagsTakenOff Nothing = new([], 0, 0);
+}
 
 public sealed record SkippedTag(int Id, string Reason);
 
@@ -169,6 +190,9 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
 
     /// <summary>Movies per chunk of <see cref="ITagService.EditMovieTagsAsync"/>, and so per hold of the catalog lock.</summary>
     private const int MovieTagsChunkSize = 50;
+
+    /// <summary>The most movies <see cref="TagTakenOff.OwnMovieIds"/> names: as many as bulk_update_movies takes.</summary>
+    public const int MaxOwnMovieIds = 200;
 
     public Task<IReadOnlyList<TagListItem>> GetTagsAsync(string? search = null, TagSortOrder sort = TagSortOrder.NameAsc, CancellationToken ct = default) =>
         GetTagsAsync(search, sort, needsReview: null, ct);
@@ -588,9 +612,9 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             return TagOperationResult.Fail("Cannot delete a tag that has subtags. Reparent or delete the subtags first.");
         }
 
-        await RemoveTagsAsync(db, [tag], ct);
+        var takenOff = await RemoveTagsAsync(db, [tag], ct);
 
-        return TagOperationResult.Ok(tag);
+        return TagOperationResult.Ok(tag) with { TakenOff = takenOff };
     }
 
     public async Task<TagOperationResult> IgnoreAsync(int tagId, CancellationToken ct = default)
@@ -612,9 +636,9 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             AddToIgnoreList(db, tag);
         }
 
-        await RemoveTagsAsync(db, [tag], ct);
+        var takenOff = await RemoveTagsAsync(db, [tag], ct);
 
-        return TagOperationResult.Ok(tag);
+        return TagOperationResult.Ok(tag) with { TakenOff = takenOff };
     }
 
     public async Task<TagOperationResult> ApproveAsync(int tagId, CancellationToken ct = default)
@@ -667,23 +691,59 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             AddToIgnoreList(db, tag);
         }
 
-        await RemoveTagsAsync(db, tagsToIgnore, ct);
+        var takenOff = await RemoveTagsAsync(db, tagsToIgnore, ct);
 
-        return new TagsIgnoredResult(tagsToIgnore.Count, skipped);
+        return new TagsIgnoredResult(tagsToIgnore.Count, skipped) { TakenOff = takenOff };
     }
 
     private static void AddToIgnoreList(AppDbContext db, Tag tag) =>
         db.IgnoredTags.Add(new IgnoredTag { Value = tag.Name, MatchMode = TagMatchMode.CaseInsensitive });
 
     /// <summary>Deletes the tags, together with what the caller staged on <paramref name="db"/>, and takes their names out
-    /// of their movies' genre text. Needs the catalog lock held since before the tags were read.</summary>
-    private async Task RemoveTagsAsync(AppDbContext db, IReadOnlyCollection<Tag> tags, CancellationToken ct)
+    /// of their movies' genre text. Needs the catalog lock held since before the tags were read. Returns what they were
+    /// taken off.</summary>
+    private async Task<TagsTakenOff> RemoveTagsAsync(AppDbContext db, IReadOnlyCollection<Tag> tags, CancellationToken ct)
     {
         var tagIds = tags.Select(t => t.Id).ToList();
-        var movieIds = await db.MovieTags.Where(mt => tagIds.Contains(mt.TagId)).Select(mt => mt.MovieId).Distinct().ToListAsync(ct);
         db.Tags.RemoveRange(tags);
-        await db.SaveChangesAsync(CancellationToken.None);
+
+        // One transaction, as tagging a scene doesn't take the catalog lock: on SQLite nothing can be tagged between the
+        // counts and the save. On PostgreSQL a scene tagged in that moment loses the tag without being counted. The strategy
+        // runs all of it again after a deadlock, which it wouldn't do for the save alone.
+        var (links, sceneCounts, scenes) = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            // Every link: the genre text needs all the movies.
+            var links = await db.MovieTags.Where(mt => tagIds.Contains(mt.TagId))
+                .OrderBy(mt => mt.MovieId)
+                .Select(mt => new { mt.TagId, mt.MovieId, mt.IsExplicit })
+                .ToListAsync(ct);
+            var sceneLinks = db.SceneTags.Where(st => tagIds.Contains(st.TagId));
+            var sceneCounts = await sceneLinks
+                .GroupBy(st => st.TagId)
+                .Select(g => new { TagId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.TagId, x => x.Count, ct);
+            var scenes = sceneCounts.Count > 1
+                ? await sceneLinks.Select(st => st.SceneId).Distinct().CountAsync(ct)
+                : sceneCounts.Values.Sum();
+            await db.SaveChangesAsync(CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
+            return (links, sceneCounts, scenes);
+        });
+
+        var movieIds = links.Select(link => link.MovieId).Distinct().ToList();
         await SyncGenresAsync(db, movieIds);
+
+        var linksByTag = links.ToLookup(link => link.TagId);
+        return new TagsTakenOff(
+            [.. tags.OrderBy(t => t.Id).Select(t => new TagTakenOff(
+                t.Id,
+                t.Name,
+                linksByTag[t.Id].Count(),
+                sceneCounts.GetValueOrDefault(t.Id),
+                [.. linksByTag[t.Id].Where(link => link.IsExplicit).Select(link => link.MovieId).Take(MaxOwnMovieIds)]))],
+            movieIds.Count,
+            scenes);
     }
 
     public async Task<TagOperationResult> MergeManyAsync(IReadOnlyList<int> sourceTagIds, int targetTagId, bool createReplacementRule = false, CancellationToken ct = default)
@@ -722,7 +782,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             db.MovieTags.Remove(link);
             MergeMovieTagInto(db, targetLinks, link, target.Id);
         }
-        await RepointClipTagsAsync(db, sourceIds, target.Id, ct);
+        var sourceSceneLinks = await RepointClipTagsAsync(db, sourceIds, target.Id, ct);
         await RepointRulesAsync(db, sourceIds, target.Id, ct);
         if (createReplacementRule) await AddReplacementRulesAsync(db, sources, target.Id, ct);
 
@@ -742,7 +802,16 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         await db.SaveChangesAsync(CancellationToken.None);
         await SyncGenresAsync(db, affectedMovieIds);
 
-        return TagOperationResult.Ok(target);
+        // From the links the save deleted, so nothing is counted that it didn't move.
+        var movieCounts = sourceLinks.CountBy(link => link.TagId).ToDictionary();
+        var sceneCounts = sourceSceneLinks.CountBy(link => link.TagId).ToDictionary();
+        return TagOperationResult.Ok(target) with
+        {
+            TakenOff = new TagsTakenOff(
+                [.. sources.Select(s => new TagTakenOff(s.Id, s.Name, movieCounts.GetValueOrDefault(s.Id), sceneCounts.GetValueOrDefault(s.Id), []))],
+                sourceLinks.DistinctBy(link => link.MovieId).Count(),
+                sourceSceneLinks.DistinctBy(link => link.SceneId).Count()),
+        };
     }
 
     /// <summary>Points the merged-away tags' rules at the target, which they would otherwise be deleted with
@@ -1074,15 +1143,16 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
     /// source tags onto the target, the way merges move MovieTags; without this they'd cascade away with
     /// the source, leaving the movie's FromClips flags pointing at tags no clip carries. A clip that
     /// already has the target just loses the source; the "pass down" toggle is ORed over every source the clip had
-    /// (several in MergeMany) and the target. Exclusions move the same way.</summary>
-    private static async Task RepointClipTagsAsync(AppDbContext db, IReadOnlyCollection<int> sourceTagIds, int targetTagId, CancellationToken ct)
+    /// (several in MergeMany) and the target. Exclusions move the same way. Returns the sources' links to scenes, which the
+    /// save deletes.</summary>
+    private static async Task<IReadOnlyList<SceneTag>> RepointClipTagsAsync(AppDbContext db, IReadOnlyCollection<int> sourceTagIds, int targetTagId, CancellationToken ct)
     {
         var passingScenes = await db.SceneTags.Where(st => sourceTagIds.Contains(st.TagId) && st.PropagatesDown).Select(st => st.SceneId).ToListAsync(ct);
         var passingHighlights = await db.HighlightTags.Where(ht => sourceTagIds.Contains(ht.TagId) && ht.PropagatesDown).Select(ht => ht.HighlightId).ToListAsync(ct);
         foreach (var kept in await db.SceneTags.Where(st => st.TagId == targetTagId && passingScenes.Contains(st.SceneId)).ToListAsync(ct)) kept.PropagatesDown = true;
         foreach (var kept in await db.HighlightTags.Where(ht => ht.TagId == targetTagId && passingHighlights.Contains(ht.HighlightId)).ToListAsync(ct)) kept.PropagatesDown = true;
 
-        await LinkRepointer.RepointAsync(db.SceneTags, st => sourceTagIds.Contains(st.TagId), st => st.TagId == targetTagId,
+        var sceneLinks = await LinkRepointer.RepointAsync(db.SceneTags, st => sourceTagIds.Contains(st.TagId), st => st.TagId == targetTagId,
             st => st.SceneId, st => new SceneTag { SceneId = st.SceneId, TagId = targetTagId, PropagatesDown = passingScenes.Contains(st.SceneId) }, ct);
         await LinkRepointer.RepointAsync(db.HighlightTags, ht => sourceTagIds.Contains(ht.TagId), ht => ht.TagId == targetTagId,
             ht => ht.HighlightId, ht => new HighlightTag { HighlightId = ht.HighlightId, TagId = targetTagId, PropagatesDown = passingHighlights.Contains(ht.HighlightId) }, ct);
@@ -1097,6 +1167,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         // The watch history of deleted movies and clips.
         await LinkRepointer.RepointAsync(db.MoviePlaybackTags, pt => sourceTagIds.Contains(pt.TagId), pt => pt.TagId == targetTagId,
             pt => pt.PlaybackId, pt => new MoviePlaybackTag { PlaybackId = pt.PlaybackId, TagId = targetTagId }, ct);
+        return sceneLinks;
     }
 
     public async Task<OperationResult> SetMovieTagPropagatesDownAsync(int movieId, int tagId, bool propagatesDown, CancellationToken ct = default)

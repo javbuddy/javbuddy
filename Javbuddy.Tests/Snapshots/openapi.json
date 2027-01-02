@@ -6281,6 +6281,15 @@
               "null"
             ]
           },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagTakenOffItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "targetTagId": {
             "format": "int32",
             "type": [
@@ -6432,6 +6441,81 @@
         ],
         "type": "object"
       },
+      "TagMergeResult": {
+        "properties": {
+          "addedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ignoreLifted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "merged": {
+            "$ref": "#/components/schemas/TagTakenOffItem"
+          },
+          "movieCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "needsReview": {
+            "type": "boolean"
+          },
+          "parentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentTagId": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sceneCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "subtagCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "warning": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "addedAt",
+          "id",
+          "label",
+          "merged",
+          "movieCount",
+          "name",
+          "needsReview",
+          "parentName",
+          "parentTagId",
+          "sceneCount",
+          "subtagCount"
+        ],
+        "type": "object"
+      },
       "TagPatch": {
         "additionalProperties": false,
         "properties": {
@@ -6499,6 +6583,42 @@
           "exact"
         ],
         "type": "string"
+      },
+      "TagTakenOffItem": {
+        "properties": {
+          "id": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "movieCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "movieIds": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "sceneCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "movieCount",
+          "name",
+          "sceneCount"
+        ],
+        "type": "object"
       },
       "TagTreeItem": {
         "properties": {
@@ -14298,7 +14418,15 @@
           }
         ],
         "responses": {
-          "204": {},
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagTakenOffItem"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -14589,7 +14717,15 @@
           }
         ],
         "responses": {
-          "204": {},
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagTakenOffItem"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -14666,7 +14802,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TagItem"
+                  "$ref": "#/components/schemas/TagMergeResult"
                 }
               }
             }

@@ -191,14 +191,29 @@
           "kind": {
             "type": "string"
           },
+          "movieCount": {
+            "type": "integer"
+          },
+          "movieIds": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "name": {
             "type": "string"
+          },
+          "sceneCount": {
+            "type": "integer"
           }
         },
         "required": [
           "id",
           "kind",
-          "name"
+          "movieCount",
+          "movieIds",
+          "name",
+          "sceneCount"
         ],
         "type": "object"
       }
@@ -318,6 +333,46 @@
               "required": [
                 "id",
                 "reason"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tags": {
+            "default": null,
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "movieCount": {
+                  "type": "integer"
+                },
+                "movieIds": {
+                  "default": null,
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "sceneCount": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "movieCount",
+                "name",
+                "sceneCount"
               ],
               "type": "object"
             },
@@ -639,6 +694,46 @@
               "required": [
                 "id",
                 "reason"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tags": {
+            "default": null,
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "movieCount": {
+                  "type": "integer"
+                },
+                "movieIds": {
+                  "default": null,
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "sceneCount": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "movieCount",
+                "name",
+                "sceneCount"
               ],
               "type": "object"
             },
@@ -2175,6 +2270,46 @@
               "required": [
                 "id",
                 "reason"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tags": {
+            "default": null,
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "movieCount": {
+                  "type": "integer"
+                },
+                "movieIds": {
+                  "default": null,
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "sceneCount": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "movieCount",
+                "name",
+                "sceneCount"
               ],
               "type": "object"
             },

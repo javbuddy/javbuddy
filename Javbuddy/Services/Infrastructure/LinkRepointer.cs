@@ -13,7 +13,8 @@ public static class LinkRepointer
     /// <param name="target">Selects the rows the surviving entity already has.</param>
     /// <param name="key">What identifies a row once the owner is factored out (the movie, scene, …).</param>
     /// <param name="repointed">The source row's copy owned by the target.</param>
-    public static async Task RepointAsync<TLink, TKey>(
+    /// <returns>The rows of the merged-away entity, now staged for deletion.</returns>
+    public static async Task<IReadOnlyList<TLink>> RepointAsync<TLink, TKey>(
         DbSet<TLink> links,
         Expression<Func<TLink, bool>> source,
         Expression<Func<TLink, bool>> target,
@@ -24,7 +25,8 @@ public static class LinkRepointer
         where TKey : notnull
     {
         var targetKeys = (await links.AsNoTracking().Where(target).ToListAsync(ct)).Select(key).ToHashSet();
-        foreach (var link in await links.Where(source).ToListAsync(ct))
+        var sourceLinks = await links.Where(source).ToListAsync(ct);
+        foreach (var link in sourceLinks)
         {
             links.Remove(link);
             if (targetKeys.Add(key(link)))
@@ -32,5 +34,6 @@ public static class LinkRepointer
                 links.Add(repointed(link));
             }
         }
+        return sourceLinks;
     }
 }

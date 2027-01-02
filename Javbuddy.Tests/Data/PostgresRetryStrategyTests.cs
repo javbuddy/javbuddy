@@ -1,10 +1,12 @@
 using System.Data.Common;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Data;
 
@@ -68,6 +70,23 @@ public sealed class PostgresRetryStrategyTests : IDisposable
         Assert.Equal(1, failing.Remaining);
         await Assert.ThrowsAsync<PostgresException>(() => db.Movies.ExecuteUpdateAsync(s => s.SetProperty(m => m.Title, "updated")));
         Assert.Equal(0, failing.Remaining);
+    }
+
+    /// <summary>It counts what the tag is on and deletes it in an explicit transaction, which has to run again whole.</summary>
+    [PostgresFact]
+    public async Task IgnoringATag_IsRunAgainWhole()
+    {
+        var tag = await factory.AddAsync(new Tag { Name = "Beach 2024" });
+        var movie = await factory.AddAsync(new Movie { Code = "RETRY-001", MovieTags = { new MovieTag { TagId = tag.Id } } });
+        failing.Fail(times: 2);
+
+        var result = await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).IgnoreAsync(tag.Id);
+
+        Assert.Equal(0, failing.Remaining);
+        Assert.Equal([movie.Id], Assert.Single(result.TakenOff!.Tags).OwnMovieIds);
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.Equal(0, await check.Tags.CountAsync());
+        Assert.Equal("Beach 2024", (await check.IgnoredTags.SingleAsync()).Value);
     }
 
     [PostgresFact]

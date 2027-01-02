@@ -84,6 +84,25 @@ public static partial class ApiMappers
         tag.NeedsReview,
         Utc(tag.CreatedAt));
 
+    /// <summary>A tag that was ignored or deleted, with the movies that had it themselves.</summary>
+    public static TagTakenOffItem ToTagTakenOffItem(TagTakenOff tag) => ToMergedTagItem(tag) with { MovieIds = tag.OwnMovieIds };
+
+    /// <summary>A tag that was merged away: without the movies, which have the target now.</summary>
+    public static TagTakenOffItem ToMergedTagItem(TagTakenOff tag) => new(tag.Id, tag.Name, tag.MovieCount, tag.SceneCount);
+
+    public static TagMergeResult ToTagMergeResult(TagItem target, TagTakenOff merged) => new(
+        target.Id,
+        target.Name,
+        target.Label,
+        target.ParentTagId,
+        target.ParentName,
+        target.MovieCount,
+        target.SceneCount,
+        target.SubtagCount,
+        target.NeedsReview,
+        target.AddedAt,
+        ToMergedTagItem(merged));
+
     public static ActorTagItem ToActorTagItem(TagListItem tag) => new(
         tag.Id,
         tag.Name,

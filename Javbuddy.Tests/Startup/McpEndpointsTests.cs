@@ -2672,12 +2672,19 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var actorTag = await SeedAsync(new Tag { Name = "Mcpdeltag Actor Tag", IsActorTag = true });
         await using var client = await ConnectAsync();
 
-        var json = Structured(await CallAsync(client, "delete_tag", new() { ["tagId"] = tag.Id }));
+        var movie = await SeedAsync(new Movie { Code = "MCPDELTAG-1", MovieTags = { new MovieTag { TagId = tag.Id } } });
+        await SeedAsync(new Scene { MovieId = movie.Id, StartSeconds = 0, SceneTags = { new SceneTag { TagId = tag.Id } } });
+
+        var deleted = await CallAsync(client, "delete_tag", new() { ["tagId"] = tag.Id });
+        var json = Structured(deleted);
         var withSubtags = await CallAsync(client, "delete_tag", new() { ["tagId"] = parent.Id });
         var onActorTag = await CallAsync(client, "delete_tag", new() { ["tagId"] = actorTag.Id });
 
         Assert.Equal("tag", json.GetProperty("kind").GetString());
         Assert.Equal("Mcpdeltag One", json.GetProperty("name").GetString());
+        Assert.Equal((1, 1), (json.GetProperty("movieCount").GetInt32(), json.GetProperty("sceneCount").GetInt32()));
+        Assert.Equal([movie.Id], json.GetProperty("movieIds").EnumerateArray().Select(id => id.GetInt32()));
+        Assert.Equal($"Deleted the tag Mcpdeltag One (id {tag.Id}); it came off 1 movie and 1 scene.", Text(deleted));
         Assert.False(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == tag.Id)));
         Assert.StartsWith("Refused:", Text(withSubtags));
         Assert.Equal($"Refused: {actorTag.Id} is an actor tag (Mcpdeltag Actor Tag); these tools only change movie tags.", Text(onActorTag));
@@ -2701,15 +2708,55 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         Assert.Equal("ignore", Structured(result).GetProperty("action").GetString());
         var skipped = Assert.Single(Structured(result).GetProperty("skipped").EnumerateArray());
         Assert.Equal((parent.Id, TagService.SkippedForSubtags), (skipped.GetProperty("id").GetInt32(), skipped.GetProperty("reason").GetString()));
-        Assert.Equal("Ignored 1 tag, skipped 1 (see skipped).", Text(result));
+        Assert.Equal("Ignored 1 tag; it came off 0 movies and 0 scenes. Skipped 1 tag (see skipped).", Text(result));
+        var none = await CallAsync(client, "ignore_tags", new() { ["tagIds"] = new[] { parent.Id } });
+        Assert.Equal("Ignored 0 tags. Skipped 1 tag (see skipped).", Text(none));
+        Assert.Empty(Structured(none).GetProperty("tags").EnumerateArray());
         var other = await SeedAsync(new Tag { Name = "Mcpignore Other" });
         var all = await CallAsync(client, "ignore_tags", new() { ["tagIds"] = new[] { other.Id } });
         Assert.Empty(Structured(all).GetProperty("skipped").EnumerateArray());
-        Assert.Equal("Ignored 1 tag.", Text(all));
+        Assert.Equal("Ignored 1 tag; it came off 0 movies and 0 scenes.", Text(all));
         Assert.False(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == plain.Id)));
         Assert.True(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == parent.Id)));
         Assert.True(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == actorTag.Id)));
         Assert.True(await ReadAsync(db => db.IgnoredTags.AnyAsync(i => i.Value == "Mcpignore Plain")));
+    }
+
+    /// <summary>The way back the description names: create the tag again, which also takes its name off the ignore list, and
+    /// send the returned ids to bulk_update_movies, which takes as many.</summary>
+    [Fact]
+    public async Task IgnoreTags_OnMoreThan200Movies_CountsThemAll_AndItsIdsPutTheTagBack()
+    {
+        var tag = await SeedAsync(new Tag { Name = "Mcpback Beach" });
+        var other = await SeedAsync(new Tag { Name = "Mcpback Hair" });
+        var movies = Enumerable.Range(1, 203).Select(i => new Movie { Code = $"MCPBACK-{i:000}", MovieTags = { new MovieTag { TagId = tag.Id } } }).ToList();
+        movies[0].MovieTags.Add(new MovieTag { TagId = other.Id });
+        await ReadAsync(async db =>
+        {
+            db.Movies.AddRange(movies);
+            return await db.SaveChangesAsync();
+        });
+        await SeedAsync(new Scene { MovieId = movies[0].Id, StartSeconds = 0, SceneTags = { new SceneTag { TagId = tag.Id }, new SceneTag { TagId = other.Id } } });
+        await using var client = await ConnectAsync();
+
+        var ignored = await CallAsync(client, "ignore_tags", new() { ["tagIds"] = new[] { tag.Id, other.Id } });
+
+        Assert.Equal("Ignored 2 tags; they came off 203 movies and 1 scene.", Text(ignored));
+        var gone = Structured(ignored).GetProperty("tags").EnumerateArray().ToList();
+        Assert.Equal(
+            [(tag.Id, "Mcpback Beach", 203, 1), (other.Id, "Mcpback Hair", 1, 1)],
+            gone.Select(t => (t.GetProperty("id").GetInt32(), t.GetProperty("name").GetString()!, t.GetProperty("movieCount").GetInt32(), t.GetProperty("sceneCount").GetInt32())));
+        var movieIds = gone[0].GetProperty("movieIds").EnumerateArray().Select(id => id.GetInt32()).ToArray();
+        Assert.Equal(movies.Select(m => m.Id).Order().Take(200), movieIds);
+
+        var created = Structured(await CallAsync(client, "create_tag", new() { ["name"] = gone[0].GetProperty("name").GetString() }));
+        Assert.Equal(0, created.GetProperty("movieCount").GetInt32());
+        Assert.True(created.GetProperty("ignoreLifted").GetBoolean());
+        var newId = created.GetProperty("id").GetInt32();
+        var back = await CallAsync(client, "bulk_update_movies", new() { ["movieIds"] = movieIds, ["addTagIds"] = new[] { newId } });
+
+        Assert.Equal("200 of 200 movies changed.", Text(back));
+        Assert.Equal(200, await ReadAsync(db => db.MovieTags.CountAsync(mt => mt.TagId == newId && mt.IsExplicit && movieIds.Contains(mt.MovieId))));
     }
 
     [Fact]
@@ -2774,7 +2821,10 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var none = await CallAsync(client, "merge_tags", new() { ["sourceTagIds"] = Array.Empty<int>(), ["targetTagId"] = target.Id });
         var unknown = await CallAsync(client, "merge_tags", new() { ["sourceTagIds"] = new[] { first.Id, 987654 }, ["targetTagId"] = target.Id });
         var onlyTarget = await CallAsync(client, "merge_tags", new() { ["sourceTagIds"] = new[] { target.Id }, ["targetTagId"] = target.Id });
-        var json = Structured(await CallAsync(client, "merge_tags", new() { ["sourceTagIds"] = new[] { first.Id, second.Id, target.Id }, ["targetTagId"] = target.Id, ["createReplacementRule"] = true }));
+        var merged = await CallAsync(client, "merge_tags", new() { ["sourceTagIds"] = new[] { first.Id, second.Id, target.Id }, ["targetTagId"] = target.Id, ["createReplacementRule"] = true });
+        var json = Structured(merged);
+        var third = await SeedAsync(new Tag { Name = "Mcpmergetag Third" });
+        var one = await CallAsync(client, "merge_tags", new() { ["sourceTagIds"] = new[] { third.Id }, ["targetTagId"] = target.Id });
 
         Assert.Equal("Invalid arguments: sourceTagIds must hold between 1 and 500 ids. (arguments: sourceTagIds)", Text(none));
         Assert.Equal("Not found: No tag has the id 987654.", Text(unknown));
@@ -2782,6 +2832,11 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         Assert.Equal("merge", json.GetProperty("action").GetString());
         Assert.Equal(2, json.GetProperty("updated").GetInt32());
         Assert.Equal(target.Id, json.GetProperty("targetTagId").GetInt32());
+        Assert.Equal($"Merged 2 tags into tag {target.Id}; they were on 1 movie and 0 scenes.", Text(merged));
+        Assert.Equal($"Merged 1 tag into tag {target.Id}; it was on 0 movies and 0 scenes.", Text(one));
+        var gone = json.GetProperty("tags").EnumerateArray().ToList();
+        Assert.Equal([(first.Id, 1, 0), (second.Id, 0, 0)], gone.Select(t => (t.GetProperty("id").GetInt32(), t.GetProperty("movieCount").GetInt32(), t.GetProperty("sceneCount").GetInt32())));
+        Assert.All(gone, t => Assert.False(t.TryGetProperty("movieIds", out _)));
         Assert.False(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == first.Id || t.Id == second.Id)));
         Assert.True(await ReadAsync(db => db.MovieTags.AnyAsync(mt => mt.MovieId == movie.Id && mt.TagId == target.Id)));
         Assert.True(await ReadAsync(db => db.TagReplacementRules.AnyAsync(r => r.SourceValue == "Mcpmergetag First" && r.TargetTagId == target.Id)));
