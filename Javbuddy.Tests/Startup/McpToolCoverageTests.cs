@@ -344,7 +344,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         { "review_movie", "action", "unblacklist", "{movie} isn't on the Cleanup blacklist." },
         { "update_movie_metadata", "studio", "Edited", "Saved {code}'s metadata; fields has the values now." },
         { "set_movie_version", "isPrimary", true, "Saved version {file} of {code}; the result has its settings now." },
-        { "update_actor", "bustCm", 85, "Saved the profile of {actor}; the result has its values now." },
+        { "update_actor", "bustCm", 85, "Saved the profile of {actor}; fields has the values now." },
         { "update_tag", "topLevel", true, "The tag is now {tag}." },
         { "rename_actor_album", "name", "Mine", "Album {album} is named Mine." },
         { "move_actor_photo", "removeFromAlbum", true, "Photo {photo} isn't in an album." },
@@ -393,9 +393,9 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         var labeled = await CallAsync(client, "update_actor", new() { ["actorId"] = performer.Id, ["firstName"] = "Brunette" });
 
         Assert.Equal(
-            $"Saved the profile of {ActorDisplayName.Placeholder("Blonde", library.Code)} (id {performer.Id}); the result has its values now. An unidentified performer's last name stays their movie's code.",
+            $"Saved the profile of {ActorDisplayName.Placeholder("Blonde", library.Code)} (id {performer.Id}); fields has the values now. An unidentified performer's last name stays their movie's code.",
             Text(named));
-        Assert.Equal($"Saved the profile of {ActorDisplayName.Placeholder("Brunette", library.Code)} (id {performer.Id}); the result has its values now.", Text(labeled));
+        Assert.Equal($"Saved the profile of {ActorDisplayName.Placeholder("Brunette", library.Code)} (id {performer.Id}); fields has the values now.", Text(labeled));
         Assert.Equal(library.Code, await ReadAsync(db => db.Actors.Where(a => a.Id == performer.Id).Select(a => a.LastName).SingleAsync()));
     }
 
@@ -415,6 +415,74 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         Assert.EndsWith(Hostile, Structured(actor).GetProperty("name").GetString());
         Assert.EndsWith(Hostile, Structured(tagged).GetProperty("tags").EnumerateArray().Single(t => t.GetProperty("id").GetInt32() == library.TagId).GetProperty("label").GetString());
     }
+
+    // ---- the output schemas ----
+
+    /// <summary>The tools whose output schema has each field that only some tools of its kind fill: a schema has no field its
+    /// tool never fills.</summary>
+    private static readonly Dictionary<string, string[]> FieldOwners = new()
+    {
+        ["stillFromClips"] = ["untag_movie"],
+        // In get_system_status it counts the database migrations.
+        ["applied"] = ["apply_movie_metadata", "get_system_status"],
+        ["unchanged"] = ["apply_movie_metadata"],
+        ["metadataFound"] = ["add_discovery_candidate", "add_movie"],
+        ["metadataSource"] = ["add_discovery_candidate", "add_movie"],
+        ["metadataError"] = ["add_discovery_candidate", "add_movie"],
+        ["linkedMovies"] = ["add_actor", "add_actor_alias"],
+        ["ignoreLifted"] = ["create_tag"],
+        ["skipped"] = ["ignore_tags"],
+        // In the other two it is the tag a replacement rule adds.
+        ["targetTagId"] = ["list_tag_rules", "merge_tags", "remove_tag_rule"],
+        ["movieIds"] = ["delete_tag", "ignore_tags"],
+    };
+
+    [Fact]
+    public async Task ToolsList_AFieldOnlySomeToolsFill_IsOnlyInTheirSchemas()
+    {
+        await using var client = await ConnectAsync();
+        var tools = await client.ListToolsAsync(cancellationToken: CancellationToken.None);
+        var fields = tools.ToDictionary(t => t.Name, t => OutputFields(t.ProtocolTool.OutputSchema!.Value).ToHashSet());
+
+        foreach (var (field, owners) in FieldOwners)
+        {
+            Assert.Equal((field, string.Join(", ", owners)), (field, string.Join(", ", fields.Where(t => t.Value.Contains(field)).Select(t => t.Key).Order())));
+        }
+        Assert.All(
+            ["set_movie_favorite", "untag_movie", "tag_movie", "link_actor", "unlink_actor", "review_movie", "apply_movie_metadata", "list_tags", "update_tag"],
+            tool => Assert.DoesNotContain("warning", fields[tool]));
+        Assert.All(["get_movie", "get_actor"], tool => Assert.Empty(fields[tool].Intersect(["changed", "deletedAt", "warning"])));
+    }
+
+    [Theory]
+    [InlineData("set_actor_favorite")]
+    [InlineData("add_actor", "linkedMovies")]
+    [InlineData("add_actor_alias", "aliases", "linkedMovies")]
+    [InlineData("remove_actor_alias", "aliases")]
+    [InlineData("update_actor", "aliases", "fields")]
+    [InlineData("set_actor_portrait", "hasUploadedPortrait", "imageUrl")]
+    [InlineData("reset_actor_portrait", "changed", "hasUploadedPortrait", "imageUrl")]
+    [InlineData("merge_actors", "aliases", "fields", "movieCount")]
+    public async Task ToolsList_AToolThatChangesAnActor_AnswersTheStateAndWhatItChanged_NotTheProfile(string tool, params string[] changes)
+    {
+        await using var client = await ConnectAsync();
+
+        var schema = (await client.ListToolsAsync(cancellationToken: CancellationToken.None)).Single(t => t.Name == tool).ProtocolTool.OutputSchema!.Value;
+
+        Assert.Equal(
+            new[] { "id", "name", "isFavorite", "isRetired", "isTransgender", "isPlaceholder", "webUrl" }.Concat(changes).Order(),
+            schema.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order());
+    }
+
+    /// <summary>The names of all properties in <paramref name="schema"/>, nested ones too.</summary>
+    private static IEnumerable<string> OutputFields(JsonElement schema) => schema.ValueKind switch
+    {
+        JsonValueKind.Object => schema.EnumerateObject().SelectMany(p => p is { Name: "properties", Value.ValueKind: JsonValueKind.Object }
+            ? p.Value.EnumerateObject().SelectMany(field => OutputFields(field.Value).Prepend(field.Name))
+            : OutputFields(p.Value)),
+        JsonValueKind.Array => schema.EnumerateArray().SelectMany(OutputFields),
+        _ => [],
+    };
 
     // ---- the mapping the tools do themselves ----
 

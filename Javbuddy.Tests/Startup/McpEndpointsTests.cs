@@ -230,8 +230,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         return await read(db);
     }
 
-    private static async Task<CallToolResult> CallAsync(McpClient client, string tool, Dictionary<string, object?> args) =>
-        await client.CallToolAsync(tool, args, cancellationToken: CancellationToken.None);
+    private static Task<CallToolResult> CallAsync(McpClient client, string tool, Dictionary<string, object?> args) => client.CallCheckedAsync(tool, args);
 
     private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(result.Content[0]).Text;
 
@@ -1071,8 +1070,9 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         var state = Structured(result);
         Assert.Equal(expected.Order(), state.EnumerateObject().Select(p => p.Name).Order());
-        // The schema also has what only one tool answers, and only when there is something to say.
-        Assert.Equal(expected.Append("stillFromClips").Append("warning").Order(), (await OutputPropertiesAsync(client, "set_movie_status")).Order());
+        Assert.Equal(expected.Order(), (await OutputPropertiesAsync(client, "set_movie_favorite")).Order());
+        // Only this tool's schema also has the warning, which it answers only when there is something to say.
+        Assert.Equal(expected.Append("warning").Order(), (await OutputPropertiesAsync(client, "set_movie_status")).Order());
         Assert.Equal("got", state.GetProperty("status").GetString());
         Assert.Equal("none", state.GetProperty("nfoDrift").GetString());
         Assert.Equal(30, state.GetProperty("tags").GetArrayLength());
@@ -1353,14 +1353,35 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var unknown = await CallAsync(client, "update_actor", new() { ["actorId"] = 987654, ["lastName"] = "X" });
 
         var json = Structured(result);
-        Assert.Equal(JsonValueKind.Null, json.GetProperty("japaneseNameKanji").ValueKind);
-        Assert.Equal("E", json.GetProperty("cupSize").GetString());
-        Assert.Equal(85, json.GetProperty("bustCm").GetInt32());
-        Assert.Equal(160, json.GetProperty("heightCm").GetInt32());
+        Assert.Equal(
+            ["bustCm=85", "cupSize=E", "isRetired=true", "japaneseNameKanji="],
+            json.GetProperty("fields").EnumerateObject().Select(f => $"{f.Name}={f.Value.GetString()}").Order());
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("fields").GetProperty("japaneseNameKanji").ValueKind);
         Assert.True(json.GetProperty("isRetired").GetBoolean());
         Assert.Equal("Mcpactor Upd", json.GetProperty("name").GetString());
+        var profile = Structured(await CallAsync(client, "get_actor", new() { ["actorId"] = actor.Id }));
+        Assert.Equal(JsonValueKind.Null, profile.GetProperty("japaneseNameKanji").ValueKind);
+        Assert.Equal("E", profile.GetProperty("cupSize").GetString());
+        Assert.Equal(85, profile.GetProperty("bustCm").GetInt32());
+        Assert.Equal(160, profile.GetProperty("heightCm").GetInt32());
+        Assert.True(profile.GetProperty("isRetired").GetBoolean());
         Assert.StartsWith("Invalid arguments:", Text(nothing));
         Assert.Equal("Not found: No actor has the id 987654.", Text(unknown));
+    }
+
+    [Fact]
+    public async Task UpdateActor_ANewName_ListsTheOldOneAmongTheAliases()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Before", LastName = "Mcpactorname" });
+        await using var client = await ConnectAsync(factory);
+
+        var json = Structured(await CallAsync(client, "update_actor", new() { ["actorId"] = actor.Id, ["firstName"] = "After", ["birthDate"] = "1993-08-16" }));
+
+        Assert.Equal("Mcpactorname After", json.GetProperty("name").GetString());
+        Assert.Contains("Mcpactorname Before", json.GetProperty("aliases").EnumerateArray().Select(a => a.GetProperty("name").GetString()));
+        Assert.Equal(
+            ["birthDate=1993-08-16", "firstName=After"],
+            json.GetProperty("fields").EnumerateObject().Select(f => $"{f.Name}={f.Value.GetString()}").Order());
     }
 
     [Fact]
@@ -1401,7 +1422,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var added = Structured(result);
         var id = added.GetProperty("id").GetInt32();
         Assert.Equal($"Added Mcpadd Rin (id {id}). 2 movies were newly linked.", Text(result));
-        Assert.Equal((2, 2), (added.GetProperty("linkedMovies").GetInt32(), added.GetProperty("movieCount").GetInt32()));
+        Assert.Equal(2, added.GetProperty("linkedMovies").GetInt32());
         var actor = Structured(await CallAsync(client, "get_actor", new() { ["actorId"] = id }));
         Assert.Equal(("Rin", "Mcpadd", 2), (actor.GetProperty("firstName").GetString(), actor.GetProperty("lastName").GetString(), actor.GetProperty("movieCount").GetInt32()));
         Assert.False(actor.TryGetProperty("linkedMovies", out _));
@@ -1422,7 +1443,9 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         var added = Structured(result);
         Assert.Equal($"Added {firstName} (id {added.GetProperty("id").GetInt32()}). No movies were newly linked.", Text(result));
-        Assert.Equal((firstName, JsonValueKind.Null), (added.GetProperty("name").GetString(), added.GetProperty("lastName").ValueKind));
+        Assert.Equal(firstName, added.GetProperty("name").GetString());
+        var profile = Structured(await CallAsync(client, "get_actor", new() { ["actorId"] = added.GetProperty("id").GetInt32() }));
+        Assert.Equal((firstName, JsonValueKind.Null), (profile.GetProperty("firstName").GetString(), profile.GetProperty("lastName").ValueKind));
     }
 
     [Fact]
@@ -1533,9 +1556,10 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var removed = Structured(await CallAsync(client, "remove_actor_alias", new() { ["actorId"] = actor.Id, ["aliasId"] = aliasId }));
 
         Assert.Equal($"Added the alias to Mcplinks{movies} Ali (id {actor.Id}). {linked}", Text(result));
-        Assert.Equal((movies, movies), (added.GetProperty("linkedMovies").GetInt32(), added.GetProperty("movieCount").GetInt32()));
-        Assert.Equal(movies, removed.GetProperty("movieCount").GetInt32());
+        Assert.Equal(movies, added.GetProperty("linkedMovies").GetInt32());
         Assert.False(removed.TryGetProperty("linkedMovies", out _));
+        var actorNow = Structured(await CallAsync(client, "get_actor", new() { ["actorId"] = actor.Id }));
+        Assert.Equal(movies, actorNow.GetProperty("movieCount").GetInt32());
     }
 
     [Fact]
@@ -2085,8 +2109,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         return Assert.IsType<JsonElement>(result.StructuredContent);
     }
 
-    private static async Task<CallToolResult> CallAsync(McpClient client, string tool, Dictionary<string, object?> args) =>
-        await client.CallToolAsync(tool, args, cancellationToken: CancellationToken.None);
+    private static Task<CallToolResult> CallAsync(McpClient client, string tool, Dictionary<string, object?> args) => client.CallCheckedAsync(tool, args);
 
     [Fact]
     public async Task ToolsList_AddsExactlyTheDestructiveTools_MarkedDestructive_WithNoFileDeletionArgument()
@@ -2779,11 +2802,42 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         Assert.StartsWith("Refused:", Text(self));
         Assert.Equal("Not found: No actor has the id 987654.", Text(unknownTarget));
         Assert.Equal(target.Id, json.GetProperty("id").GetInt32());
-        Assert.Equal(158, json.GetProperty("heightCm").GetInt32());
+        Assert.Equal(158, Structured(await CallAsync(client, "get_actor", new() { ["actorId"] = target.Id })).GetProperty("heightCm").GetInt32());
         Assert.Contains("Mcpmerge Source", json.GetProperty("aliases").EnumerateArray().Select(a => a.GetProperty("name").GetString()));
         Assert.False(await ReadAsync(db => db.Actors.AnyAsync(a => a.Id == source.Id)));
         Assert.Equal($"Not found: No actor has the id {source.Id}.", Text(again));
         await factory.NfoSync.DidNotReceiveWithAnyArgs().SyncActorAsync(default, default!, default);
+    }
+
+    /// <summary>The merged actor is gone afterwards, so nothing else says what came from them.</summary>
+    [Fact]
+    public async Task MergeActors_AnswersTheFieldsItFilled_AndOnlyThose()
+    {
+        var source = await SeedAsync(new Actor
+        {
+            FirstName = "Source",
+            LastName = "Mcpfill",
+            JapaneseNameKanji = "漢字",
+            JapaneseNameKana = "かな",
+            BirthDate = new DateTime(1993, 8, 16),
+            HeightCm = 158,
+            CupSize = "E",
+            Bust = 85,
+            Waist = 58,
+        });
+        var target = await SeedAsync(new Actor { FirstName = "Target", LastName = "Mcpfill", JapaneseNameKana = "べつ", HeightCm = 160, Waist = 60 });
+        var plain = await SeedAsync(new Actor { FirstName = "Plain", LastName = "Mcpfill", HeightCm = 150 });
+        await using var client = await ConnectAsync();
+
+        var filled = Structured(await CallAsync(client, "merge_actors", new() { ["sourceActorId"] = source.Id, ["targetActorId"] = target.Id }));
+        var nothing = Structured(await CallAsync(client, "merge_actors", new() { ["sourceActorId"] = plain.Id, ["targetActorId"] = target.Id }));
+
+        Assert.Equal(
+            ["birthDate=1993-08-16", "bustCm=85", "cupSize=E", "japaneseNameKanji=漢字"],
+            filled.GetProperty("fields").EnumerateObject().Select(f => $"{f.Name}={f.Value.GetString()}").Order(StringComparer.Ordinal));
+        Assert.Empty(nothing.GetProperty("fields").EnumerateObject());
+        var merged = await ReadAsync(db => db.Actors.SingleAsync(a => a.Id == target.Id));
+        Assert.Equal(("漢字", "べつ", 160, "E", 85, 60, null), (merged.JapaneseNameKanji, merged.JapaneseNameKana, merged.HeightCm, merged.CupSize, merged.Bust, merged.Waist, merged.Hips));
     }
 
     [Theory]

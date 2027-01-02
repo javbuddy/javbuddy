@@ -36,7 +36,7 @@ public sealed class McpLibraryTools(
     [Description("The tracked actors by name, one page at a time (unidentified performers left out).")]
     public async Task<CallToolResult> ListActors(
         [Description("Text in the name, Japanese name or an alias.")] string? query = null,
-        [Description("true for favorites only, false for the others; leave out for all actors.")] bool? favorite = null,
+        [Description("true for favorites only, false for the others; leave out for all.")] bool? favorite = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
@@ -44,7 +44,7 @@ public sealed class McpLibraryTools(
             take, t => ApiActorOperations.ListAsync(query, favorite, skip, t, actors, ct), "actor");
 
     [McpServerTool(Name = "get_actor", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpActorDetail))]
     [Description("One actor's profile, aliases, physical attributes and library counts, by actorId or by name (display name or alias; else a name search with a single hit).")]
     public async Task<CallToolResult> GetActor(
         [Description("The actor's id (id in actor results).")] int? actorId = null,
@@ -55,6 +55,7 @@ public sealed class McpLibraryTools(
         if (!actor.IsSuccess) return McpToolResults.Error(actor.Error);
         return McpToolResults.From(
             await ApiActorOperations.GetDetailAsync(actor.Value.Id, actors, ct),
+            McpMappers.ToActorDetail,
             a => $"{McpSummary.Name(a.Name)} (id {a.Id}){(a.IsFavorite ? ", favorite" : "")}.");
     }
 
@@ -83,7 +84,7 @@ public sealed class McpLibraryTools(
     }
 
     [McpServerTool(Name = "list_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(Page<TagItem>))]
+        UseStructuredContent = true, OutputSchemaType = typeof(Page<McpTag>))]
     [Description("The library's tags (not actor tags, which list_actor_tags has) with how many movies and scenes carry each, and whether each is awaiting review, one page at a time. movieCount and sceneCount leave out what only has one of the tag's subtags; filtering list_movies or find_clips by a parent tag finds those too. sceneCount counts scenes with the tag itself; find_clips also finds scenes that have it passed down from the movie, or from a highlight or an apex.")]
     public async Task<CallToolResult> ListTags(
         [Description("Text in the tag's name or its parent's.")] string? query = null,
@@ -92,7 +93,7 @@ public sealed class McpLibraryTools(
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        await McpPaging.PageAsync(take, t => ApiTagOperations.ListAsync(query, needsReview, McpResolvers.Name(sort), skip, t, tags, ct), "tag");
+        await McpPaging.PageAsync(take, async t => McpMappers.ToPage(await ApiTagOperations.ListAsync(query, needsReview, McpResolvers.Name(sort), skip, t, tags, ct), McpMappers.ToTag), "tag");
 
     [McpServerTool(Name = "list_actor_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<ActorTagItem>))]
@@ -117,7 +118,7 @@ public sealed class McpLibraryTools(
         await McpPaging.PageAsync(take, t => ApiTagOperations.ListRulesAsync(McpResolvers.Name(kind), query, skip, t, tagRules, ct), "tag rule");
 
     [McpServerTool(Name = "approve_tags", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpTagsApproved))]
     [Description("Approve up to 500 tags at once, so they're no longer awaiting review. Counts only those that were. Every id must name a tag list_tags lists, or nothing is approved. (Ignoring tags is ignore_tags, offered only when destructive tools are allowed.)")]
     public async Task<CallToolResult> ApproveTags(
         [Description("The tags' ids (1-500).")] int[] tagIds,
@@ -130,6 +131,7 @@ public sealed class McpLibraryTools(
         }
         return McpToolResults.From(
             await ApiTagOperations.ApproveManyAsync(tagIds, MaxBulkTags, tags, ct),
+            McpMappers.ToTagsApproved,
             r => $"Approved {McpSummary.Count(r.Updated, "tag")}.");
     }
 
@@ -191,7 +193,7 @@ public sealed class McpLibraryTools(
         UseStructuredContent = true, OutputSchemaType = typeof(DiscoverCandidate))]
     [Description("Everything known about one discovered release, whatever its status (new, dismissed or added): its gallery, its actresses with their pages, when it was first seen.")]
     public async Task<CallToolResult> GetDiscoveryCandidate(
-        [Description("The candidate's id (id in list_discovery_candidates).")] int candidateId,
+        [Description("The candidate's id, from list_discovery_candidates.")] int candidateId,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiDiscoveryOperations.GetAsync(candidateId, discovery, ct),
@@ -199,9 +201,9 @@ public sealed class McpLibraryTools(
 
     [McpServerTool(Name = "add_discovery_candidate", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieAdd))]
-    [Description("Add a discovered release to the library and look up its metadata. It is added as wanted, or as got when its library folder already has a video of it. The metadata lookup asks the local library, then javinizer-go, but not the r18.dev dump, which lookup_movie asks first, so the two can differ. metadataFound, metadataSource and metadataError say what it found; when the lookup fails, the movie gets the studio site's details, but not when it has a library folder without an .nfo. A movie that had been deleted from the library is added all the same, and deletedAt says when that was. One the library already tracks isn't added again: the existing movie comes back with added false, and metadataFound false because nothing was looked up. If another call is just adding it, this one waits for that lookup, and after 30 seconds answers with a warning.")]
+    [Description("Add a discovered release to the library and look up its metadata, as add_movie does. It is added as wanted, or as got when its library folder already has a video of it. When the lookup fails, the movie gets the studio site's details, but not when it has a library folder without an .nfo. One the library already tracks isn't added again: the existing movie comes back with added false.")]
     public async Task<CallToolResult> AddDiscoveryCandidate(
-        [Description("The candidate's id (id in list_discovery_candidates).")] int candidateId,
+        [Description("The candidate's id, from list_discovery_candidates.")] int candidateId,
         CancellationToken ct = default)
     {
         var outcome = await ApiDiscoveryOperations.AddAsync(candidateId, discovery, ct);
@@ -212,7 +214,7 @@ public sealed class McpLibraryTools(
         UseStructuredContent = true, OutputSchemaType = typeof(McpDiscoveryDismiss))]
     [Description("Dismiss a discovered release, so it leaves the Discover list and later scans don't bring it back.")]
     public async Task<CallToolResult> DismissDiscoveryCandidate(
-        [Description("The candidate's id (id in list_discovery_candidates).")] int candidateId,
+        [Description("The candidate's id, from list_discovery_candidates.")] int candidateId,
         CancellationToken ct = default)
     {
         var outcome = await ApiDiscoveryOperations.DismissAsync(candidateId, discovery, ct);

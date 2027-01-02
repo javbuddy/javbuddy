@@ -157,8 +157,8 @@ public sealed record DownloadSort(
     int DownloadId,
     string Code,
     [property: Description("The library folder's name.")] string Destination,
-    [property: Description("The torrent and its downloaded files are deleted after the sort.")] bool DeletesDownload,
-    [property: Description("The library gets copies, and the torrent seeds on.")] bool KeepsSeeding,
+    bool DeletesDownload,
+    bool KeepsSeeding,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Warning = null);
 
 /// <summary>GET /queue: the queue, newest grab first. <c>liveProgress</c> is false when qBittorrent couldn't be asked

@@ -144,6 +144,9 @@ public sealed record ActorOperationResult(bool Success, string? ErrorMessage = n
     /// <summary>What a merge marked the target as, which it wasn't before.</summary>
     public ActorMarks NewMarks { get; init; }
 
+    /// <summary>The profile fields a merge filled, which the target had empty, by the names the API has for them.</summary>
+    public IReadOnlyList<string> FilledFields { get; init; } = [];
+
     public static ActorOperationResult Ok(Actor actor) => new(true, null, actor);
     public static ActorOperationResult OkWithWarning(Actor actor, string warning) => new(true, null, actor, warning);
     public static ActorOperationResult Fail(string error) => new(false, error, null);

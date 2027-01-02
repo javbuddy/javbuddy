@@ -39,8 +39,7 @@ public sealed class McpWatchHistoryEndpointsTests
         }
     }
 
-    private static async Task<CallToolResult> CallAsync(McpClient client, string tool, Dictionary<string, object?> args) =>
-        await client.CallToolAsync(tool, args, cancellationToken: CancellationToken.None);
+    private static Task<CallToolResult> CallAsync(McpClient client, string tool, Dictionary<string, object?> args) => client.CallCheckedAsync(tool, args);
 
     private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(result.Content[0]).Text;
 

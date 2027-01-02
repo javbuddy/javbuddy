@@ -223,12 +223,13 @@ public static class ApiActorOperations
     /// unidentified performer is refused. The target afterwards.</summary>
     public static async Task<ApiOutcome<ActorDetail>> MergeAsync(int id, int? targetActorId, bool updateNfoOnDisk, IActorService actors, IActorMergeService merges, CancellationToken ct)
     {
-        var outcome = await MergeWithMarksAsync(id, targetActorId, updateNfoOnDisk, actors, merges, ct);
+        var outcome = await MergeWithChangesAsync(id, targetActorId, updateNfoOnDisk, actors, merges, ct);
         return outcome.IsSuccess ? ApiOutcome.Ok(outcome.Value.Target) : outcome.Error;
     }
 
-    /// <summary><see cref="MergeAsync"/>, and what the target is marked as now that it wasn't before.</summary>
-    public static async Task<ApiOutcome<(ActorDetail Target, ActorMarks NewMarks)>> MergeWithMarksAsync(
+    /// <summary><see cref="MergeAsync"/>, what the target is marked as now that it wasn't before, and which of its empty profile
+    /// fields the merge filled (<see cref="ActorOperationResult.FilledFields"/>).</summary>
+    public static async Task<ApiOutcome<(ActorDetail Target, ActorMarks NewMarks, IReadOnlyList<string> FilledFields)>> MergeWithChangesAsync(
         int id, int? targetActorId, bool updateNfoOnDisk, IActorService actors, IActorMergeService merges, CancellationToken ct)
     {
         if (targetActorId is not { } targetId)
@@ -246,6 +247,6 @@ public static class ApiActorOperations
         var result = await merges.MergeAsync(id, targetId, updateNfoOnDisk && !source.IsPlaceholder, ct);
         if (!result.Success) return await RefusedAsync(result, [id, targetId], actors, ct);
         var target = await GetDetailAsync(targetId, actors, ct);
-        return target.IsSuccess ? ApiOutcome.Ok((target.Value, result.NewMarks)) : target.Error;
+        return target.IsSuccess ? ApiOutcome.Ok((target.Value, result.NewMarks, result.FilledFields)) : target.Error;
     }
 }

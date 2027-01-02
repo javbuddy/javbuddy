@@ -44,7 +44,7 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "check_codes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(CodeStatusResponse))]
-    [Description("The library status of up to 500 release codes at once: got, wanted, downloading, deleted or untracked. One entry per code, in order. Codes match ignoring case, hyphens, zero-padding and distributor prefixes (matchedCode says what each matched); text that isn't a code comes back untracked.")]
+    [Description("The library status of up to 500 release codes at once: got, wanted, downloading, deleted (a movie that was removed from the library) or untracked. One entry per code, in order. Codes match ignoring case, hyphens, zero-padding and distributor prefixes (matchedCode says what each matched); text that isn't a code comes back untracked.")]
     public async Task<CallToolResult> CheckCodes(
         [Description("The codes to check, e.g. [\"VLVO-135\", \"118vlvo00135\"].")] string[] codes,
         CancellationToken ct = default) =>
@@ -64,7 +64,7 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "lookup_movie", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieLookup))]
-    [Description("A release's metadata by code (title, studio, release date, cast, cover) without adding it: from the r18.dev dump, else javinizer-go. Adding the movie doesn't take metadata from the dump, so it can find something else, or nothing. Also says whether the library already has it, and its status as check_codes gives it: deleted is a movie that was removed from the library. Writes nothing.")]
+    [Description("A release's metadata by code (title, studio, release date, cast, cover) without adding it: from the r18.dev dump, else javinizer-go. Adding the movie doesn't take metadata from the dump, so it can find something else, or nothing. Also says whether the library already has it, and its status as check_codes gives it. Writes nothing.")]
     public async Task<CallToolResult> LookupMovie(
         [Description("The release code, e.g. VLVO-135.")] string code,
         CancellationToken ct = default) =>
@@ -81,10 +81,10 @@ public sealed class McpMovieTools(
         [Description("A studio's whole name, ignoring case (a value of list_filter_options).")] string? studio = null,
         [Description("A genre (a value of list_filter_options): a tag name, or \"Parent##Name\" for a subtag; a parent also matches its subtags.")] string? genre = null,
         [Description("Only movies with this tracked actor in the cast, by id.")] int? actorId = null,
-        [Description("Only movies with this tracked actor, by name (instead of actorId).")] string? actorName = null,
+        [Description("The tracked actor's name, instead of actorId.")] string? actorName = null,
         [Description("Only movies with this tag, by id (id in list_tags or list_actor_tags; a parent tag also matches its subtags).")] int? tagId = null,
         [Description("Only movies with this tag, by exact name (instead of tagId; not for an actor tag).")] string? tagName = null,
-        [Description("true for favorites only, false for the others; leave out for all movies.")] bool? favorite = null,
+        [Description("true for favorites only, false for the others; leave out for all.")] bool? favorite = null,
         [Description("Only movies released on this day or later, as 2024-05-01. Undated movies never match.")] string? releasedFrom = null,
         [Description("Only movies released on this day or earlier, as 2024-05-01. Undated movies never match.")] string? releasedTo = null,
         [Description("Only movies whose .nfo drift, as last recorded (by a rescan, for example), is this; any is every kind but none.")] McpNfoDrift? nfoDrift = null,
@@ -128,11 +128,11 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "list_cleanup_queue", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(CleanupQueue))]
-    [Description("The owned movies the Cleanup page would go through to decide what to delete, with their sizes, one page at a time. Snoozed and blacklisted movies are left out, and so are a favorite actor's unless you ask for an actor. Favorite movies are included and marked (isFavorite). cumulativeSizeBytes adds up the sizes from the start of the queue, so to free 200 GB, take the movies up to where it reaches that. This deletes nothing. review_movie can take movies out of the queue; then list again from the start, or lower skip by the number taken out. Files are deleted on the Cleanup page of the web UI; delete_movie (only with Mcp__AllowDestructive=true) keeps them.")]
+    [Description("The owned movies the Cleanup page would go through to decide what to delete, with their sizes, one page at a time. Snoozed and blacklisted movies are left out, and so are a favorite actor's unless you ask for an actor. Favorite movies are included and marked (isFavorite). To free 200 GB, take the movies up to where cumulativeSizeBytes reaches that. This deletes nothing. review_movie can take movies out of the queue; then list again from the start, or lower skip by the number taken out. Files are deleted on the Cleanup page of the web UI; delete_movie (only with Mcp__AllowDestructive=true) keeps them.")]
     public async Task<CallToolResult> ListCleanupQueue(
         [Description("largest (default; unknown sizes last) or oldest (the earliest added first).")] McpCleanupOrder? order = null,
         [Description("Only movies with this tracked actor, also a favorite one, by id.")] int? actorId = null,
-        [Description("Only movies with this tracked actor, by name (instead of actorId).")] string? actorName = null,
+        [Description("The tracked actor's name, instead of actorId.")] string? actorName = null,
         [Description("Only movies never marked reviewed (default false).")] bool? unreviewedOnly = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
@@ -155,7 +155,7 @@ public sealed class McpMovieTools(
     }
 
     [McpServerTool(Name = "get_movie", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(MovieDetail))]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpMovieDetail))]
     [Description("One movie with its metadata, tags, cast, versions (files) and flags, by movieId or by code. A code matches ignoring case, hyphens, zero-padding and distributor prefixes; matchedCode says what it matched.")]
     public async Task<CallToolResult> GetMovie(
         [Description("The movie's id (id in movie results).")] int? movieId = null,
@@ -165,7 +165,7 @@ public sealed class McpMovieTools(
         var resolved = await McpResolvers.ResolveMovieAsync(movieId, code, matcher, details, ct);
         if (!resolved.IsSuccess) return McpToolResults.Error(resolved.Error);
         var movie = await ApiMovieOperations.ToDetailAsync(resolved.Value.Movie, resolved.Value.MatchedCode, details, ct);
-        return McpToolResults.Ok(movie, MovieSummaryLine(movie));
+        return McpToolResults.Ok(McpMappers.ToMovieDetail(movie), MovieSummaryLine(movie));
     }
 
     [McpServerTool(Name = "get_movie_nfo_status", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -206,11 +206,11 @@ public sealed class McpMovieTools(
     public async Task<CallToolResult> FindClips(
         [Description("scene, highlight or apex.")] ClipType kind,
         [Description("Only clips with this tracked actor (their own, else inherited), by id.")] int? actorId = null,
-        [Description("Only clips with this tracked actor, by name (instead of actorId).")] string? actorName = null,
+        [Description("The tracked actor's name, instead of actorId.")] string? actorName = null,
         [Description("Only clips with this tag, by id (id in list_tags or list_actor_tags; a parent tag also matches its subtags).")] int? tagId = null,
         [Description("Only clips with this tag, by exact name (instead of tagId; not for an actor tag).")] string? tagName = null,
         [Description("Only this movie's clips, by movie id.")] int? movieId = null,
-        [Description("true for favorites only, false for the others; leave out for all clips.")] bool? favorite = null,
+        [Description("true for favorites only, false for the others; leave out for all.")] bool? favorite = null,
         [Description("release (the movie's release date, newest first; default) or added.")] McpClipSort? sort = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,

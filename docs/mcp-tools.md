@@ -95,6 +95,7 @@ Some things have no tool, so you do them in the web UI:
 - An argument a tool doesn't have:
   - A tool that makes changes refuses the call when the name is almost right, and changes nothing. The error names the arguments it may have meant: "create_tag has no parentId; did you mean parentTagId? If not, leave it out." Only arguments that weren't sent are named. If the name most likely repeats one that was, because all it resembles were sent or a required one was, the call isn't refused.
   - In every other case it is ignored and named at the end of the first line. What n8n's AI Agent adds to every call, such as `toolCallId`, isn't mentioned.
+- A tool that changes a movie or an actor answers with a short state, not with everything `get_movie` and `get_actor` give. For an actor, that is the id, the name, the marks (`isFavorite`, `isRetired`, `isTransgender`, `isPlaceholder`) and the link, and what the tool changes: `update_actor` has the new value of each edited field (`fields`) and the aliases, the two alias tools the aliases, the two portrait tools the picture (`imageUrl`, `hasUploadedPortrait`), and `merge_actors` the profile fields it filled from the merged actor (`fields`), the aliases and the number of movies.
 - A write says what it really changed:
   - `bulk_update_movies` gives `changed`, `addedTagIds` and `removedTagIds` for each movie. Sending the `addedTagIds` as `removeTagIds` undoes the adding. Tags taken off can only be added again once they are approved, and then no longer pass down to the movie's clips.
   - `apply_movie_metadata` lists the fields that changed (`applied`) and the others (`unchanged`). A field the fetch has nothing for keeps its value.
@@ -152,7 +153,7 @@ In Claude Code, the prompt is `/mcp__javbuddy__upload_actor_photos`, if you name
 | Tool | What it does | Access |
 |---|---|---|
 | `search_library` | Search the library as the header search box does: movies by code or title, and actors by name, Japanese name or alias. | read |
-| `check_codes` | The library status of up to 500 release codes at once: got, wanted, downloading, deleted or untracked. | read |
+| `check_codes` | The library status of up to 500 release codes at once: got, wanted, downloading, deleted (a movie that was removed from the library) or untracked. | read |
 | `parse_release_title` | Find the release code in a release or file name (e.g. "\[Group] VLVO-135 1080p.mp4") and say whether the library has it, as check_codes would. | read |
 | `lookup_movie` | A release's metadata by code (title, studio, release date, cast, cover) without adding it: from the r18.dev dump, else javinizer-go. | read |
 | `list_movies` | The library's movies matching the filters, one page at a time (as the Movies page lists them). | read |
@@ -197,7 +198,7 @@ In Claude Code, the prompt is `/mcp__javbuddy__upload_actor_photos`, if you name
 | `get_catalog_release` | Everything the imported r18.dev catalog has on one release, its library status as check_codes gives it, and the other releases of its series. | read |
 | `list_discovery_candidates` | New releases found on studio sites, awaiting a decision (Movies > Discover), newest first, one page at a time. | read |
 | `get_discovery_candidate` | Everything known about one discovered release, whatever its status (new, dismissed or added): its gallery, its actresses with their pages, when it was first seen. | read |
-| `add_discovery_candidate` | Add a discovered release to the library and look up its metadata. | write |
+| `add_discovery_candidate` | Add a discovered release to the library and look up its metadata, as add_movie does. | write |
 | `dismiss_discovery_candidate` | Dismiss a discovered release, so it leaves the Discover list and later scans don't bring it back. | write |
 
 ### Changing actors and tags
@@ -228,7 +229,7 @@ In Claude Code, the prompt is `/mcp__javbuddy__upload_actor_photos`, if you name
 
 | Tool | What it does | Access |
 |---|---|---|
-| `search_releases` | Search Prowlarr for a tracked movie's releases: the 50 with the most seeders, most first. | read |
+| `search_releases` | Search Prowlarr for a tracked movie's releases (send movieId or code): the 50 with the most seeders, most first. | read |
 | `get_download_queue` | The download queue (grabbed or taken-over downloads not yet sorted or removed), newest first, with qBittorrent's live progress, speed and ETA when it answers. | read |
 | `get_queue_status` | How many downloads are in the queue, and how many are queued, downloading, seeding, completed (waiting to be sorted) and errored. | read |
 | `get_download_history` | Downloads that left the queue (sorted or removed), newest grab first, one page at a time. | read |
@@ -251,7 +252,7 @@ In Claude Code, the prompt is `/mcp__javbuddy__upload_actor_photos`, if you name
 |---|---|---|
 | `delete_movie` | Remove a movie from the library, as Delete on its page does without deleting files: its record, versions, tags and clips in Javbuddy go, and it's listed in get_deleted_movies. | needs `Mcp__AllowDestructive` |
 | `delete_actor` | Delete an actor, as Delete on their page does: their links to movies, aliases and pictures go, and the movies keep the name in their cast, unmatched. | needs `Mcp__AllowDestructive` |
-| `delete_tag` | Delete a tag, as Delete on the Tags page does: it comes off every movie and scene. | needs `Mcp__AllowDestructive` |
+| `delete_tag` | Delete a tag, as Delete on the Tags page does: it comes off every movie and scene, and their genres are updated in Javbuddy. | needs `Mcp__AllowDestructive` |
 | `ignore_tags` | Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene, and no longer added by metadata naming it. | needs `Mcp__AllowDestructive` |
 | `merge_actors` | Merge one actor into another, as the Merge dialog does, and delete the merged one. | needs `Mcp__AllowDestructive` |
 | `merge_tags` | Merge up to 500 tags into one, as the Tags page's Merge does: their movies and scenes get the target instead, their subtags move to it, and they're deleted. | needs `Mcp__AllowDestructive` |

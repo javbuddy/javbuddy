@@ -178,6 +178,7 @@ public sealed class ActorMergeService(
         // 1. Consolidate metadata into target where target fields are missing. An unidentified performer carries only
         // tags and a photo, so there is nothing of theirs to copy over (and nothing they might wrongly overwrite).
         var newMarks = default(ActorMarks);
+        var emptyBefore = EmptyProfileFields(target);
         if (!source.IsPlaceholder)
         {
             newMarks = new ActorMarks(
@@ -230,6 +231,7 @@ public sealed class ActorMergeService(
             target.IsRetired |= source.IsRetired;
             target.IsTransgender |= source.IsTransgender;
         }
+        List<string> filledFields = [.. emptyBefore.Except(EmptyProfileFields(target))];
 
         // 2. Consolidate and create aliases on target
         var targetKnownNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -366,7 +368,22 @@ public sealed class ActorMergeService(
             await nfoSyncService.SyncActorAsync(target.Id, sourceCandidateNames, ct);
         }
 
-        return ActorOperationResult.Ok(target) with { NewMarks = newMarks };
+        return ActorOperationResult.Ok(target) with { NewMarks = newMarks, FilledFields = filledFields };
+    }
+
+    /// <summary>The profile fields the actor has nothing in, of those a merge fills, by the names the API has for them.</summary>
+    private static List<string> EmptyProfileFields(Actor actor)
+    {
+        var empty = new List<string>();
+        if (string.IsNullOrWhiteSpace(actor.JapaneseNameKanji)) empty.Add("japaneseNameKanji");
+        if (string.IsNullOrWhiteSpace(actor.JapaneseNameKana)) empty.Add("japaneseNameKana");
+        if (actor.BirthDate is null) empty.Add("birthDate");
+        if (actor.HeightCm is null) empty.Add("heightCm");
+        if (string.IsNullOrWhiteSpace(actor.CupSize)) empty.Add("cupSize");
+        if (actor.Bust is null) empty.Add("bustCm");
+        if (actor.Waist is null) empty.Add("waistCm");
+        if (actor.Hips is null) empty.Add("hipsCm");
+        return empty;
     }
 
     private static async Task MoveGalleryAsync(AppDbContext db, int sourceActorId, int targetActorId, CancellationToken ct)

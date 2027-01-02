@@ -61,8 +61,8 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
 
     // Destructive: it replaces any portrait uploaded before, which can't be got back.
     [McpServerTool(Name = "set_actor_portrait", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = true,
-        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Set an actor's portrait (profile picture) from an image URL (a JPEG, PNG or WebP) or from one of their gallery photos by photoId; give exactly one. The whole image is used, not cropped. It replaces any portrait uploaded before. Returns the actor afterwards.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpActorPortraitSet))]
+    [Description("Set an actor's portrait (profile picture) from an image URL (a JPEG, PNG or WebP) or from one of their gallery photos by photoId; give exactly one. The whole image is used, not cropped. It replaces any portrait uploaded before.")]
     public async Task<CallToolResult> SetActorPortrait(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The image's http(s) URL.")] string? url = null,
@@ -70,6 +70,7 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorPhotoOperations.SetPortraitAsync(actorId, url, photoId, actors, photos, images, ct),
+            McpMappers.ToActorPortraitSet,
             a => $"Set the portrait of {McpSummary.Name(a.Name)} (id {a.Id}).");
 
     [McpServerTool(Name = "create_actor_album", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -103,8 +104,8 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
     public async Task<CallToolResult> MoveActorPhoto(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The photo's id, from get_actor_photos.")] int photoId,
-        [Description("The id of the album to move it into, from get_actor_photos. Required unless removeFromAlbum is true.")] int? albumId = null,
-        [Description("true takes the photo out of its album. Required when albumId isn't given; not with albumId.")] bool? removeFromAlbum = null,
+        [Description("The id of the album to move it into, from get_actor_photos.")] int? albumId = null,
+        [Description("true takes the photo out of its album.")] bool? removeFromAlbum = null,
         CancellationToken ct = default)
     {
         if (albumId is null == (removeFromAlbum != true))
