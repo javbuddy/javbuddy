@@ -55,6 +55,29 @@ public static class McpMappers
         movie.NfoDrift,
         movie.WebUrl);
 
+    public static McpCatalogRelease ToCatalogRelease(CatalogReleaseDetail release, CatalogRelated related) => new(
+        release.Code,
+        release.Title,
+        release.OriginalTitle,
+        release.Description,
+        release.ReleaseDate,
+        release.RuntimeMinutes,
+        release.Studio,
+        release.Label,
+        release.Series,
+        release.Director,
+        release.Actresses,
+        release.Genres,
+        release.PosterUrl,
+        release.TrailerUrl,
+        release.GalleryUrls,
+        release.Status,
+        release.MovieId,
+        release.MatchedCode,
+        release.WebUrl,
+        [.. related.Items.Select(r => new McpRelatedRelease(r.Code, r.Title, r.ReleaseDate, r.Status))],
+        related.Total);
+
     /// <summary>Each of <paramref name="fields"/> (metadata field names, as the tools take them) with its value on
     /// <paramref name="movie"/>, blank as null, keyed by its canonical name. An unknown name is left out.</summary>
     public static IReadOnlyDictionary<string, string?> MetadataFieldValues(Movie movie, IEnumerable<string> fields)

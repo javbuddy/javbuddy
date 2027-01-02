@@ -98,6 +98,10 @@ public sealed record IgnoredTagItem(int Id, string Value, TagMatchMode MatchMode
 public interface ITagService
 {
     Task<IReadOnlyList<TagListItem>> GetTagsAsync(string? search = null, TagSortOrder sort = TagSortOrder.NameAsc, CancellationToken ct = default);
+
+    /// <summary>The same, of only the tags awaiting review (<paramref name="needsReview"/> true, the Tags page's Needs
+    /// Review) or only the others (false); null for all.</summary>
+    Task<IReadOnlyList<TagListItem>> GetTagsAsync(string? search, TagSortOrder sort, bool? needsReview, CancellationToken ct = default);
     Task<IReadOnlyList<TagTreeNode>> GetTagTreeAsync(string? search = null, CancellationToken ct = default);
     Task<Tag?> GetByIdAsync(int id, CancellationToken ct = default);
 
@@ -108,7 +112,7 @@ public interface ITagService
     /// <summary>Those of <paramref name="ids"/> that name no tag at all, once each, in the order given.</summary>
     Task<IReadOnlyList<int>> GetUnknownTagIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
 
-    /// <summary>One tag as <see cref="GetTagsAsync"/> lists it, with its counts; null when there's no such tag or it's
+    /// <summary>One tag as <see cref="GetTagsAsync(string?, TagSortOrder, CancellationToken)"/> lists it, with its counts; null when there's no such tag or it's
     /// an actor tag (which the list leaves out).</summary>
     Task<TagListItem?> GetTagItemAsync(int id, CancellationToken ct = default);
     Task<TagOperationResult> CreateTagAsync(string name, CancellationToken ct = default);
@@ -166,7 +170,10 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
     /// <summary>Movies per chunk of <see cref="ITagService.EditMovieTagsAsync"/>, and so per hold of the catalog lock.</summary>
     private const int MovieTagsChunkSize = 50;
 
-    public async Task<IReadOnlyList<TagListItem>> GetTagsAsync(string? search = null, TagSortOrder sort = TagSortOrder.NameAsc, CancellationToken ct = default)
+    public Task<IReadOnlyList<TagListItem>> GetTagsAsync(string? search = null, TagSortOrder sort = TagSortOrder.NameAsc, CancellationToken ct = default) =>
+        GetTagsAsync(search, sort, needsReview: null, ct);
+
+    public async Task<IReadOnlyList<TagListItem>> GetTagsAsync(string? search, TagSortOrder sort, bool? needsReview, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
@@ -175,6 +182,10 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         {
             var pattern = SqlLike.Contains(search.Trim());
             query = query.Where(t => DbText.Like(t.Name, pattern, SqlLike.EscapeChar) || (t.ParentTag != null && DbText.Like(t.ParentTag.Name, pattern, SqlLike.EscapeChar)));
+        }
+        if (needsReview is { } awaiting)
+        {
+            query = query.Where(t => t.NeedsReview == awaiting);
         }
 
         var projected = await ToListItemsAsync(db, query, ct);

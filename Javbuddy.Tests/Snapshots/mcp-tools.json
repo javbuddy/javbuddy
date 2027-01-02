@@ -3104,7 +3104,18 @@
       "inputSchema": {
         "properties": {
           "actorId": {
-            "type": "integer"
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "actorName": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "skip": {
             "default": null,
@@ -3122,9 +3133,6 @@
             ]
           }
         },
-        "required": [
-          "actorId"
-        ],
         "type": "object"
       },
       "name": "get_actor_missing_releases",
@@ -3454,6 +3462,49 @@
               "string"
             ]
           },
+          "related": {
+            "items": {
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "releaseDate": {
+                  "format": "date",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "status": {
+                  "enum": [
+                    "deleted",
+                    "downloading",
+                    "got",
+                    "untracked",
+                    "wanted"
+                  ],
+                  "type": "string"
+                },
+                "title": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "code",
+                "releaseDate",
+                "status",
+                "title"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "relatedTotal": {
+            "type": "integer"
+          },
           "releaseDate": {
             "format": "date",
             "type": [
@@ -3517,6 +3568,8 @@
           "movieId",
           "originalTitle",
           "posterUrl",
+          "related",
+          "relatedTotal",
           "releaseDate",
           "runtimeMinutes",
           "series",
@@ -6030,6 +6083,13 @@
       },
       "inputSchema": {
         "properties": {
+          "needsReview": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "query": {
             "default": null,
             "type": [
@@ -6170,7 +6230,15 @@
         "readOnlyHint": true
       },
       "inputSchema": {
-        "properties": {},
+        "properties": {
+          "slug": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "name": "list_tasks",

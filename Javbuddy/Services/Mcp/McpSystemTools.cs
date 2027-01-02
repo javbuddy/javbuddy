@@ -29,17 +29,17 @@ public sealed class McpSystemTools(
 
     [McpServerTool(Name = "list_tasks", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TaskList))]
-    [Description("The scheduled tasks (slug, name, interval, last and next run) and their most recent runs with status and progress. Poll this after run_task.")]
-    public async Task<CallToolResult> ListTasks(CancellationToken ct = default)
-    {
-        var tasks = ApiMappers.ToTaskList(await overview.GetOverviewAsync(ct), slugs);
-        var running = tasks.History.Count(r => r.Status is TaskRunStatus.Queued or TaskRunStatus.Running);
-        return McpToolResults.Ok(tasks, $"{McpSummary.Count(tasks.Tasks.Count, "task")}, {McpSummary.Count(running, "run")} queued or running.");
-    }
+    [Description("The scheduled tasks (slug, name, interval, last and next run) and their most recent runs with status and progress. With slug, only that task and its last 2 runs: poll that after run_task.")]
+    public async Task<CallToolResult> ListTasks(
+        [Description("One task's slug, as this tool lists it; leave out for all tasks.")] string? slug = null,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiSystemOperations.ListTasksAsync(slug, slugs, overview, ct),
+            tasks => $"{McpSummary.Count(tasks.Tasks.Count, "task")}, {McpSummary.Count(tasks.History.Count(r => r.Status is TaskRunStatus.Queued or TaskRunStatus.Running), "run")} queued or running.");
 
     [McpServerTool(Name = "run_task", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(TaskDetail))]
-    [Description("Run a scheduled task now, as System > Tasks' Run now does (e.g. library-rescan, image-cache, movie-discovery-scan, r18dev-dump-import). Returns once queued; poll list_tasks for progress. A task already running is an error. Some tasks also remove or write files: database-backup removes automatic backups past their retention, library-maintenance, image-cache and trickplay-backfill remove stored images nothing uses any more, and library-rescan sets movies whose folder is gone back to wanted, removes their version records, and can have missing artwork generated into the folders of movies it imports, and .nfo files written if the setting Resolve .nfo drift automatically allows it.")]
+    [Description("Run a scheduled task now, as System > Tasks' Run now does (e.g. library-rescan, image-cache, movie-discovery-scan, r18dev-dump-import). Returns once queued; follow the run with list_tasks and the same slug. A task already running is an error. Some tasks also remove or write files: database-backup removes automatic backups past their retention, library-maintenance, image-cache and trickplay-backfill remove stored images nothing uses any more, and library-rescan sets movies whose folder is gone back to wanted, removes their version records, and can have missing artwork generated into the folders of movies it imports, and .nfo files written if the setting Resolve .nfo drift automatically allows it.")]
     public async Task<CallToolResult> RunTask(
         [Description("The task's slug, as list_tasks shows it.")] string slug,
         CancellationToken ct = default) =>

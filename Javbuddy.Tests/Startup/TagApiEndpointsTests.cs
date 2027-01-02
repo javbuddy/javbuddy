@@ -108,6 +108,45 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
         Assert.Equal(50, defaults.GetProperty("take").GetInt32());
     }
 
+    [Fact]
+    public async Task List_NeedsReview_IsCountedSortedAndPaged()
+    {
+        await SeedAsync("Tagreview");
+        await factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().AddAsync(new Tag { Name = "Tagreview New", NeedsReview = true });
+        var client = factory.CreateApiClient();
+
+        foreach (var (query, total, names) in new[]
+        {
+            ("", 3, "Tagreview,Tagreview New,Tagreview Sub"),
+            ("&needsReview=true", 2, "Tagreview New,Tagreview Sub"),
+            ("&needsReview=false", 1, "Tagreview"),
+            ("&needsReview=true&sort=mostUsed&take=1", 2, "Tagreview Sub"),
+            ("&needsReview=true&skip=1&take=1", 2, "Tagreview Sub"),
+            ("&needsReview=true&skip=5", 2, ""),
+        })
+        {
+            var page = await (await client.GetAsync($"/api/v1/tags?q=tagreview{query}")).JsonAsync();
+
+            Assert.Equal((query, total), (query, page.GetProperty("total").GetInt32()));
+            Assert.Equal((query, names), (query, string.Join(",", page.GetProperty("items").EnumerateArray().Select(t => t.GetProperty("name").GetString()))));
+        }
+    }
+
+    [Fact]
+    public async Task List_NeedsReview_WithoutSuchATag_IsEmpty_AndABadValueIs400()
+    {
+        await SeedAsync("Tagnone");
+        var client = factory.CreateApiClient();
+
+        var none = await (await client.GetAsync("/api/v1/tags?q=tagnone-nothing&needsReview=true")).JsonAsync();
+        var bad = await client.GetAsync("/api/v1/tags?needsReview=maybe");
+
+        Assert.Equal(0, none.GetProperty("total").GetInt32());
+        Assert.Empty(none.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.Contains("needsReview must be true or false", await bad.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("take=0")]
     [InlineData("take=501")]

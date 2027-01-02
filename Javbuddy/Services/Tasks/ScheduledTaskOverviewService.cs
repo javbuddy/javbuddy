@@ -23,6 +23,10 @@ public interface IScheduledTaskOverviewService
 {
     Task<ScheduledTaskOverview> GetOverviewAsync(CancellationToken ct = default);
 
+    /// <summary>The same for the one task named <paramref name="taskName"/>, with its <paramref name="runs"/> most recently
+    /// queued runs. They leave out a finished run dated in the future, as <see cref="GetRunStateAsync"/> does.</summary>
+    Task<ScheduledTaskOverview> GetTaskOverviewAsync(string taskName, int runs, CancellationToken ct = default);
+
     /// <summary>The unfinished runs of the tasks shown in the Tasks UI, the one queued first at the top.</summary>
     Task<IReadOnlyList<ScheduledTaskRun>> GetActiveRunsAsync(CancellationToken ct = default);
 
@@ -44,14 +48,46 @@ public sealed class ScheduledTaskOverviewService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var visibleTasks = scheduledTasks.Where(t => t.ShowInTasksUi).ToList();
+        var rows = await LoadRowsAsync(db, visibleTasks, ct);
+
+        var visibleTaskNames = visibleTasks.Select(t => t.Name).ToList();
+        var history = await db.ScheduledTaskRuns
+            .AsNoTracking()
+            .Where(r => visibleTaskNames.Contains(r.TaskName))
+            .OrderByDescending(r => r.QueuedAt)
+            .Take(HistoryLimit)
+            .ToListAsync(ct);
+
+        return new ScheduledTaskOverview(rows, history, db.Database.IsSqlite());
+    }
+
+    public async Task<ScheduledTaskOverview> GetTaskOverviewAsync(string taskName, int runs, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+
+        var rows = await LoadRowsAsync(db, [.. scheduledTasks.Where(t => t.ShowInTasksUi && t.Name == taskName)], ct);
+        var latestEnd = ScheduledTaskSchedule.LatestCountedEnd(timeProvider.GetUtcNow().UtcDateTime);
+        var history = await db.ScheduledTaskRuns
+            .AsNoTracking()
+            .Where(r => r.TaskName == taskName && (r.EndedAt == null || r.EndedAt <= latestEnd))
+            .OrderByDescending(r => r.QueuedAt)
+            .ThenByDescending(r => r.Id)
+            .Take(runs)
+            .ToListAsync(ct);
+
+        return new ScheduledTaskOverview(rows, history, db.Database.IsSqlite());
+    }
+
+    private async Task<List<ScheduledTaskRow>> LoadRowsAsync(AppDbContext db, IReadOnlyList<IScheduledTask> tasks, CancellationToken ct)
+    {
         // The scheduler stores these on its first tick; until then a never-run task counts from this process's start.
         var baselines = await ScheduledTaskSchedule.LoadBaselinesAsync(db, ct);
         // One query for every task's last runs, not one or two per task: this reloads whenever a run starts or ends.
         var lastRunsByTask = await ScheduledTaskSchedule.LoadLastRunsAsync(
-            db, [.. visibleTasks.Where(t => t.RecordRunHistory).Select(t => t.Name)], timeProvider.GetUtcNow().UtcDateTime, ct);
+            db, [.. tasks.Where(t => t.RecordRunHistory).Select(t => t.Name)], timeProvider.GetUtcNow().UtcDateTime, ct);
 
         var rows = new List<ScheduledTaskRow>();
-        foreach (var task in visibleTasks)
+        foreach (var task in tasks)
         {
             var (lastRun, persisted) = lastRunsByTask.TryGetValue(task.Name, out var stored)
                 ? stored
@@ -81,16 +117,7 @@ public sealed class ScheduledTaskOverviewService(
 
             rows.Add(new ScheduledTaskRow(task.Name, task.Description, interval, lastExecution, lastDuration, nextExecution, lastOutcome));
         }
-
-        var visibleTaskNames = visibleTasks.Select(t => t.Name).ToList();
-        var history = await db.ScheduledTaskRuns
-            .AsNoTracking()
-            .Where(r => visibleTaskNames.Contains(r.TaskName))
-            .OrderByDescending(r => r.QueuedAt)
-            .Take(HistoryLimit)
-            .ToListAsync(ct);
-
-        return new ScheduledTaskOverview(rows, history, db.Database.IsSqlite());
+        return rows;
     }
 
     public async Task<IReadOnlyList<ScheduledTaskRun>> GetActiveRunsAsync(CancellationToken ct = default)

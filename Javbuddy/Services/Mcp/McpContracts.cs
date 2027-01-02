@@ -21,6 +21,36 @@ public sealed record McpMovieAdd(
     AddedMetadataSource? MetadataSource,
     string? MetadataError);
 
+/// <summary>get_catalog_release: GET /catalog/releases/{code}'s answer, and the newest other releases of its series (at most
+/// <see cref="McpLibraryTools.MaxRelated"/>) from GET /catalog/releases/{code}/related. <c>relatedTotal</c> is how many there
+/// are; without a series, 0.</summary>
+public sealed record McpCatalogRelease(
+    string Code,
+    string? Title,
+    string? OriginalTitle,
+    string? Description,
+    DateOnly? ReleaseDate,
+    int? RuntimeMinutes,
+    string? Studio,
+    string? Label,
+    string? Series,
+    string? Director,
+    IReadOnlyList<string> Actresses,
+    IReadOnlyList<string> Genres,
+    string? PosterUrl,
+    string? TrailerUrl,
+    IReadOnlyList<string> GalleryUrls,
+    CodeLibraryStatus Status,
+    int? MovieId,
+    string? MatchedCode,
+    string WebUrl,
+    IReadOnlyList<McpRelatedRelease> Related,
+    int RelatedTotal);
+
+/// <summary>Another release of the same series: what tells it apart and whether the library has it. get_catalog_release with
+/// its code has the rest.</summary>
+public sealed record McpRelatedRelease(string Code, string? Title, DateOnly? ReleaseDate, CodeLibraryStatus Status);
+
 /// <summary>dismiss_discovery_candidate: the candidate is dismissed (it already was, or is now).</summary>
 public sealed record McpDiscoveryDismiss(int CandidateId, bool Dismissed);
 

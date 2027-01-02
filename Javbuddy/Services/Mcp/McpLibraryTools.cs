@@ -27,6 +27,9 @@ public sealed class McpLibraryTools(
     /// <summary>The most tags one approve_tags or ignore_tags call may take, as for the REST bulk route.</summary>
     public const int MaxBulkTags = 500;
 
+    /// <summary>The most other releases of its series get_catalog_release lists.</summary>
+    public const int MaxRelated = 10;
+
     [McpServerTool(Name = "list_actors", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<ActorSummary>))]
     [Description("The tracked actors by name, one page at a time (unidentified performers left out).")]
@@ -58,23 +61,32 @@ public sealed class McpLibraryTools(
         UseStructuredContent = true, OutputSchemaType = typeof(Page<CatalogRelease>))]
     [Description("An actor's r18.dev releases the library neither tracks nor deleted, newest first, one page at a time. Needs the r18.dev dump imported.")]
     public async Task<CallToolResult> GetActorMissingReleases(
-        [Description("The actor's id (id in actor results).")] int actorId,
+        [Description("The actor's id (id in actor results).")] int? actorId = null,
+        [Description("The actor's name, instead of actorId.")] string? actorName = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        await McpPaging.PageAsync(
-            take, t => ApiCatalogOperations.GetActorMissingReleasesAsync(actorId, skip, t, actors, filmography, grid, ct), "missing release");
+        await McpPaging.PageAsync<CatalogRelease>(
+            take,
+            async t =>
+            {
+                var actor = await McpResolvers.ResolveActorAsync(actorId, actorName, "actorName", actors, ct);
+                if (!actor.IsSuccess) return actor.Error;
+                return await ApiCatalogOperations.GetActorMissingReleasesAsync(actor.Value.Id, skip, t, actors, filmography, grid, ct);
+            },
+            "missing release");
 
     [McpServerTool(Name = "list_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<TagItem>))]
     [Description("The library's tags (not actor tags, which list_actor_tags has) with how many movies and scenes carry each, and whether each is awaiting review, one page at a time. movieCount and sceneCount leave out what only has one of the tag's subtags; filtering list_movies or find_clips by a parent tag finds those too.")]
     public async Task<CallToolResult> ListTags(
         [Description("Text in the tag's name or its parent's.")] string? query = null,
+        [Description("true for the tags awaiting review only, false for the others; leave out for all tags.")] bool? needsReview = null,
         [Description("name (A-Z, default), mostUsed, leastUsed or newest.")] McpTagSort? sort = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        await McpPaging.PageAsync(take, t => ApiTagOperations.ListAsync(query, McpResolvers.Name(sort), skip, t, tags, ct), "tag");
+        await McpPaging.PageAsync(take, t => ApiTagOperations.ListAsync(query, needsReview, McpResolvers.Name(sort), skip, t, tags, ct), "tag");
 
     [McpServerTool(Name = "list_actor_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<ActorTagItem>))]
@@ -131,14 +143,20 @@ public sealed class McpLibraryTools(
             "release");
 
     [McpServerTool(Name = "get_catalog_release", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(CatalogReleaseDetail))]
-    [Description("Everything the imported r18.dev catalog has on one release, and its library status as check_codes gives it.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpCatalogRelease))]
+    [Description("Everything the imported r18.dev catalog has on one release, its library status as check_codes gives it, and the other releases of its series. related has the newest 10 of them, relatedTotal counts all.")]
     public async Task<CallToolResult> GetCatalogRelease(
         [Description("The release code.")] string code,
-        CancellationToken ct = default) =>
-        McpToolResults.From(
-            await ApiCatalogOperations.GetReleaseAsync(code, browse, matcher, grid, ct),
-            r => $"{McpSummary.Name(r.Code)}: {McpSummary.Title(r.Title)}.");
+        CancellationToken ct = default)
+    {
+        var release = await ApiCatalogOperations.GetReleaseAsync(code, browse, matcher, grid, ct);
+        if (!release.IsSuccess) return McpToolResults.Error(release.Error);
+        var related = await ApiCatalogOperations.GetRelatedAsync(code, MaxRelated, browse, grid, ct);
+        if (!related.IsSuccess) return McpToolResults.Error(related.Error);
+        return McpToolResults.Ok(
+            McpMappers.ToCatalogRelease(release.Value, related.Value),
+            $"{McpSummary.Name(release.Value.Code)}: {McpSummary.Title(release.Value.Title)}.");
+    }
 
     [McpServerTool(Name = "list_discovery_candidates", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<DiscoverCandidateItem>))]
