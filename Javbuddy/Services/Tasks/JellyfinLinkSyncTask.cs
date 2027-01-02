@@ -12,7 +12,8 @@ namespace Javbuddy.Services.Tasks;
 /// links those a match turns up for. One Jellyfin doesn't have is looked up again after a wait that doubles with each miss
 /// (from the task's interval up to <see cref="MaximumRetryDelay"/>). Movie links made by versions up to 0.16.1 are cleared
 /// first, so they are looked up again. Only the link is stored; a match never changes the
-/// movie's status. Stops when all links are removed while it runs (<see cref="JellyfinLinkRemovals"/>).</summary>
+/// movie's status. Stops when all links are removed while it runs (<see cref="JellyfinLinkRemovals"/>). Fails after
+/// <see cref="MaxConsecutiveFailures"/> failed lookups in a row; the links made before that stay.</summary>
 public sealed class JellyfinLinkSyncTask(
     IJellyfinClient jellyfinClient,
     IDbContextFactory<AppDbContext> dbFactory,
@@ -147,7 +148,7 @@ public sealed class JellyfinLinkSyncTask(
 
         if (aborted)
         {
-            return clearedNote + StoppedMessage(checkedCount, matched);
+            throw new InvalidOperationException(clearedNote + StoppedMessage(checkedCount, matched));
         }
 
         // The server id is only read when an actor needs it, and at most once per scan.
@@ -267,7 +268,7 @@ public sealed class JellyfinLinkSyncTask(
 
         if (aborted)
         {
-            return clearedNote + StoppedMessage(checkedCount + actorCheckedCount, matched + actorMatched);
+            throw new InvalidOperationException(clearedNote + StoppedMessage(checkedCount + actorCheckedCount, matched + actorMatched));
         }
 
         // Domain-specific stats shown on the Connections page's Jellyfin card, in addition to

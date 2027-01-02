@@ -90,13 +90,13 @@ public static class LibraryFolderRules
     /// <summary>Whether <paramref name="code"/> finds a movie's folder with this name: the code is the whole name or the code
     /// within it ("ABCD-123 [Studio] - Title"), ignoring case and zero-padding ("SAVR-01195" for "SAVR-1195").</summary>
     public static bool IsFoundBy(string folderName, string code) =>
-        IsSameCode(folderName, code) || CodeNormalization.ExtractMovieCode(folderName) is { } extracted && IsSameCode(extracted, code);
+        IsSameCode(folderName, code) || CodeNormalization.ExtractFolderCode(folderName) is { } extracted && IsSameCode(extracted, code);
 
     private static bool IsSameCode(string name, string code) =>
         string.Equals(name, code, StringComparison.OrdinalIgnoreCase)
         || CodeNormalization.GetZeroPaddingToleranceKey(code) is { } key && CodeNormalization.GetZeroPaddingToleranceKey(name) == key;
 
     private static bool IsMovieCode(string name) =>
-        CodeNormalization.ExtractMovieCode(name) is { Length: > 0 } extracted
+        CodeNormalization.ExtractFolderCode(name) is { Length: > 0 } extracted
         && string.Equals(extracted, name, StringComparison.OrdinalIgnoreCase);
 }

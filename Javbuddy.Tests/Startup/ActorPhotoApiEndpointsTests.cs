@@ -405,6 +405,8 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
 
         var conflict = await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body("""{"name":"Beach"}"""))).ProblemAsync(HttpStatusCode.Conflict);
         Assert.Equal(album.GetProperty("id").GetInt32(), conflict.GetProperty("albumId").GetInt32());
+        var otherCasing = await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body("""{"name":"beach"}"""))).ProblemAsync(HttpStatusCode.Conflict);
+        Assert.Equal(album.GetProperty("id").GetInt32(), otherCasing.GetProperty("albumId").GetInt32());
 
         await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body("{}"))).ProblemAsync(HttpStatusCode.BadRequest);
         await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body($$"""{"name":"{{new string('x', 101)}}"}"""))).ProblemAsync(HttpStatusCode.BadRequest);
@@ -417,7 +419,7 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var actor = await SeedActorAsync("Galleryrename");
         var other = await SeedActorAsync("Galleryrenameother");
         var albumId = await SeedAlbumAsync(actor.Id, "Old");
-        await SeedAlbumAsync(actor.Id, "Taken");
+        var takenId = await SeedAlbumAsync(actor.Id, "Taken");
         await SeedPhotoAsync(actor.Id, albumId);
         var othersAlbum = await SeedAlbumAsync(other.Id, "Theirs");
 
@@ -425,7 +427,10 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Equal("New", renamed.GetProperty("name").GetString());
         Assert.Equal(1, renamed.GetProperty("photoCount").GetInt32());
 
-        await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/albums/{albumId}", Body("""{"name":"Taken"}"""))).ProblemAsync(HttpStatusCode.Conflict);
+        var conflict = await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/albums/{albumId}", Body("""{"name":"TAKEN"}"""))).ProblemAsync(HttpStatusCode.Conflict);
+        Assert.Equal(takenId, conflict.GetProperty("albumId").GetInt32());
+        var recased = await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/albums/{albumId}", Body("""{"name":"NEW"}"""))).JsonAsync();
+        Assert.Equal("NEW", recased.GetProperty("name").GetString());
         await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/albums/{othersAlbum}", Body("""{"name":"Mine"}"""))).ProblemAsync(HttpStatusCode.NotFound);
         Assert.Equal("Theirs", Assert.Single((await GalleryAsync(other.Id)).Albums).Name);
     }

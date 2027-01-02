@@ -82,7 +82,7 @@ public static class ActorPhotoApiEndpoints
 
         actors.MapPost("/albums", CreateAlbumAsync)
             .WithSummary("Add an empty photo album")
-            .WithDescription("The name is at most 100 characters. A name another of the actor's albums has is a 409 whose albumId names that album.")
+            .WithDescription("The name is at most 100 characters. A name another of the actor's albums has, ignoring case, is a 409 whose albumId names that album.")
             .Accepts<ActorAlbumRequest>(Json)
             .Produces<ActorAlbumItem>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
@@ -92,7 +92,7 @@ public static class ActorPhotoApiEndpoints
 
         actors.MapPatch("/albums/{albumId:int}", RenameAlbumAsync)
             .WithSummary("Rename a photo album")
-            .WithDescription("A name another of the actor's albums has is a 409 whose albumId names that album; an album of another actor a 404.")
+            .WithDescription("A name another of the actor's albums has, ignoring case, is a 409 whose albumId names that album; an album of another actor a 404.")
             .Accepts<ActorAlbumRequest>(Json)
             .Produces<ActorAlbumItem>()
             .ProducesValidationProblem()

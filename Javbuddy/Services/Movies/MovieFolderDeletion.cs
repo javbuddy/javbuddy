@@ -19,7 +19,8 @@ public static class MovieFolderDeletion
     /// exactly this movie's code (once normalized) is this movie's even if another movie's lookup
     /// only lands on it through zero-padding: deleting Got "ABC-001" removes "ABC-001/", while
     /// deleting Missing "ABC-1" is refused. That exception isn't for a code that is a longer folder name
-    /// ("ABC-001 [Studio]"), the second row earlier library rescans added for ABC-1's own folder.
+    /// ("ABC-001 [Studio]"), the second row earlier library rescans added for ABC-1's own folder. What looks like a quality
+    /// label in front of the code ("HD-720 [Studio] - ABC-001") counts as a claim too when a movie has that code.
     /// A folder that is itself a symbolic link is refused too: the delete would remove only the link while the preview listed the target's files.</summary>
     public static async Task<(string? Folder, string? Error)> ResolveAsync(
         ILibraryFolderResolver folderResolver, AppDbContext db, int movieId, string? code, CancellationToken ct = default)
@@ -52,7 +53,7 @@ public static class MovieFolderDeletion
             return (null, $"Refusing to delete \"{folder}\": its name doesn't match {code}, so it may not be this movie's folder.");
         }
 
-        var embedded = CodeNormalization.ExtractMovieCode(code);
+        var embedded = CodeNormalization.ExtractFolderCode(code);
         var exact = FolderNameIsExactly(folderName, code)
             && (embedded is null || CodeNormalization.Normalize(embedded) == CodeNormalization.Normalize(code));
         if (await FindOtherClaimantAsync(folderResolver, db, movieId, folderName, fullFolder, exact, ct) is { } claimant)
@@ -114,7 +115,7 @@ public static class MovieFolderDeletion
         if (normalized.Length == 0) return false;
         var paddingKey = CodeNormalization.GetZeroPaddingToleranceKey(code);
 
-        foreach (var candidate in new[] { folderName, CodeNormalization.ExtractMovieCode(folderName) })
+        foreach (var candidate in new[] { folderName, CodeNormalization.ExtractFolderCode(folderName) })
         {
             if (string.IsNullOrWhiteSpace(candidate)) continue;
             if (CodeNormalization.Normalize(candidate) == normalized) return true;
@@ -132,7 +133,7 @@ public static class MovieFolderDeletion
         var normalized = CodeNormalization.Normalize(code);
         if (normalized.Length == 0) return false;
         return CodeNormalization.Normalize(folderName) == normalized
-            || CodeNormalization.Normalize(CodeNormalization.ExtractMovieCode(folderName)) == normalized;
+            || CodeNormalization.Normalize(CodeNormalization.ExtractFolderCode(folderName)) == normalized;
     }
 
     /// <summary>Whether <paramref name="code"/> appears in <paramref name="folderName"/> as a whole
@@ -169,9 +170,12 @@ public static class MovieFolderDeletion
             .Select(m => m.Code)
             .ToListAsync(ct);
 
+        var labels = CodeNormalization.GetSkippedLabels(folderName);
         foreach (var other in otherCodes.OfType<string>().Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (ContainsCodeToken(folderName, other)) return other;
+            // That movie's own lookup no longer finds this folder, which now goes by the code after the label.
+            if (labels.Any(label => FolderNameMatchesCode(label, other))) return other;
 
             // Only a code that could match this folder's name can resolve to it; checking just those
             // keeps this to a handful of lookups rather than one per tracked movie.

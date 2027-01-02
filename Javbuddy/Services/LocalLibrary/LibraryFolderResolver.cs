@@ -506,7 +506,7 @@ public sealed class LibraryFolderResolver(
         // After every name, so "ABCD-123" finds the folder named that rather than "ABCD-123-F", whichever was seen first.
         foreach (var dir in movieFolders)
         {
-            if (CodeNormalization.ExtractMovieCode(Path.GetFileName(dir)) is { } extracted) index.TryAdd(extracted, dir);
+            if (CodeNormalization.ExtractFolderCode(Path.GetFileName(dir)) is { } extracted) index.TryAdd(extracted, dir);
         }
 
         return index;

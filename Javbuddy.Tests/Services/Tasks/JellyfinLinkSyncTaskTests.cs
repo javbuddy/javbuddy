@@ -5,6 +5,7 @@ using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Tasks;
@@ -297,11 +298,44 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new MediaServerLookupResult(false, null, "timed out"));
 
-        var summary = await TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(jellyfinClient, factory));
 
-        Assert.Contains("stopped after 3 consecutive failed lookups", summary);
+        Assert.Contains("stopped after 3 consecutive failed lookups", failure.Message);
         await jellyfinClient.Received(3).LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>());
         await jellyfinClient.DidNotReceive().LookupPersonAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_StoppedByFailedLookups_IsAFailedRun_AndKeepsTheLinksFoundBefore(bool duringActors)
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync(Enumerable.Range(1, 4).Select(i => new Movie { Code = $"AAA-00{i}", Status = MovieStatus.Got }).ToArray<object>());
+        await factory.AddRangeAsync(Enumerable.Range(1, 4).Select(i => new Actor { FirstName = $"First{i}" }).ToArray<object>());
+        var lookups = 0;
+        var jellyfinClient = ReachableJellyfin();
+        jellyfinClient.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
+            .Returns(call => duringActors || ++lookups == 1
+                ? new MediaServerLookupResult(true, [new MediaServerItemDto { Id = "item", ServerId = "srv", Name = call.ArgAt<string>(0) }], null)
+                : new MediaServerLookupResult(false, null, "timed out"));
+        jellyfinClient.LookupPersonAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ++lookups == 1
+                ? new JellyfinPersonLookupResult(true, new JellyfinPersonDto { Id = "person", ServerId = "srv" })
+                : new JellyfinPersonLookupResult(false, null));
+        using var metrics = TestServices.JavbuddyMetrics();
+        var runner = TestServices.ScheduledTaskRunner(factory, metrics, TestServices.ScheduledTaskChangeNotifier(),
+            new ScheduledTaskCancellationRegistry(), new ScheduledTaskRunTracker(TimeProvider.System), NullLogger<ScheduledTaskRunner>.Instance);
+
+        await runner.RunAsync(TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()), CancellationToken.None);
+
+        await using var db = await factory.CreateDbContextAsync();
+        var run = await db.ScheduledTaskRuns.SingleAsync();
+        var counts = duringActors ? "checked 8, linked 5" : "checked 4, linked 1";
+        Assert.Equal((false, ScheduledTaskOutcome.Failed, null), (run.Success, run.Outcome, run.ResultSummary));
+        Assert.Equal($"stopped after 3 consecutive failed lookups — Jellyfin stopped responding; {counts}", run.ErrorMessage);
+        Assert.Equal(duringActors ? 4 : 1, await db.Movies.CountAsync(m => m.JellyfinItemId == "item"));
+        Assert.Equal(duringActors ? 1 : 0, await db.Actors.CountAsync(a => a.JellyfinPersonId == "person"));
     }
 
     [Fact]
@@ -525,9 +559,9 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.LookupPersonAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new JellyfinPersonLookupResult(false, null));
 
-        var summary = await RunAsync(jellyfinClient, factory);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(jellyfinClient, factory));
 
-        Assert.Contains("stopped after 3 consecutive failed lookups", summary);
+        Assert.Contains("stopped after 3 consecutive failed lookups", failure.Message);
         await jellyfinClient.Received(3).LookupPersonAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>());
         await using var verify = await factory.CreateDbContextAsync();
         Assert.Null((await verify.Movies.SingleAsync()).JellyfinCheckedAt);
@@ -560,7 +594,8 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new MediaServerLookupResult(false, [], "down"));
 
-        Assert.StartsWith("cleared 4 movie links made by an older version; stopped after ", await RunAsync(jellyfinClient, factory));
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(jellyfinClient, factory));
+        Assert.StartsWith("cleared 4 movie links made by an older version; stopped after ", failure.Message);
 
         jellyfinClient.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(call => new MediaServerLookupResult(true, [new MediaServerItemDto { Id = "new", ServerId = "srv", Name = call.ArgAt<string>(0) }], null));

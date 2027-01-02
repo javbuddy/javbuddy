@@ -74,7 +74,7 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
 
     [McpServerTool(Name = "create_actor_album", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorAlbumItem))]
-    [Description("Add an empty photo album to an actor's gallery. A name another of the actor's albums has is refused, naming that album's id. Returns the album.")]
+    [Description("Add an empty photo album to an actor's gallery. A name another of the actor's albums has, ignoring case, is refused, naming that album's id. Returns the album.")]
     public async Task<CallToolResult> CreateActorAlbum(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The album's name (at most 100 characters).")] string name,
@@ -85,7 +85,7 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
 
     [McpServerTool(Name = "rename_actor_album", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorAlbumItem))]
-    [Description("Rename one of an actor's photo albums. A name another of their albums has is refused. Returns the album afterwards.")]
+    [Description("Rename one of an actor's photo albums. A name another of their albums has, ignoring case, is refused, naming that album's id. Returns the album afterwards.")]
     public async Task<CallToolResult> RenameActorAlbum(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The album's id, from get_actor_photos.")] int albumId,

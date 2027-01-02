@@ -36,6 +36,40 @@ public class UncensoredCodeExtractionTests
     }
 
     [Theory]
+    [InlineData("x265 FHD-1080 LUMW-212.mkv", "LUMW-212")]
+    [InlineData("HEVC_1080 uhd2160 LUMW-212", "LUMW-212")]
+    [InlineData("[HD-720]LUMW212", "LUMW212")]
+    [InlineData("AVC-264-LUMW-212", "LUMW-212")]
+    [InlineData("HD-1080-60 LUMW-212", "LUMW-212")] // what is left of the label isn't a code either
+    [InlineData("x264-1080 H265_2160 LUMW-212", "LUMW-212")]
+    [InlineData("SD 480 H 264 LUMW-212", "LUMW-212")]
+    [InlineData("LUMW-212 FHD-1080", "LUMW-212")]
+    [InlineData("holiday FHD-1440.mp4", null)]
+    [InlineData("SD540", null)]
+    [InlineData("HD-123", "HD-123")]
+    [InlineData("HD-1081", "HD-1081")]
+    [InlineData("SD-072", "SD-072")]
+    [InlineData("HD720480", "HD720480")]
+    [InlineData("UHDV-1080", "UHDV-1080")]
+    [InlineData("LUMW-1080", "LUMW-1080")]
+    public void ExtractMovieCode_SkipsAQualityLabel(string text, string? expected)
+    {
+        Assert.Equal(expected, CodeNormalization.ExtractMovieCode(text));
+    }
+
+    [Theory]
+    [InlineData("FHD-1080 LUMW-212", "LUMW-212")]
+    [InlineData("LUMW-212 [FHD-1080]", "LUMW-212")]
+    [InlineData("HD-720 [Studio] - Title", "HD-720")]
+    [InlineData("HD-720", "HD-720")]
+    [InlineData("holiday", null)]
+    [InlineData(null, null)]
+    public void ExtractFolderCode_TakesAQualityLabelOnlyWhenTheNameHasNothingElse(string? folderName, string? expected)
+    {
+        Assert.Equal(expected, CodeNormalization.ExtractFolderCode(folderName));
+    }
+
+    [Theory]
     [InlineData("carib-010120-001", true)]
     [InlineData("1pondo-010120_001", true)]
     [InlineData("tokyo-hot-n1234", true)]

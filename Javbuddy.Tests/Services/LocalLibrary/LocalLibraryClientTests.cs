@@ -511,6 +511,27 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
+    public async Task ResolveMovieFolderPathAsync_AQualityLabelInAFolderName_HidesNoMovie()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        async Task<string> AddAsync(string name)
+        {
+            var folder = root.AddMovieFolder(name);
+            await File.WriteAllTextAsync(Path.Combine(folder, "a.mp4"), "x");
+            return folder;
+        }
+        var labelled = await AddAsync("FHD-1080 LUMW-212");
+        // A movie whose own code reads like a label.
+        var named = await AddAsync("HD-720 [Studio] - Title");
+
+        var client = CreateClientFor(factory, root);
+
+        Assert.Equal(labelled, await client.ResolveMovieFolderPathAsync("LUMW-212"));
+        Assert.Equal(named, await client.ResolveMovieFolderPathAsync("HD-720"));
+    }
+
+    [Fact]
     public async Task ResolveMovieFolderPathAsync_OfTwoFoldersWithDifferentZeroPadding_TheOneNamedAfterTheCodeComesFirst()
     {
         using var factory = new TestDbContextFactory();
