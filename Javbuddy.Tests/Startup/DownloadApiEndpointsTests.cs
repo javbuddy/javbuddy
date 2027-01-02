@@ -5,6 +5,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
@@ -102,6 +103,84 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
 
         // A releaseId is used up by its grab.
         await (await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId }))).ProblemAsync(HttpStatusCode.Gone);
+    }
+
+    [Fact]
+    public async Task Releases_SayWhatTheMovieHas_AndWhoseEachReleaseIs()
+    {
+        var wanted = await SeedAsync(new Movie { Code = "APICHK-101" });
+        var owned = await SeedAsync(new Movie { Code = "APICHK-102", Status = MovieStatus.Got });
+        var active = await SeedDownloadAsync(owned, "active");
+        await SeedDownloadAsync(owned, "failed", d => d.Status = TorrentDownloadStatus.Error);
+        await SeedDownloadAsync(owned, "sorted", d => d.SortedAt = DateTime.UtcNow);
+        ProwlarrConfigured();
+        factory.Prowlarr.SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true,
+            [Release("[4K] apichk00101", 3), Release("APICHK-102 FHD", 2), Release("No code HD", 1)], null));
+        var client = factory.CreateApiClient();
+
+        var first = await (await client.PostAsync($"/api/v1/movies/{wanted.Id}/releases/search", content: null)).JsonAsync();
+        var second = await (await client.PostAsync($"/api/v1/movies/{owned.Id}/releases/search", content: null)).JsonAsync();
+
+        Assert.Equal(("wanted", "[]"), (first.GetProperty("movieStatus").GetString(), first.GetProperty("activeDownloadIds").GetRawText()));
+        Assert.Equal(("got", $"[{active.Id}]"), (second.GetProperty("movieStatus").GetString(), second.GetProperty("activeDownloadIds").GetRawText()));
+        static IEnumerable<string> Checks(JsonElement search) => search.GetProperty("releases").EnumerateArray()
+            .Select(r => $"{r.GetProperty("parsedCode").GetRawText()} {r.GetProperty("matchesMovie").GetRawText()} {r.GetProperty("resolution").GetRawText()}");
+        Assert.Equal(["\"APICHK-101\" true \"2160p\"", "\"APICHK-102\" false \"1080p\"", "null null null"], Checks(first));
+        Assert.Equal(["\"APICHK-101\" false \"2160p\"", "\"APICHK-102\" true \"1080p\"", "null null null"], Checks(second));
+    }
+
+    /// <summary>A sync that runs while qBittorrent already has the torrent and the download isn't saved yet doesn't change which
+    /// download it is.</summary>
+    [Fact]
+    public async Task Grab_AnswersTheDownloadsId_AsTheQueueHasIt_AlsoWithASyncInBetween()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APICHK-103" });
+        ProwlarrConfigured();
+        QBittorrentConfigured();
+        // Other tests of the class may have left a taken-over torrent in the queue, which the sync looks up by its hash.
+        factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, []));
+        factory.Prowlarr.SearchAsync("APICHK-103", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("APICHK-103", 3)], null));
+        var client = factory.CreateApiClient();
+        async Task<JsonElement> RefreshAsync() => await (await client.PostAsync("/api/v1/queue/refresh", content: null)).JsonAsync();
+        JsonElement QueueItem(JsonElement queue) => Assert.Single(queue.GetProperty("items").EnumerateArray(), i => i.GetProperty("movieId").GetInt32() == movie.Id);
+        factory.QBittorrent.AddMagnetAsync("APICHK-103", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            factory.QBittorrent.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true,
+                [new QBittorrentTorrentDto { Hash = "apichk103hash", Tags = "APICHK-103", State = "downloading", Progress = 0.1, AddedOn = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }]));
+            await RefreshAsync();
+            return new OperationResult(true);
+        });
+        var releaseId = (await (await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).JsonAsync()).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+
+        var grab = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId }))).JsonAsync();
+        var queued = QueueItem(await (await client.GetAsync("/api/v1/queue")).JsonAsync());
+        var synced = QueueItem(await RefreshAsync());
+
+        var id = grab.GetProperty("downloadId").GetInt32();
+        Assert.Equal((id, id), (queued.GetProperty("id").GetInt32(), synced.GetProperty("id").GetInt32()));
+        Assert.Equal("apichk103hash", synced.GetProperty("hash").GetString());
+        // Nothing to warn about: the movie's own new download doesn't count.
+        Assert.False(grab.TryGetProperty("warning", out _));
+    }
+
+    [Fact]
+    public async Task Grab_OfAnotherMoviesRelease_OrForAMovieThatHasOne_WarnsAndSendsIt()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APICHK-104", Status = MovieStatus.Got });
+        var active = await SeedDownloadAsync(movie, "active");
+        ProwlarrConfigured();
+        QBittorrentConfigured();
+        factory.Prowlarr.SearchAsync("APICHK-104", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("APICHK-105 1080p", 3)], null));
+        factory.QBittorrent.AddMagnetAsync("APICHK-104", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true));
+        var client = factory.CreateApiClient();
+        var releaseId = (await (await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).JsonAsync()).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+
+        var grab = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId }))).JsonAsync();
+
+        Assert.Equal(
+            $"The release's title names APICHK-105, not APICHK-104. APICHK-104 was already owned and already had an active download (id {active.Id}).",
+            grab.GetProperty("warning").GetString());
+        Assert.True(await ReadAsync(db => db.TorrentDownloads.AnyAsync(d => d.Id == grab.GetProperty("downloadId").GetInt32() && d.MovieId == movie.Id)));
     }
 
     [Fact]
@@ -559,6 +638,51 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         Assert.Equal(1, await ReadAsync(db => db.Movies.CountAsync(m => m.Code.StartsWith("APIFZ"))));
         await factory.QBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
         await factory.QBittorrent.DidNotReceiveWithAnyArgs().AddMagnetAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Takeover_SaysWhetherTheMovieWasAdded()
+    {
+        QBittorrentConfigured();
+        factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new QBittorrentTorrentsResult(true, [LiveTorrent("apiaddhash", "APIADD-101.mp4", 1, "stalledUP", 1)]));
+        factory.Javinizer.ScrapeAsync("APIADD-101", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(true, new MovieViewDto { Id = "APIADD-101", Title = "Scraped" }, null));
+        var client = factory.CreateApiClient();
+
+        var item = await (await client.PostAsync("/api/v1/torrents/apiaddhash/takeover", Body(new { code = "apiadd00101" }))).JsonAsync();
+        var again = await (await client.PostAsync("/api/v1/torrents/apiaddhash/takeover", Body(new { code = "APIADD-101" }))).JsonAsync();
+
+        Assert.Equal(("APIADD-101", true, false), (item.GetProperty("movieCode").GetString(), item.GetProperty("added").GetBoolean(), again.GetProperty("added").GetBoolean()));
+        Assert.All([item, again], i => Assert.Equal(JsonValueKind.Null, i.GetProperty("sortedAt").ValueKind));
+        Assert.All([item, again], i => Assert.False(i.TryGetProperty("warning", out _)));
+        // The same values as in the queue.
+        var queued = (await (await client.GetAsync("/api/v1/queue")).JsonAsync()).GetProperty("items").EnumerateArray().Single(i => i.GetProperty("hash").GetString() == "apiaddhash");
+        Assert.All(queued.EnumerateObject(), field => Assert.Equal(field.Value.GetRawText(), item.GetProperty(field.Name).GetRawText()));
+    }
+
+    [Fact]
+    public async Task Takeover_ASortedTorrent_AnswersItsDownload_AndNamesItsMovieWhenTheCodeIsAnothers()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APISRT-101", Status = MovieStatus.Got });
+        var row = await SeedDownloadAsync(movie, "sorted", d =>
+        {
+            d.Hash = "apisrthash";
+            d.Status = TorrentDownloadStatus.Seeding;
+            d.SortedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        });
+        QBittorrentConfigured();
+        factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new QBittorrentTorrentsResult(true, [LiveTorrent("apisrthash", "APISRT-101.mp4", 1, "stalledUP", 1)]));
+        var client = factory.CreateApiClient();
+
+        var same = await (await client.PostAsync("/api/v1/torrents/apisrthash/takeover", Body(new { code = "apisrt00101" }))).JsonAsync();
+        var other = await (await client.PostAsync("/api/v1/torrents/apisrthash/takeover", Body(new { code = "APISRT-102" }))).JsonAsync();
+
+        Assert.All([same, other], i => Assert.Equal((row.Id, movie.Id, false), (i.GetProperty("id").GetInt32(), i.GetProperty("movieId").GetInt32(), i.GetProperty("added").GetBoolean())));
+        Assert.Equal("2026-01-01T00:00:00Z", same.GetProperty("sortedAt").GetString());
+        Assert.False(same.TryGetProperty("warning", out _));
+        Assert.Equal("The torrent already follows a download of APISRT-101, not of APISRT-102. Nothing was changed.", other.GetProperty("warning").GetString());
+        Assert.False(await ReadAsync(db => db.Movies.AnyAsync(m => m.Code == "APISRT-102")));
     }
 
     [Fact]

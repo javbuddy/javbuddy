@@ -2,12 +2,14 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Mcp;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
@@ -1855,8 +1857,124 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
 
         Assert.Equal(movie.Id, search.GetProperty("movieId").GetInt32());
         Assert.Equal("MCPGRAB-1 1080p", grab.GetProperty("title").GetString());
+        Assert.False(grab.TryGetProperty("warning", out _));
+        var queue = Structured(await CallAsync(client, "get_download_queue", new()));
+        var queued = Assert.Single(queue.GetProperty("items").EnumerateArray(), i => i.GetProperty("movieId").GetInt32() == movie.Id);
+        Assert.Equal(queued.GetProperty("id").GetInt32(), grab.GetProperty("downloadId").GetInt32());
         Assert.Equal("Conflict: That release was already grabbed. Check get_download_queue for its download.", Text(again));
         await factory.QBittorrent.Received(1).AddMagnetAsync("MCPGRAB-1", Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SearchAndGrab_OfAReleaseThatSeemsNotWanted_SaySo_WithTheDataOfTheRestRoutes()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPCHK-101", Status = MovieStatus.Got });
+        var active = await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = movie.Code, Status = TorrentDownloadStatus.Downloading });
+        factory.Prowlarr.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://prowlarr.test");
+        factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+        factory.Prowlarr.SearchAsync("MCPCHK-101", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true,
+            [
+                new ReleaseResourceDto { Title = "MCPCHK-102 UHD", Indexer = "Nyaa", Seeders = 9, MagnetUrl = "magnet:?xt=urn:btih:mcpchk1" },
+                new ReleaseResourceDto { Title = "mcpchk00101 480p", Indexer = "Nyaa", Seeders = 8, MagnetUrl = "magnet:?xt=urn:btih:mcpchk2" },
+                new ReleaseResourceDto { Title = "No code", Indexer = "Nyaa", Seeders = 7, MagnetUrl = "magnet:?xt=urn:btih:mcpchk3" },
+            ], null));
+        factory.QBittorrent.AddMagnetAsync("MCPCHK-101", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true));
+        await using var client = await ConnectAsync();
+        var http = factory.CreateApiClient();
+        static string WithoutIds(JsonElement result, params string[] names)
+        {
+            var node = JsonNode.Parse(result.GetRawText())!.AsObject();
+            foreach (var name in names.Append("expiresAt")) node.Remove(name);
+            foreach (var release in node["releases"]?.AsArray() ?? []) release!.AsObject().Remove("releaseId");
+            return node.ToJsonString();
+        }
+        static string? ReleaseId(JsonElement search) => search.GetProperty("releases")[0].GetProperty("releaseId").GetString();
+
+        // A new search replaces the releaseIds, so each grab follows its own search.
+        var rest = await (await http.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).JsonAsync();
+        var restGrab = await (await http.PostAsJsonAsync($"/api/v1/movies/{movie.Id}/grab", new { releaseId = ReleaseId(rest) })).JsonAsync();
+        await ReadAsync(db => db.TorrentDownloads.Where(d => d.Id == restGrab.GetProperty("downloadId").GetInt32()).ExecuteDeleteAsync());
+        var searched = await CallAsync(client, "search_releases", new() { ["movieId"] = movie.Id });
+        var search = Structured(searched);
+        var grabbed = await CallAsync(client, "grab_release", new() { ["movieId"] = movie.Id, ["releaseId"] = ReleaseId(search) });
+        var grab = Structured(grabbed);
+
+        Assert.Equal(WithoutIds(rest), WithoutIds(search, "total"));
+        Assert.Equal(WithoutIds(restGrab, "downloadId"), WithoutIds(grab, "downloadId"));
+        Assert.Equal(["MCPCHK-102", "MCPCHK-101", null], search.GetProperty("releases").EnumerateArray().Select(r => r.GetProperty("parsedCode").GetString()));
+        Assert.Equal($"3 of 3 releases for MCPCHK-101 (movie id {movie.Id}). The movie is already owned and has 1 active download (id {active.Id}).", Text(searched));
+        var warning = $"The release's title names MCPCHK-102, not MCPCHK-101. MCPCHK-101 was already owned and already had an active download (id {active.Id}).";
+        Assert.Equal(warning, grab.GetProperty("warning").GetString());
+        Assert.Equal($"Sent \"MCPCHK-102 UHD\" to qBittorrent for MCPCHK-101 (movie id {movie.Id}); it's download {grab.GetProperty("downloadId").GetInt32()} in the queue. Warning: {warning}", Text(grabbed));
+    }
+
+    [Fact]
+    public async Task TakeOverTorrent_SaysWhenItWasSortedOrIsAnotherMovies_WithTheDataOfTheRestRoute()
+    {
+        var sorted = await SeedAsync(new Movie { Code = "MCPSRT-101", Status = MovieStatus.Got });
+        await SeedAsync(new TorrentDownload { MovieId = sorted.Id, MovieCode = sorted.Code, Hash = "mcpsrthash", Status = TorrentDownloadStatus.Seeding, SortedAt = DateTime.UtcNow });
+        factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+        factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true,
+            [.. new[] { "mcpsrthash", "mcpnewhash" }.Select(hash => new QBittorrentTorrentDto { Hash = hash, Name = "A video", Progress = 1, State = "stalledUP", Size = 100, AddedOn = 1 })]));
+        await using var client = await ConnectAsync();
+        var http = factory.CreateApiClient();
+        factory.Javinizer.ScrapeAsync("MCPSRT-103", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(true, new MovieViewDto { Id = "MCPSRT-103", Title = "Scraped" }, null));
+        Task<CallToolResult> TakeOverAsync(string hash, string code) => CallAsync(client, "take_over_torrent", new() { ["hash"] = hash, ["code"] = code });
+
+        var same = await TakeOverAsync("mcpsrthash", "mcpsrt00101");
+        var other = await TakeOverAsync("mcpsrthash", "MCPSRT-102");
+        var added = await TakeOverAsync("mcpnewhash", "MCPSRT-103");
+        var followed = await TakeOverAsync("mcpnewhash", "MCPSRT-101");
+
+        Assert.Equal($"Already sorted for MCPSRT-101 (movie id {sorted.Id}).", Text(same));
+        Assert.Equal(sorted.Id, Structured(same).GetProperty("movieId").GetInt32());
+        Assert.Equal(
+            $"Already sorted for MCPSRT-101 (movie id {sorted.Id}). Warning: The torrent already follows a download of MCPSRT-101, not of MCPSRT-102. Nothing was changed.",
+            Text(other));
+        var (id, movieId) = (Structured(added).GetProperty("id").GetInt32(), Structured(added).GetProperty("movieId").GetInt32());
+        Assert.True(Structured(added).GetProperty("added").GetBoolean());
+        Assert.Equal($"Download {id} follows the torrent for MCPSRT-103 (movie id {movieId}), seeding. The movie was added as wanted.", Text(added));
+        Assert.Equal(
+            $"Download {id} follows the torrent for MCPSRT-103 (movie id {movieId}), seeding. Warning: The torrent already follows a download of MCPSRT-103, not of MCPSRT-101. Nothing was changed.",
+            Text(followed));
+        foreach (var (hash, code, tool) in new[] { ("mcpsrthash", "mcpsrt00101", same), ("mcpsrthash", "MCPSRT-102", other), ("mcpnewhash", "MCPSRT-101", followed) })
+        {
+            var rest = await (await http.PostAsJsonAsync($"/api/v1/torrents/{hash}/takeover", new { code })).JsonAsync();
+            Assert.True(JsonElement.DeepEquals(rest, Structured(tool)), $"{rest} and {Structured(tool)}");
+        }
+    }
+
+    [Fact]
+    public async Task TakeOverTorrent_OfAPack_NamesTheMovieAskedFor()
+    {
+        async Task<(Movie Own, Movie Other, TorrentDownload Row)> SeedPackAsync(string code, string otherCode, DateTime? sortedAt, bool ownLeftOut)
+        {
+            var (own, other) = (await SeedAsync(new Movie { Code = code }), await SeedAsync(new Movie { Code = otherCode }));
+            var row = await SeedAsync(new TorrentDownload { MovieId = own.Id, MovieCode = code, Hash = $"{code}hash", Status = TorrentDownloadStatus.Seeding, SortedAt = sortedAt });
+            await SeedAsync(new TorrentDownloadMovie { TorrentDownloadId = row.Id, MovieId = sortedAt is null ? null : other.Id, MovieCode = otherCode, SortedAt = sortedAt });
+            await SeedAsync(new TorrentDownloadMovie { TorrentDownloadId = row.Id, MovieId = sortedAt is null || ownLeftOut ? null : own.Id, MovieCode = code, SortedAt = ownLeftOut ? null : sortedAt, LeftOut = ownLeftOut });
+            return (own, other, row);
+        }
+        var sorted = await SeedPackAsync("MCPPCK-101", "MCPPCK-102", DateTime.UtcNow, ownLeftOut: false);
+        var queued = await SeedPackAsync("MCPPCK-201", "MCPPCK-202", null, ownLeftOut: false);
+        var without = await SeedPackAsync("MCPPCK-301", "MCPPCK-302", DateTime.UtcNow, ownLeftOut: true);
+        factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+        factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true,
+            [.. new[] { sorted, queued, without }.Select(pack => new QBittorrentTorrentDto { Hash = pack.Row.Hash, Name = "A pack", Progress = 1, State = "stalledUP", Size = 100, AddedOn = 1 })]));
+        await using var client = await ConnectAsync();
+        Task<CallToolResult> TakeOverAsync(TorrentDownload row, Movie movie) => CallAsync(client, "take_over_torrent", new() { ["hash"] = row.Hash, ["code"] = movie.Code });
+
+        var answer = await TakeOverAsync(sorted.Row, sorted.Other);
+        Assert.Equal($"Already sorted for MCPPCK-102 (movie id {sorted.Other.Id}), in the download of MCPPCK-101 (movie id {sorted.Own.Id}).", Text(answer));
+        // The download's own movie, as in the queue and the history.
+        Assert.Equal((sorted.Own.Id, "MCPPCK-101"), (Structured(answer).GetProperty("movieId").GetInt32(), Structured(answer).GetProperty("movieCode").GetString()));
+        Assert.Equal($"Already sorted for MCPPCK-101 (movie id {sorted.Own.Id}).", Text(await TakeOverAsync(sorted.Row, sorted.Own)));
+        Assert.Equal(
+            $"Download {queued.Row.Id} follows the torrent for MCPPCK-202 (movie id {queued.Other.Id}), in the download of MCPPCK-201 (movie id {queued.Own.Id}), seeding.",
+            Text(await TakeOverAsync(queued.Row, queued.Other)));
+        Assert.Equal(
+            $"Already sorted, but not for MCPPCK-301 (movie id {without.Own.Id}). Warning: MCPPCK-301 isn't among the movies this download is sorted as. Nothing was changed.",
+            Text(await TakeOverAsync(without.Row, without.Own)));
     }
 
     [Fact]

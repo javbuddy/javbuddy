@@ -533,7 +533,7 @@ else
         await UiGuard.RunAsync(async () =>
         {
             var result = await TakeoverService.TakeOverAsync(pickingHash, code);
-            if (result.Success && result.TorrentDownloadId is int id)
+            if (result is { Success: true, Download.Id: var id })
             {
                 Nav.NavigateTo(TorrentSort.UrlFromTorrents(id));
                 return;

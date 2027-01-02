@@ -108,7 +108,7 @@ public class ApiDownloadMappersTests
             Protocol = "torrent",
         };
 
-        var item = ApiMappers.ToReleaseItem(new ApiHandoff("0123", DateTimeOffset.UnixEpoch), release);
+        var item = ApiMappers.ToReleaseItem(new ApiHandoff("0123", DateTimeOffset.UnixEpoch), release, "ABP-123");
 
         Assert.Equal("0123", item.ReleaseId);
         Assert.Equal((12, 4, "torrent"), (item.AgeDays, item.Seeders, item.Protocol));
@@ -117,7 +117,7 @@ public class ApiDownloadMappersTests
 
     [Fact]
     public void ToReleaseItem_UnsetPublishDate_IsNull() =>
-        Assert.Null(ApiMappers.ToReleaseItem(new ApiHandoff("0", DateTimeOffset.UnixEpoch), new ReleaseResourceDto()).PublishDate);
+        Assert.Null(ApiMappers.ToReleaseItem(new ApiHandoff("0", DateTimeOffset.UnixEpoch), new ReleaseResourceDto(), "ABP-123").PublishDate);
 
     [Fact]
     public void ToClientTorrentItem_SplitsTags_DropsPaths_AndAnUnfinishedTorrentHasNoCompletion()

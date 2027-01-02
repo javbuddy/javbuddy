@@ -84,6 +84,35 @@ public class TorrentQueueServiceTests
         Assert.Equal(["new", "old"], rows.Select(r => r.ReleaseTitle));
     }
 
+    /// <summary>The same downloads that give a movie its Downloading badge.</summary>
+    [Fact]
+    public async Task GetDownloadingIdsAsync_ReturnsTheMoviesActiveDownloadsWithoutAnError_NewestFirst()
+    {
+        using var factory = new TestDbContextFactory();
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await SeedAsync(factory, "other");
+        var movie = new Movie { Code = "AAA-1" };
+        await factory.AddAsync(movie);
+        async Task<int> AddAsync(TorrentDownloadStatus status, int day, Action<TorrentDownload>? configure = null)
+        {
+            var row = new TorrentDownload { MovieId = movie.Id, MovieCode = movie.Code, Status = status, GrabbedAt = now.AddDays(day) };
+            configure?.Invoke(row);
+            await factory.AddAsync(row);
+            return row.Id;
+        }
+        var completed = await AddAsync(TorrentDownloadStatus.Completed, 4);
+        var queued = await AddAsync(TorrentDownloadStatus.Queued, 1);
+        var seeding = await AddAsync(TorrentDownloadStatus.Seeding, 2);
+        var downloading = await AddAsync(TorrentDownloadStatus.Downloading, 2);
+        await AddAsync(TorrentDownloadStatus.Error, 5);
+        await AddAsync(TorrentDownloadStatus.Completed, 5, d => d.SortedAt = now);
+        await AddAsync(TorrentDownloadStatus.Removed, 5, d => d.RemovedFromClientAt = now);
+        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), CreateLauncher(factory), TestServices.TorrentChangeNotifier(), new DatabaseMaintenanceGate(), new SortQueueSignal(), new TorrentSyncMemory(), TimeProvider.System);
+
+        Assert.Equal([completed, downloading, seeding, queued], await service.GetDownloadingIdsAsync(movie.Id));
+        Assert.Empty(await service.GetDownloadingIdsAsync(movie.Id + 1000));
+    }
+
     [Fact]
     public async Task GetActiveCountAsync_CountsUnsortedUnremovedDownloads()
     {

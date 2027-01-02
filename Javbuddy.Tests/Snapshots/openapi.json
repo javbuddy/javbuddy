@@ -4899,6 +4899,10 @@
           "code": {
             "type": "string"
           },
+          "downloadId": {
+            "format": "int32",
+            "type": "integer"
+          },
           "indexer": {
             "type": [
               "null",
@@ -4918,10 +4922,17 @@
               "null",
               "string"
             ]
+          },
+          "warning": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
           "code",
+          "downloadId",
           "indexer",
           "movieId",
           "sizeBytes",
@@ -4971,6 +4982,18 @@
               "null"
             ]
           },
+          "matchesMovie": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "parsedCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "protocol": {
             "type": [
               "null",
@@ -4986,6 +5009,16 @@
           },
           "releaseId": {
             "type": "string"
+          },
+          "resolution": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseResolution"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "seeders": {
             "format": "int32",
@@ -5011,17 +5044,36 @@
           "indexer",
           "indexerId",
           "leechers",
+          "matchesMovie",
+          "parsedCode",
           "protocol",
           "publishDate",
           "releaseId",
+          "resolution",
           "seeders",
           "sizeBytes",
           "title"
         ],
         "type": "object"
       },
+      "ReleaseResolution": {
+        "enum": [
+          "1080p",
+          "2160p",
+          "480p",
+          "720p"
+        ],
+        "type": "string"
+      },
       "ReleaseSearch": {
         "properties": {
+          "activeDownloadIds": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "code": {
             "type": "string"
           },
@@ -5042,6 +5094,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "movieStatus": {
+            "$ref": "#/components/schemas/ApiMovieStatus"
+          },
           "releases": {
             "items": {
               "$ref": "#/components/schemas/ReleaseItem"
@@ -5050,10 +5105,12 @@
           }
         },
         "required": [
+          "activeDownloadIds",
           "code",
           "disabledIndexers",
           "expiresAt",
           "movieId",
+          "movieStatus",
           "releases"
         ],
         "type": "object"
@@ -5713,6 +5770,130 @@
           "succeeded"
         ],
         "type": "string"
+      },
+      "TorrentTakeover": {
+        "properties": {
+          "added": {
+            "type": "boolean"
+          },
+          "addedOutsideJavbuddy": {
+            "type": "boolean"
+          },
+          "completedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "downloadSpeedBytesPerSec": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "etaSeconds": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "grabbedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hash": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "indexer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "movieCode": {
+            "type": "string"
+          },
+          "movieId": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "progress": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "releaseTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sizeBytes": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sortedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/DownloadStatus"
+          },
+          "warning": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "webUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "added",
+          "addedOutsideJavbuddy",
+          "completedAt",
+          "downloadSpeedBytesPerSec",
+          "error",
+          "etaSeconds",
+          "grabbedAt",
+          "hash",
+          "id",
+          "indexer",
+          "movieCode",
+          "movieId",
+          "progress",
+          "releaseTitle",
+          "sizeBytes",
+          "sortedAt",
+          "status",
+          "webUrl"
+        ],
+        "type": "object"
       },
       "TorrentTakeoverRequest": {
         "additionalProperties": false,
@@ -13329,7 +13510,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QueueItem"
+                  "$ref": "#/components/schemas/TorrentTakeover"
                 }
               }
             }

@@ -56,6 +56,27 @@ public static partial class ApiMappers
         RedactPaths(row.ErrorMessage),
         MovieWebUrl(row.MovieCode));
 
+    public static TorrentTakeover ToTorrentTakeover(TorrentDownload row, bool added, string? warning) => new(
+        row.Id,
+        row.MovieId,
+        row.MovieCode,
+        row.ReleaseTitle,
+        row.Indexer,
+        row.Size,
+        ToDownloadStatus(row.Status),
+        row.Progress,
+        row.DownloadSpeedBytesPerSec,
+        ToEta(row.EtaSeconds),
+        Utc(row.GrabbedAt),
+        Utc(row.CompletedAt),
+        Utc(row.SortedAt),
+        row.Hash,
+        row.AddedOutsideJavbuddy,
+        RedactPaths(row.ErrorMessage),
+        MovieWebUrl(row.MovieCode),
+        added,
+        warning);
+
     public static HistoryItem ToHistoryItem(TorrentDownload row) => new(
         row.Id,
         row.MovieId,
@@ -83,19 +104,37 @@ public static partial class ApiMappers
         Utc(movie.DeletedAt),
         MovieWebUrl(movie.Code));
 
-    /// <summary>The release as the API lists it, under the id <paramref name="handoff"/> holds it by.</summary>
-    public static ReleaseItem ToReleaseItem(ApiHandoff handoff, ReleaseResourceDto release) => new(
-        handoff.Id,
-        release.Title,
-        release.Indexer,
-        release.IndexerId,
-        release.Size,
-        release.Seeders,
-        release.Leechers,
-        release.Grabs,
-        release.Age,
-        release.PublishDate == default ? null : Utc(release.PublishDate),
-        release.Protocol);
+    /// <summary>The release as the API lists it for the movie <paramref name="movieCode"/>, under the id <paramref name="handoff"/>
+    /// holds it by.</summary>
+    public static ReleaseItem ToReleaseItem(ApiHandoff handoff, ReleaseResourceDto release, string movieCode)
+    {
+        var (parsedCode, matchesMovie) = ReleaseTitle.ReadCode(release.Title, movieCode);
+        return new ReleaseItem(
+            handoff.Id,
+            release.Title,
+            release.Indexer,
+            release.IndexerId,
+            release.Size,
+            release.Seeders,
+            release.Leechers,
+            release.Grabs,
+            release.Age,
+            release.PublishDate == default ? null : Utc(release.PublishDate),
+            release.Protocol,
+            parsedCode,
+            matchesMovie,
+            ToReleaseResolution(ReleaseTitle.ReadResolution(release.Title)));
+    }
+
+    public static ReleaseResolution? ToReleaseResolution(int? lines) => lines switch
+    {
+        2160 => ReleaseResolution.P2160,
+        1080 => ReleaseResolution.P1080,
+        720 => ReleaseResolution.P720,
+        480 => ReleaseResolution.P480,
+        null => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(lines), lines, null),
+    };
 
     public static DisabledIndexer ToDisabledIndexer(ProwlarrDisabledIndexer indexer) =>
         new(indexer.Id, indexer.Name, indexer.Reason, Utc(indexer.DisabledTill));

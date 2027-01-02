@@ -35,18 +35,35 @@ public enum ClientTorrentState
     [JsonStringEnumMemberName("other")] Other,
 }
 
+/// <summary>The resolution a release's title names: <c>2160p</c> (also for "4K" and "UHD"), <c>1080p</c> (also for "FHD"),
+/// <c>720p</c> or <c>480p</c>.</summary>
+[JsonConverter(typeof(ApiEnumConverter<ReleaseResolution>))]
+public enum ReleaseResolution
+{
+    [JsonStringEnumMemberName("2160p")] P2160,
+    [JsonStringEnumMemberName("1080p")] P1080,
+    [JsonStringEnumMemberName("720p")] P720,
+    [JsonStringEnumMemberName("480p")] P480,
+}
+
 /// <summary>POST /movies/{id}/releases/search: Prowlarr's results for the movie's code, most seeders first. Each release's
 /// <c>releaseId</c> grabs it through POST /movies/{id}/grab until <c>expiresAt</c> (30 minutes; null when nothing was
-/// found). <c>disabledIndexers</c> are the indexers Prowlarr skipped.</summary>
+/// found). <c>movieStatus</c> is the movie's own status, and <c>activeDownloadIds</c> are its downloads in GET /queue that
+/// haven't failed, newest first (empty when there is none). <c>disabledIndexers</c> are the indexers Prowlarr
+/// skipped.</summary>
 public sealed record ReleaseSearch(
     int MovieId,
     string Code,
+    ApiMovieStatus MovieStatus,
+    [property: Description("Its downloads in the queue without an error, newest first.")] IReadOnlyList<int> ActiveDownloadIds,
     DateTime? ExpiresAt,
     IReadOnlyList<ReleaseItem> Releases,
     IReadOnlyList<DisabledIndexer> DisabledIndexers);
 
 /// <summary>One release. <c>ageDays</c> is Prowlarr's age; <c>protocol</c> is torrent, or null when Prowlarr
-/// doesn't say. Usenet releases are left out, since Javbuddy grabs to qBittorrent.</summary>
+/// doesn't say. Usenet releases are left out, since Javbuddy grabs to qBittorrent. <c>parsedCode</c> is the code in the title,
+/// the first one when it has several, and <c>matchesMovie</c> whether that is the movie searched for; both are null when no code
+/// was found. <c>resolution</c> is null when the title names none of the four.</summary>
 public sealed record ReleaseItem(
     string ReleaseId,
     string? Title,
@@ -58,7 +75,10 @@ public sealed record ReleaseItem(
     int? Grabs,
     int AgeDays,
     DateTime? PublishDate,
-    string? Protocol);
+    string? Protocol,
+    string? ParsedCode,
+    [property: Description("Whether parsedCode is this movie's.")] bool? MatchesMovie,
+    ReleaseResolution? Resolution);
 
 /// <summary>An indexer Prowlarr skipped: switched off (<c>disabledUntil</c> null) or blocked for a while after repeated
 /// failures.</summary>
@@ -68,8 +88,17 @@ public sealed record DisabledIndexer(int Id, string Name, string Reason, DateTim
 public sealed record ReleaseGrabRequest([ApiNotNull] string? ReleaseId);
 
 /// <summary>The release sent to qBittorrent for the movie. It shows in GET /queue at once, as <c>queued</c> until the next
-/// qBittorrent sync sees it. Its releaseId is used up.</summary>
-public sealed record ReleaseGrab(int MovieId, string Code, string? Title, string? Indexer, long SizeBytes);
+/// qBittorrent sync sees it. Its releaseId is used up. <c>downloadId</c> is the download's <c>id</c> there. <c>warning</c> is only
+/// there when the title names another movie, the movie was already owned, or it already had an active download; the release was
+/// sent all the same.</summary>
+public sealed record ReleaseGrab(
+    int MovieId,
+    string Code,
+    string? Title,
+    string? Indexer,
+    long SizeBytes,
+    int DownloadId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Warning = null);
 
 /// <summary>A download in the queue (grabbed, or taken over from qBittorrent, and not yet sorted or removed).
 /// <c>progress</c> (0-1), <c>downloadSpeedBytesPerSec</c> and <c>etaSeconds</c> are live from qBittorrent when it
@@ -174,10 +203,36 @@ public sealed record ClientTorrentItem(
     long? EtaSeconds,
     DateTime? AddedAt,
     DateTime? CompletedAt,
-    [property: Description("The queue or history download following it.")] int? TrackedDownloadId,
+    [property: Description("The download following it; can be in the history.")] int? TrackedDownloadId,
     string? TrackedMovieCode,
     string? SuggestedCode);
 
 /// <summary>POST /torrents/{hash}/takeover: the code of the movie the torrent is (added as wanted when the library
 /// doesn't track it, matched as in /movies/status).</summary>
 public sealed record TorrentTakeoverRequest([ApiNotNull, ApiLimits(Max = ApiMovieWriteOperations.MaxCodeLength)] string? Code);
+
+/// <summary>The download that follows the torrent: the new one, or the one that already did. Its fields are those of a download in
+/// GET /queue. <c>sortedAt</c> is set when the torrent was already sorted: the download is then in GET /history and not in the
+/// queue, and nothing was changed. <c>added</c> is whether the movie was newly added to the library. <c>warning</c> is only there
+/// when the torrent already followed a download that isn't of the code's movie, and names the download's. A pack is also of its
+/// other movies, unless they were left out of the sort.</summary>
+public sealed record TorrentTakeover(
+    int Id,
+    int MovieId,
+    string MovieCode,
+    string? ReleaseTitle,
+    string? Indexer,
+    long? SizeBytes,
+    DownloadStatus Status,
+    double? Progress,
+    long? DownloadSpeedBytesPerSec,
+    long? EtaSeconds,
+    DateTime GrabbedAt,
+    DateTime? CompletedAt,
+    [property: Description("Set when it was already sorted; it's then in the history.")] DateTime? SortedAt,
+    string? Hash,
+    bool AddedOutsideJavbuddy,
+    string? Error,
+    string WebUrl,
+    [property: Description("The movie was newly added.")] bool Added,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Warning = null);

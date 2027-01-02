@@ -27,6 +27,9 @@ Some things have no tool, so you do them in the web UI:
 
 - Each result starts with one line that says what was done or what now holds, followed by the JSON. In that line, names are shown on a single line and cut to 100 characters, and sizes are in decimal units (1 TB is 1,000,000,000,000 bytes), like the byte counts in the JSON. The JSON keeps the whole names.
 - The list tools return at most 100 items a call (25 unless `take` says otherwise), smaller pages than the JSON API's 500, so one result fits in the assistant's context. `get_actor_photos` pages an actor's photos the same way, and `search_releases` returns the 50 releases with the most seeders along with how many Prowlarr found.
+- `search_releases` helps to check a release before grabbing it:
+  - It says once whether the movie is already owned (`movieStatus`) and which downloads of it are active (`activeDownloadIds`, the ids in `get_download_queue`, newest first). A download counts as active when it is in the queue without an error.
+  - Each release has the code found in its title (`parsedCode`), whether that is this movie's (`matchesMovie`) and its `resolution`: `2160p` (also for 4K and UHD), `1080p` (also for FHD), `720p` or `480p`. Each is empty (`null`) when the title doesn't say. When a title has several codes, the first one counts.
 - `list_movies` takes a studio or genre as `list_filter_options` lists it: a studio's whole name, in any case, or a genre's, which is `Parent##Name` for a subtag. One that no movie has is an error that names up to five similar ones. Each comes with the number of movies `list_movies` finds for it without another filter. `list_filter_options` lists the video codecs too, but no tool filters by them; in the JSON API, `codecs` in the filter of `POST /movies/query` takes them.
 - Each movie `list_movies` returns has its size, runtime, `.nfo` drift and whether it is downloading. A downloading movie's `status` is still `wanted`. The `.nfo` drift, also as the filter `nfoDrift`, is the one last recorded; `get_movie_nfo_status` looks at the file itself.
 - An argument with a fixed set of values (a movie's status, a sort, a clip kind, a content type, ...) lists them as an `enum` in the tool's input schema, spelled as in the JSON API (`wanted`, `got`, `mostUsed`). The server also takes them in another case.
@@ -36,6 +39,8 @@ Some things have no tool, so you do them in the web UI:
   - `add_movie` and `add_discovery_candidate` say whether metadata was found and where (`metadataFound`, `metadataSource`, `metadataError`), and `rescan_movie` why javinizer-go wasn't asked (`metadataSkipped`).
   - `ignore_tags` says which tags it skipped and why, `untag_movie` whether the movie's clips still carry the tag (`stillFromClips`), and `reset_actor_portrait` whether there was a portrait to remove (`changed`).
   - `set_movie_status` warns when a movie without files is set to `got`, because a library rescan sets it back to wanted unless it finds the movie's folder or can't read the library.
+  - `grab_release` gives the download's id (`downloadId`). It also has a `warning` when the title names another movie, or when the movie was already owned or downloading. It sends the release all the same, because titles are often wrong and you may want a second version.
+  - `take_over_torrent` says whether the movie was newly added (`added`). When the torrent was already sorted, it says so, and `sortedAt` is set. When the torrent already follows a download of another movie than the code's, a `warning` names that movie and nothing is changed. A pack counts for each of its movies, but not for one that was left out of the sort.
 - `lookup_movie` and adding a movie can differ: a lookup asks the imported r18.dev dump first and then javinizer-go, while adding reads the movie's library folder first and then asks javinizer-go.
 - Errors come back to the assistant as tool errors with a plain message, with server paths removed. The message also names what the error points at, such as the id of the album or tag a name clashes with ("(albumId 12)") or the invalid arguments.
 
@@ -136,7 +141,7 @@ Some things have no tool, so you do them in the web UI:
 | `get_queue_status` | How many downloads are in the queue, and how many are queued, downloading, seeding, completed (waiting to be sorted) and errored. | read |
 | `get_download_history` | Downloads that left the queue (sorted or removed), newest grab first, one page at a time. | read |
 | `get_deleted_movies` | Movies removed from the library, newest first, with the status each had. | read |
-| `list_client_torrents` | Every torrent in qBittorrent, whoever added it, newest first, each with the queue download following it (if any) and the code its name suggests. | read |
+| `list_client_torrents` | Every torrent in qBittorrent, whoever added it, newest first, each with the download following it (if any, in the queue or already sorted) and the code its name suggests. | read |
 | `take_over_torrent` | Take a finished qBittorrent torrent over for a movie, so it shows in the queue and can be sorted. | write |
 
 ### Grabbing releases and removing downloads
