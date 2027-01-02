@@ -25,7 +25,7 @@ internal static class ContractSnapshot
     /// <summary>Objects whose members each stand on their own, so one more changes nothing for a client. A new member of
     /// any other object (a <c>maximum</c>, a <c>requestBody</c>) says something new about what was there already. So does a
     /// new status code: docs/compatibility.md allows one only for a request that wasn't accepted before.</summary>
-    private static readonly HashSet<string> Collections = ["paths", "schemas", "securitySchemes", "properties", "content", "tools", "destructiveTools", "watchHistoryTools", "descendingByDefault"];
+    private static readonly HashSet<string> Collections = ["paths", "schemas", "securitySchemes", "properties", "content", "tools", "destructiveTools", "watchHistoryTools", "prompts", "descendingByDefault"];
 
     /// <summary>Limits on what a request may hold. Raising an upper one, lowering a lower one or dropping either takes
     /// nothing from a client; a new one on something that was there already does.</summary>
@@ -146,7 +146,7 @@ internal static class ContractSnapshot
     {
         if (before is JsonObject old && after is JsonObject now)
         {
-            // Only a request refuses fields it doesn't list, and only an MCP tool's arguments are an input schema.
+            // Only a request refuses fields it doesn't list, and only the arguments of an MCP tool or prompt are an input schema.
             var isInput = now["additionalProperties"] is JsonValue open && open.GetValueKind() == JsonValueKind.False || key == "inputSchema";
             foreach (var name in old.Select(m => m.Key).Union(now.Select(m => m.Key)).Order(StringComparer.Ordinal))
             {

@@ -3,7 +3,7 @@
 Javbuddy follows [Semantic Versioning](https://semver.org/). From 1.0.0 on, this page is the contract: everything under [What SemVer protects](#what-semver-protects) changes only in backward-compatible ways within a major version, and breaking it takes a new major version (2.0.0), listed in the [CHANGELOG](../CHANGELOG.md). Anything under [What it doesn't protect](#what-it-doesnt-protect) can change in any release.
 
 - **Patch** (`1.2.3` → `1.2.4`): fixes only. Nothing you rely on below changes, except to do what this page or the reference docs already said it does.
-- **Minor** (`1.2` → `1.3`): new features, added in a backward-compatible way: new routes, fields, optional parameters, MCP tools, settings, metrics.
+- **Minor** (`1.2` → `1.3`): new features, added in a backward-compatible way: new routes, fields, optional parameters, MCP tools and prompts, settings, metrics.
 - **Major** (`1` → `2`): may break something below, and the CHANGELOG says what and how to adapt.
 
 Before 1.0.0, a breaking change may land in a minor release (`0.15` → `0.16`); the CHANGELOG marks each one **Breaking**.
@@ -12,7 +12,7 @@ A fix that makes Javbuddy do what its documentation already says (refusing a val
 
 ## What SemVer protects
 
-For contributors: the routes and schemas of `/api/v1` (with their values, defaults and limits) and the MCP tools are committed as snapshots, and a test fails when one changes; see [Contract snapshots](../CONTRIBUTING.md#contract-snapshots) for how to accept an addition.
+For contributors: the routes and schemas of `/api/v1` (with their values, defaults and limits) and the MCP tools and prompts are committed as snapshots, and a test fails when one changes; see [Contract snapshots](../CONTRIBUTING.md#contract-snapshots) for how to accept an addition.
 
 ### The JSON API (`/api/v1`)
 
@@ -46,10 +46,11 @@ The OpenAPI document describes the contract; its formatting (property order, sch
 
 ### The MCP server (`/mcp`)
 
-MCP has no version segment in its address, so its surface is covered directly. Saved assistant setups and prompts that name tools keep working within a major version:
+MCP has no version segment in its address, so its surface is covered directly. Saved assistant setups and your own prompts that name tools keep working within a major version:
 
 - **Tool names.** A tool is never renamed or removed within a major version. New tools may be added in a minor release.
 - **Arguments.** Argument names and which ones are required, including a "one of these" rule that only the tool's description states (`move_actor_photo` needs `albumId` or `removeFromAlbum: true`). A new optional argument may be added; a new required one, or making an optional one required, is breaking. Limits (`take` 1-100) are not lowered.
+- **Prompts.** As for tools: a prompt's name, its arguments and which of them are required don't change within a major version, and a new prompt or optional argument may be added. The text a prompt returns may change in any release, and so may its title and descriptions.
 - **Task slugs.** The values `run_task` takes and `list_tasks` returns, as for [the API](#the-json-api-apiv1).
 - **Argument enum values.** The values an argument lists in its input schema's `enum` (spelled as in the REST API). New values may be added; existing ones are not renamed or removed.
 - **Result shapes.** A successful result's `structuredContent` (and the JSON text block that repeats it) follows the tool's output schema and grows only additively, as `/api/v1` responses do, with the same rule for enum values in results.

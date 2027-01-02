@@ -9,6 +9,7 @@ public sealed class ContractSnapshotCompareTests
     private const string Request = """{"schemas":{"Body":{"additionalProperties":false,"properties":{"sort":{"enum":["code"]}}}}}""";
     private const string NullableRequest = """{"schemas":{"Body":{"additionalProperties":false,"properties":{"sort":{"oneOf":[{"enum":["code"],"type":"string"},{"type":"null"}]}}}}}""";
     private const string Limited = """{"tools":{"list":{"inputSchema":{"properties":{"take":{"minimum":1,"maximum":50,"default":25}}}}}}""";
+    private const string Prompt = """{"prompts":{"upload":{"inputSchema":{"required":["folder"],"properties":{"folder":{},"album":{}}}}}}""";
     private const string Route = """{"paths":{"/movies":{"get":{"responses":{"200":{}}}}}}""";
 
     [Theory]
@@ -38,6 +39,11 @@ public sealed class ContractSnapshotCompareTests
     [InlineData(Limited, "25", "30", 1, 0)]
     [InlineData(Limited, "\"take\":{", "\"ids\":{\"maxItems\":10},\"take\":{", 0, 1)]
     [InlineData(Limited, "\"list\":{", "\"find\":{\"inputSchema\":{\"properties\":{\"take\":{\"maximum\":10}}}},\"list\":{", 0, 1)]
+    // Prompts: another one or an optional argument may be added, not a required argument, and none may go.
+    [InlineData(Prompt, "\"upload\":{", "\"other\":{},\"upload\":{", 0, 1)]
+    [InlineData(Prompt, "\"album\":{}", "\"album\":{},\"note\":{}", 0, 1)]
+    [InlineData(Prompt, "[\"folder\"]", "[\"folder\",\"album\"]", 1, 0)]
+    [InlineData(Prompt, ",\"album\":{}", "", 1, 0)]
     // Routes: a method or an optional parameter may be added, not a required parameter, nor a status an accepted request may now get.
     [InlineData(Route, "\"get\":{", "\"post\":{},\"get\":{", 0, 1)]
     [InlineData(Route, "\"200\":{}", "\"200\":{},\"404\":{}", 1, 0)]

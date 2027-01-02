@@ -29,7 +29,7 @@ Some things have no tool, so you do them in the web UI:
 - looking up the movie of a finished download, trying a failed sort again, and taking a sort out of the queue;
 - adding and editing scenes, highlights and apexes;
 - creating, editing and assigning actor tags (the tools can only list them and filter movies and clips by them);
-- uploading files from your computer (the [JSON API](configuration.md#public-api) can upload an actor's photos and portrait, but no pictures of a movie);
+- uploading files from your computer (the [JSON API](configuration.md#public-api) can upload an actor's photos and portrait, but no pictures of a movie; for a folder of photos, there is a [prompt](#the-prompt-for-uploading-photos));
 - deleting a movie's folder, and writing Javbuddy's metadata into a movie's `.nfo` file (the JSON API can do both), or editing that file yourself;
 - changing settings and restoring a backup.
 
@@ -91,6 +91,20 @@ Some things have no tool, so you do them in the web UI:
   - `take_over_torrent` says whether the movie was newly added (`added`). When the torrent was already sorted, it says so, and `sortedAt` is set. When the torrent already follows a download of another movie than the code's, a `warning` names that movie and nothing is changed. A pack counts for each of its movies, but not for one that was left out of the sort.
 - `lookup_movie` and adding a movie can differ: a lookup asks the imported r18.dev dump first and then javinizer-go, while adding reads the movie's library folder first and then asks javinizer-go.
 - Errors come back to the assistant as tool errors with a plain message, with server paths removed. The message also names what the error points at, such as the id of the album or tag a name clashes with ("(albumId 12)") or the invalid arguments.
+
+## The prompt for uploading photos
+
+A prompt is a ready-made request that you start yourself in your assistant's app; the assistant can't start it. The server has one, `upload_actor_photos` ("Upload photos to an actor"), for putting a folder of images and clips from your computer into an actor's gallery. It is always offered, and by itself it changes nothing.
+
+| Argument | Needed | What it is |
+|---|---|---|
+| `actor` | yes | The actor's name. |
+| `folder` | yes | The folder on your computer. Its subfolders are left out. |
+| `album` | no | The album's name. If there is none with that name, the assistant creates it. Without it, the photos go into no album. |
+
+The assistant finds the actor and the album, tells you how many files it found, asks you for `Api__Key` and runs the upload. Afterwards it checks that all photos arrived. If it can't run commands on your computer, it gives you the script to run yourself. A key you type into the chat also goes to the assistant's provider, and it opens the whole JSON API: [set it in your shell instead](configuration.md#uploading-local-photos-from-an-assistant) if you don't want that. Without `Api__Key` on the server, you are sent to the actor's page in the web UI.
+
+In Claude Code, the prompt is `/mcp__javbuddy__upload_actor_photos`, if you named the server `javbuddy`. Not every app shows prompts: Copilot sessions in VS Code don't. [Uploading local photos from an assistant](configuration.md#uploading-local-photos-from-an-assistant) has the details and the script.
 
 ## All tools
 

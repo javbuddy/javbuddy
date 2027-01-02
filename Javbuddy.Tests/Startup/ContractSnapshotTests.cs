@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Javbuddy.Services.Api;
+using Javbuddy.Services.Images;
 using Javbuddy.Services.Mcp;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Startup.Api;
@@ -12,7 +13,7 @@ using ModelContextProtocol.Protocol;
 
 namespace Javbuddy.Tests.Startup;
 
-/// <summary>Holds /api/v1 and the MCP tools to the contract in docs/compatibility.md: a route, parameter, field, tool or
+/// <summary>Holds /api/v1 and the MCP tools and prompts to the contract in docs/compatibility.md: a route, parameter, field, tool, prompt or
 /// argument that is renamed, removed or retyped, and a value, default or limit that changes, fails here. How to accept an intended change is in the failure message
 /// and in CONTRIBUTING.md, "Contract snapshots".</summary>
 public sealed class ContractSnapshotTests(
@@ -78,6 +79,37 @@ public sealed class ContractSnapshotTests(
 
         ContractSnapshot.VerifyPagePart("docs/mcp-tools.md", McpToolsPage.Start, McpToolsPage.End, McpToolsPage.Tables([.. tools]));
     }
+
+    /// <summary>The prompts as the server lists them, without their titles and descriptions. Their arguments are written as a
+    /// tool's are, since the same changes break them: all are text, and a prompt has no schema of its own.</summary>
+    [Fact]
+    public async Task McpPrompts_AreTheCommittedOnes()
+    {
+        await using var client = await factory.ConnectMcpAsync();
+        var prompts = await client.ListPromptsAsync(cancellationToken: CancellationToken.None);
+
+        ContractSnapshot.Verify("mcp-prompts.json", new JsonObject
+        {
+            ["prompts"] = new JsonObject(prompts.Select(p => KeyValuePair.Create(p.Name, (JsonNode?)new JsonObject
+            {
+                ["inputSchema"] = new JsonObject
+                {
+                    ["properties"] = new JsonObject(p.ProtocolPrompt.Arguments!.Select(a => KeyValuePair.Create(a.Name, (JsonNode?)new JsonObject { ["type"] = "string" }))),
+                    ["required"] = new JsonArray([.. p.ProtocolPrompt.Arguments!.Where(a => a.Required == true).Select(a => (JsonNode)a.Name)]),
+                },
+            }))),
+        });
+    }
+
+    /// <summary>The script in docs/configuration.md is the one the prompt gives, with the default limits. Rewriting the page
+    /// needs the same command as the snapshots.</summary>
+    [Fact]
+    public void UploadScriptInTheDocs_IsThePromptsOwn() =>
+        ContractSnapshot.VerifyPagePart(
+            "docs/configuration.md",
+            "<!-- upload-script:start (made from the code, see \"Contract snapshots\" in CONTRIBUTING.md; don't edit by hand) -->",
+            "<!-- upload-script:end -->",
+            $"```bash\n{ActorPhotoUploadScript.Render("https://<host>", ImageUploadSettings.Default)}\n```");
 
     /// <summary>What the two schemas can't say, read from the code that decides it: which way each sort goes when
     /// <c>desc</c> is left out, and the limits that belong to no parameter, field or argument.</summary>

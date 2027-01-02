@@ -435,7 +435,7 @@ This adds it for the current project only; with `--scope user` you have it in al
 - The tools read the library and make the same everyday changes as the JSON API, through the same services. None of them deletes a movie's files from the media library. Only `sort_download`, which is off by default, puts videos there, with the `.nfo` javinizer-go writes; no other tool writes an `.nfo` file itself. There's no tool to delete a movie's folder, to rename an actor in `.nfo` files when merging, or to sync or push `.nfo` files; those stay in the JSON API, for a person to decide on. That holds on the server only with `Mcp__Key` set: otherwise the assistant's key is `Api__Key`, which opens those routes too.
 - **`.nfo` files** are only written by Javbuddy itself, in the background, apart from `sort_download`, which has the movie's `.nfo` written with its files whatever the setting below says. Javbuddy writes them as far as **Resolve .nfo drift automatically** on **Settings > Metadata > Local Library** (`Nfo__AutoResolveDrift`, see [.nfo files](#nfo-files)) allows. With **Never**, the default, nothing any other tool does reaches an `.nfo`. With **Always**, what an assistant changes in a movie you have can reach its existing `.nfo`, but not all of it, and not always at once: a renamed or merged actor only gets there with the next Library Rescan, and a cleared field or an actor taken out of the cast stays in the file. With **On import**, Javbuddy only writes back to an `.nfo` it has just taken a movie's metadata from, which `rescan_movie`, adding a movie that already has a folder, and the Library Rescan task can lead to. [What Javbuddy writes](local-library-format.md#what-javbuddy-writes) has the details.
 - Adding an actor (`add_actor`) is on by default. It takes only a name and looks nothing up online. As when you add one in the web UI, the movies that credit the name are linked, and their cast in Javbuddy then shows it family name first. Deleting the actor again is off unless `Mcp__AllowDestructive` is `true`.
-- Setting an actor's portrait (`set_actor_portrait`) is on by default and replaces any portrait uploaded before, so it's marked destructive. MCP can't send files, so a new photo or portrait always comes from a URL; uploading a file stays in the JSON API and the web UI (see [Uploading local photos](#uploading-local-photos-from-an-assistant)).
+- Setting an actor's portrait (`set_actor_portrait`) is on by default and replaces any portrait uploaded before, so it's marked destructive. MCP can't send files, so a new photo or portrait always comes from a URL; uploading a file stays in the JSON API and the web UI, and a prompt helps you with it (see [Uploading local photos](#uploading-local-photos-from-an-assistant)).
 - Deleting a movie, actor or tag, ignoring tags, merging actors or tags, deleting an actor's photos or albums or their uploaded portrait, grabbing a release, sorting a download and removing one are off unless `Mcp__AllowDestructive` is `true`; deleting a movie keeps its folder, and removing a download never deletes its files. Sorting one can: see below. A metadata edit made through MCP doesn't create an `.nfo` in a folder that has none, unlike the editor and the JSON API.
 - What was watched stays with Javbuddy unless `Mcp__AllowWatchHistory` is `true`; then it goes to the assistant and its provider, like everything else the tools return. This setting too only limits the MCP tools: an assistant that can reach the web UI, which has no login, can open **System > Statistics** there.
 - The tools that overwrite or remove what is stored are marked destructive too, so an assistant's app may ask you before it uses them: `update_movie_metadata`, `apply_movie_metadata`, `bulk_update_movies`, `untag_movie`, `unlink_actor`, `update_actor`, `remove_actor_alias`, `update_tag` and `remove_tag_rule`. They are on by default, and there's no undo.
@@ -452,18 +452,101 @@ This adds it for the current project only; with `--scope user` you have it in al
 
 #### Uploading local photos from an assistant
 
-The server can't read files on the assistant's machine, and no MCP tool uploads files, so a folder of images goes into an actor's photo album from the web UI (the actor's page) or through the JSON API's multipart route. That route needs `Api__Key`, which you hold, not the assistant: it refuses `Mcp__Key`. The `add_actor_photo` tool tells the assistant to leave the upload to you rather than use a key from its MCP configuration on the JSON API. For example, in bash (`ACTOR` and `ALBUM` are ids from `get_actor_photos` and `create_actor_album`; leave `ALBUM` unset for no album):
+The server can't read files on the assistant's machine, and no MCP tool uploads files. A folder of images goes into an actor's gallery from the actor's page in the web UI, or through the JSON API's multipart route. That route needs `Api__Key`: it refuses `Mcp__Key`. On its own, the assistant leaves the upload to you: the `add_actor_photo` tool tells it not to use a key from its MCP configuration on the JSON API.
+
+**With the prompt.** The MCP server has a prompt for this, `upload_actor_photos` ("Upload photos to an actor"). You start it yourself in your assistant's app. It takes the actor's name (`actor`), the folder on your computer (`folder`) and, if you want one, the name of an album (`album`). The assistant then finds the actor, finds or creates the album, counts the files and asks you for `Api__Key`. With your answer it runs the script below, filled in with your server's address and limits, and checks that all photos arrived. If it can't run commands on the computer with the folder, it doesn't ask for the key and gives you the script to run yourself. While `Api__Key` isn't set, the JSON API is off, and the assistant sends you to the actor's page instead.
+
+Think about the key before you type it into the chat. `Api__Key` opens the whole JSON API, including deleting movie folders, whatever `Mcp__AllowDestructive` says. The chat keeps it, and the assistant's provider gets it. The assistant is told to use it only for this upload and never to save or repeat it, but Javbuddy can't make sure of that. Two ways around it:
+
+- Set the key in the terminal before you start the assistant there: `read -rs JAVBUDDY_API_KEY && export JAVBUDDY_API_KEY`. The assistant then uses that one and only asks whether to go ahead. The key stays out of the chat, but every command the assistant runs in that session can read it.
+- Tell the assistant to give you the script, and run it yourself.
+
+If a key should no longer be used, set a new `Api__Key` and restart Javbuddy.
+
+Not every app shows the prompts of an MCP server:
+
+- **Claude Code**: type `/` and choose `javbuddy:upload_actor_photos`, or type `/mcp__javbuddy__upload_actor_photos` with the values after it, in the order actor, folder, album (`javbuddy` is the name you gave the server). Claude Code separates them at spaces, and its [documentation](https://code.claude.com/docs/en/mcp#use-mcp-prompts-as-commands) doesn't say how to write a value that has one. If the assistant gets them mixed up, tell it the right ones.
+- **VS Code**: Copilot sessions, which the configuration above is for, [don't offer them](https://code.visualstudio.com/api/extension-guides/ai/mcp#prompts). Sessions with the deprecated Local harness do, as `/mcp.javbuddy.upload_actor_photos`.
+- **Other clients**: look for "prompts" in the client's documentation.
+
+**Without it.** Put the actor's id, the album's id (from `get_actor_photos` or `create_actor_album`; nothing between the quotes for no album) and the folder into the first three values, and your address into `url`. Keep the single quotes, and write a `'` in the folder's path as `'\''`. Change all three limits if you changed `ImageUpload__MaxBatchFiles` or `ImageUpload__MaxSizeMb`; the last paragraph says how large a whole request can be. Then save the script as a file and run it with bash. It needs curl 7.76 or newer.
+
+<!-- upload-script:start (made from the code, see "Contract snapshots" in CONTRIBUTING.md; don't edit by hand) -->
 
 ```bash
-shopt -s nullglob nocaseglob
-files=(./photos/*.{jpg,jpeg,png,webp,gif,mp4,webm})
-[ ${#files[@]} -gt 0 ] || { echo "no images found" >&2; exit 1; }
-args=(); for f in "${files[@]}"; do args+=(-F "files=@$f"); done
-if [ -n "$ALBUM" ]; then args+=(-F "albumId=$ALBUM"); fi
-curl -sS -H "X-Api-Key: $JAVBUDDY_API_KEY" "${args[@]}" "https://<host>/api/v1/actors/$ACTOR/photos"
+#!/usr/bin/env bash
+# Uploads the images and clips of a folder to an actor's gallery. First put Api__Key in this variable of your
+# terminal: read -rs JAVBUDDY_API_KEY && export JAVBUDDY_API_KEY
+actor='ACTOR_ID'
+album='ALBUM_ID' # empty for no album
+folder='FOLDER'
+
+url='https://<host>'
+max_files=500 # files in a request, from ImageUpload__MaxBatchFiles
+max_image=20971520 # bytes of an image, from ImageUpload__MaxSizeMb
+max_request=10486808576 # bytes of a whole request
+
+stop() { printf '%s\n' "$@" >&2; exit 1; }
+
+[ -n "$JAVBUDDY_API_KEY" ] || stop 'JAVBUDDY_API_KEY is not set, or not exported.'
+case $actor in '' | *[!0-9]*) stop "actor must be the actor's id." ;; esac
+case $album in *[!0-9]*) stop "album must be the album's id, or empty." ;; esac
+[ -d "$folder" ] || stop "There is no folder $folder"
+
+shopt -s nullglob nocasematch
+files=() sizes=() left_out=()
+for file in "$folder"/*; do
+  case $file in
+    *.jpg | *.jpeg | *.png | *.webp | *.gif) max=$max_image ;;
+    *.mp4 | *.webm) max=$((max_request - 2048)) ;;
+    *) continue ;;
+  esac
+  [ -f "$file" ] || continue
+  size=0
+  [ ! -r "$file" ] || size=$(($(wc -c < "$file")))
+  if [ "$size" -gt 0 ] && [ "$size" -le "$max" ]; then
+    files+=("$file") sizes+=("$size")
+  else
+    left_out+=("$file")
+  fi
+done
+if [ ${#left_out[@]} -gt 0 ]; then
+  printf 'Left out, because it is empty, unreadable or too large: %s\n' "${left_out[@]}" >&2
+fi
+total=${#files[@]}
+[ "$total" -gt 0 ] || stop 'There is nothing to upload.'
+
+# Each request takes as many files as fit, counting 1 KB for what the form adds to each.
+sent=0 request=0
+while [ "$sent" -lt "$total" ]; do
+  request=$((request + 1)) next=$sent bytes=1024 form=()
+  [ -z "$album" ] || form+=(-F "albumId=$album")
+  while [ "$next" -lt "$total" ] && [ $((next - sent)) -lt "$max_files" ] &&
+    [ $((bytes + sizes[next] + 1024)) -le "$max_request" ]; do
+    path=${files[next]}
+    path=${path//\\/\\\\}
+    path=${path//\"/\\\"}
+    form+=(-F "files=@\"$path\"")
+    bytes=$((bytes + sizes[next] + 1024)) next=$((next + 1))
+  done
+  echo "Request $request: files $((sent + 1)) to $next of $total"
+  answer=$(curl -sS --fail-with-body -w '\nHTTP status %{http_code}' -H "X-Api-Key: $JAVBUDDY_API_KEY" \
+    "${form[@]}" "$url/api/v1/actors/$actor/photos") && [[ $answer == *' 201' ]] || {
+    printf '%s\n' "$answer" >&2
+    [ "$sent" -eq 0 ] || printf '%s\n' "Uploaded before it: $sent files, up to ${files[sent - 1]}" \
+      'Move those out of the folder before you run this again.' >&2
+    stop "Request $request failed. Its files go from ${files[sent]}" "to ${files[next - 1]}" 'Nothing after them was sent.'
+  }
+  sent=$next
+done
+echo "Uploaded $sent files, left out ${#left_out[@]}."
 ```
 
-The gallery's limits apply: images up to `ImageUpload__MaxSizeMb`, at most `ImageUpload__MaxBatchFiles` files a request (split a larger folder), and one refused file refuses the whole request. The whole request can hold at most the batch limit times the image size limit, and never less than 4 GB (with the defaults, about 10 GB), clips included; one over that, or over the free space where the server buffers uploads, is a 413, and so is one with an image over the size limit. Too many files, or a file that isn't an image or clip, is a 422.
+<!-- upload-script:end -->
+
+The script sends the folder's images and clips (`jpg`, `jpeg`, `png`, `webp`, `gif`, `mp4`, `webm`), without subfolders, in as many requests as the limits need. It leaves out images over the size limit and names them. It stops at the first request that fails and says which one; the requests before it are in the gallery already, so don't send those files again. A folder that needs several requests is split in your shell's order, which puts `img10.jpg` before `img2.jpg`: if the order in the album matters, number the files with leading zeros (`img002.jpg`).
+
+The gallery's limits apply: images up to `ImageUpload__MaxSizeMb`, at most `ImageUpload__MaxBatchFiles` files a request, and one refused file refuses the whole request. The whole request can hold at most the batch limit times the image size limit, and never less than 4 GB (with the defaults, about 10 GB), clips included; one over that, or over the free space where the server buffers uploads, is a 413, and so is one with an image over the size limit. Too many files, or a file that isn't an image or clip, is a 422.
 
 ### Path Mapping
 
