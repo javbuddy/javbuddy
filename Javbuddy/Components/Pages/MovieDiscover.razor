@@ -171,7 +171,7 @@
     <KeepFocus>
         <DiscoverSwipe Deck="deck"
                        OnMove="MoveDeck"
-                       OnUndo="deck.Undo"
+                       OnUndo="UndoDeck"
                        FiltersActive="filter.HasActiveFilters"
                        FiltersOpen="filtersOpen"
                        OnToggleFilters="() => filtersOpen = !filtersOpen"
@@ -422,7 +422,17 @@ else
         return ApplyAsync(() => filter.View = view);
     }
 
-    private void MoveDeck(DeckMove move) => SaveDecision(deck.Move(move));
+    private void MoveDeck(DeckMove move)
+    {
+        SaveDecision(deck.Move(move));
+        if (deck.Last is { Move: DeckMove.Dismiss } held) DecisionSaver.HoldDismissal(held.Id);
+    }
+
+    private void UndoDeck()
+    {
+        if (deck.Last is { Move: DeckMove.Dismiss } held) DecisionSaver.ForgetHeldDismissal(held.Id);
+        deck.Undo();
+    }
 
     /// <summary>Saves a decision the deck no longer holds back, without waiting for it.</summary>
     private void SaveDecision(DeckStep? step)

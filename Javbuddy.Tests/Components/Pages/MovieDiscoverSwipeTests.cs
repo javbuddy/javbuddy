@@ -125,6 +125,23 @@ public class MovieDiscoverSwipeTests : BunitContext
     }
 
     [Fact]
+    public async Task AShutdownWithThePageOpen_SavesTheHeldDismissal_UnlessItWasUndone()
+    {
+        Found(View(1), View(2), View(3));
+        var cut = await RenderSwipingAsync();
+        var saver = Services.GetRequiredService<DiscoverDecisionSaver>();
+
+        await PressAsync(cut, "Dismiss");
+        await cut.InvokeAsync(() => cut.Find(".deck-bar .deck-undo").Click());
+        await saver.StopAsync(CancellationToken.None);
+        await discovery.DidNotReceive().DismissCandidateAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+
+        await PressAsync(cut, "Dismiss");
+        await saver.StopAsync(CancellationToken.None);
+        await discovery.Received(1).DismissCandidateAsync(1, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task BackToTheGrid_SavesTheHeldDecision_AndLeavesItOut()
     {
         Found(View(1), View(2));
