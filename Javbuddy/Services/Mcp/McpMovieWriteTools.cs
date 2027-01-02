@@ -134,9 +134,13 @@ public sealed class McpMovieWriteTools(
         {
             return McpToolResults.Error(ApiError.MovieNotFound(movieId));
         }
-        if (await tags.GetByIdAsync(tagId, ct) is null)
+        if (await tags.GetByIdAsync(tagId, ct) is not { } tag)
         {
             return McpToolResults.Error(ApiError.TagNotFound(tagId));
+        }
+        if (tag.IsActorTag)
+        {
+            return McpToolResults.Error(McpResolvers.IsActorTag(tag));
         }
         return movie.MovieTags.Any(t => t.TagId == tagId)
             ? Movie(await ApiMovieWriteOperations.RemoveTagAsync(movieId, tagId, includeClips: false, tags, details, ct))
@@ -231,7 +235,7 @@ public sealed class McpMovieWriteTools(
         if (handoffs.FindOwner<MovieMetadataFetchResult>(fetchId) is not { } movieId)
         {
             return McpToolResults.Error(string.IsNullOrWhiteSpace(fetchId)
-                ? ApiError.Invalid("fetchId", "fetchId is required: the one fetch_movie_metadata returned.")
+                ? ApiError.Invalid("fetchId", ApiMovieWriteOperations.FetchIdRequired)
                 : ApiMovieWriteOperations.FetchGone());
         }
         var outcome = await ApiMovieWriteOperations.ApplyJavinizerAsync(movieId, fetchId, parsed, movies, details, handoffs, ct);
@@ -268,6 +272,10 @@ public sealed class McpMovieWriteTools(
         [Description("Tag ids to take off each movie.")] int[]? removeTagIds = null,
         CancellationToken ct = default)
     {
+        if (await McpResolvers.CheckNoActorTagAsync([.. addTagIds ?? [], .. removeTagIds ?? []], tags, ct) is { } actorTag)
+        {
+            return McpToolResults.Error(actorTag);
+        }
         // The same approved-only rule as tag_movie, for every tag it would add.
         foreach (var tagId in addTagIds?.Distinct() ?? [])
         {

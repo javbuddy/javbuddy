@@ -27,6 +27,7 @@ public sealed record MovieListQuery(
 public static class ApiMovieOperations
 {
     public const int MaxStatusCodes = 500;
+    public static readonly string StatusCodesInvalid = $"codes must hold between 1 and {MaxStatusCodes} codes, none of them null.";
     public const string DefaultSort = "added";
 
     /// <summary>GET /movies/missing without <c>desc</c>: oldest first.</summary>
@@ -43,7 +44,7 @@ public static class ApiMovieOperations
     {
         if (codes is not { Count: > 0 } || codes.Count > MaxStatusCodes || codes.Any(c => c is null))
         {
-            return ApiError.Invalid("codes", $"codes must hold between 1 and {MaxStatusCodes} codes, none of them null.");
+            return ApiError.Invalid("codes", StatusCodesInvalid);
         }
 
         var results = await statuses.GetStatusesAsync(codes, ct);
@@ -251,12 +252,11 @@ public static class ApiMovieOperations
             return ApiOutcome.Ok(ApiMappers.ToMovieLookup(result));
         }
         var unknown = $"r18.dev doesn't know {code.Trim()}, and javinizer-go";
-        var reason = ApiMappers.RedactPaths(outcome.JavinizerError);
         return outcome.Failure switch
         {
-            JavinizerScrapeFailure.NotFound => ApiError.NotFound($"{unknown} found nothing: {reason}"),
+            JavinizerScrapeFailure.NotFound => ApiError.NotFound($"{unknown} found nothing: {ApiMappers.RedactPaths(outcome.JavinizerError)}"),
             JavinizerScrapeFailure.NotConfigured => ApiError.Unavailable($"{unknown} isn't configured."),
-            _ => ApiError.BadGateway($"{unknown} failed: {reason}"),
+            _ => ApiError.BadGatewayAfter($"{unknown} failed: ", outcome.JavinizerError),
         };
     }
 

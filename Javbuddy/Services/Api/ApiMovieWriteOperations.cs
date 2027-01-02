@@ -126,7 +126,7 @@ public static class ApiMovieWriteOperations
             request!.MovieIds!,
             new MovieBulkEdit(request.Status is { } status ? ApiMappers.ToMovieStatus(status) : null, request.IsFavorite, request.AddTagIds, request.RemoveTagIds),
             ct);
-        return outcome.ErrorMessage is { } error ? ApiError.Unprocessable(error) : ApiOutcome.Ok(ApiMappers.ToMovieBulkEditResponse(outcome));
+        return outcome.ErrorMessage is { } error ? ApiError.UnprocessableWithNames(error) : ApiOutcome.Ok(ApiMappers.ToMovieBulkEditResponse(outcome));
     }
 
     public static async Task<ApiOutcome<MovieDetail>> SetStatusAsync(int id, ApiMovieStatus? status, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
@@ -246,7 +246,8 @@ public static class ApiMovieWriteOperations
 
     /// <summary>Runs <paramref name="write"/> on an existing movie and answers the movie afterwards. The movie is checked
     /// first, then <paramref name="secondaryNotFound"/> (an unknown actor or tag the write names), so neither unknown id
-    /// reaches the service as a 422 or a no-op.</summary>
+    /// reaches the service as a 422 or a no-op. The writes are cast, tag and review changes, which refuse in Javbuddy's own
+    /// words (<see cref="ApiError.RefusedWithNames"/>).</summary>
     private static async Task<ApiOutcome<MovieDetail>> WriteAsync(
         int id,
         IMovieDetailQueryService details,
@@ -263,7 +264,7 @@ public static class ApiMovieWriteOperations
             return notFound;
         }
         var result = await write();
-        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, ct) : ApiError.Refused(result);
+        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, ct) : ApiError.RefusedWithNames(result);
     }
 
     private static Func<Task<ApiError?>> ActorExists(int actorId, IActorService actors, CancellationToken ct) =>
@@ -318,7 +319,7 @@ public static class ApiMovieWriteOperations
             {
                 JavinizerScrapeFailure.NotConfigured => ApiError.Unavailable("javinizer-go isn't configured."),
                 JavinizerScrapeFailure.NotFound => ApiError.Unprocessable(fetched.ErrorMessage),
-                _ => ApiError.BadGateway(ApiMappers.RedactPaths(fetched.ErrorMessage) ?? "javinizer-go returned no metadata."),
+                _ => ApiError.BadGateway(fetched.ErrorMessage ?? "javinizer-go returned no metadata."),
             };
         }
 
@@ -326,9 +327,12 @@ public static class ApiMovieWriteOperations
         return ApiOutcome.Ok(ApiMappers.ToJavinizerFetch(handoff, MovieMetadataFetchDiff.Build(movie, scraped, fetched.Actresses, fetched.IsShortened)));
     }
 
+    public const string FetchIdRequired = "fetchId is required: the one /metadata/javinizer/fetch returned.";
+
+    public const string FetchGoneMessage = "That fetchId is unknown, expired (a fetch is kept for 30 minutes) or another movie's. Fetch again.";
+
     /// <summary>The error for a fetch id that's unknown, expired or another movie's.</summary>
-    public static ApiError FetchGone() =>
-        ApiError.Gone("That fetchId is unknown, expired (a fetch is kept for 30 minutes) or another movie's. Fetch again.");
+    public static ApiError FetchGone() => ApiError.Gone(FetchGoneMessage);
 
     /// <summary>Applies <paramref name="fields"/> from the javinizer-go fetch held under <paramref name="fetchId"/> for
     /// movie <paramref name="id"/>, and answers the movie afterwards. At least one field is required.</summary>
@@ -344,7 +348,7 @@ public static class ApiMovieWriteOperations
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(fetchId))
         {
-            errors["fetchId"] = ["fetchId is required: the one /metadata/javinizer/fetch returned."];
+            errors["fetchId"] = [FetchIdRequired];
         }
         if (fields is not { Count: > 0 } || fields.Any(f => !Enum.IsDefined(f)))
         {

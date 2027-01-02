@@ -10,8 +10,9 @@ namespace Javbuddy.Services.Mcp;
 /// <summary>Builds the tools' results: the contract record as structured content (serialized with the options the SDK
 /// derives each tool's output schema from, so the two agree) plus two text blocks: a one-line summary first, then the same compact JSON for clients that forward only
 /// <c>content</c> to the model (the MCP spec's fallback for structured content); or, for an
-/// <see cref="ApiError"/>, a tool error whose text says what went wrong, with no server path in it, and names what the
-/// error points at (the id a conflict names, the arguments that were invalid), also given as structured content.</summary>
+/// <see cref="ApiError"/>, a tool error whose text says what went wrong in the tool's own terms
+/// (<see cref="McpErrorWording"/>) and names what the error points at (the id a conflict names, the arguments that were
+/// invalid).</summary>
 public static class McpToolResults
 {
     public static JsonSerializerOptions SerializerOptions => McpJsonUtilities.DefaultOptions;
@@ -35,31 +36,32 @@ public static class McpToolResults
     }
 
     /// <summary>A tool error: "Kind: message", then what it points at in parentheses: each extension the REST problem
-    /// carries with a single value ("(albumId 12)") and the invalid arguments' names ("(arguments: take)"). Text only, with no
+    /// carries with a single value ("(albumId 12)") and the invalid arguments' names ("(arguments: take)"), on one line
+    /// without control characters. Server paths aren't replaced here but where the <see cref="ApiError"/> is built, so a
+    /// name with slashes in it is shown as it is. Text only, with no
     /// <c>structuredContent</c>: the tool's output schema describes its successful result, and the MCP spec asks
     /// structured content to conform to it, which some clients check on an error result too.</summary>
     public static CallToolResult Error(ApiError error)
     {
-        var message = ApiMappers.RedactPaths(error.Message) ?? "";
+        var (message, arguments) = McpErrorWording.For(error);
         var extensions = error.Extensions?
             // Lists (a queue removal's ids) are for REST clients; their message names them.
             .Where(e => e.Value is string or IFormattable)
-            .ToDictionary(e => e.Key, e => e.Value is string text ? (object?)ApiMappers.RedactPaths(text) : e.Value);
-        var fields = error.FieldErrors?.Keys.Where(k => !string.IsNullOrEmpty(k)).ToList();
+            .ToList();
         var details = new List<string>();
         if (extensions is { Count: > 0 })
         {
             details.Add(string.Join(", ", extensions.Select(e => $"{e.Key} {Convert.ToString(e.Value, CultureInfo.InvariantCulture)}")));
         }
-        if (fields is { Count: > 0 })
+        if (arguments.Count > 0)
         {
-            details.Add($"arguments: {string.Join(", ", fields)}");
+            details.Add($"arguments: {string.Join(", ", arguments)}");
         }
         var text = $"{Label(error.Kind)}: {message}{(details.Count > 0 ? $" ({string.Join("; ", details)})" : "")}";
         return new()
         {
             IsError = true,
-            Content = [new TextContentBlock { Text = text }],
+            Content = [new TextContentBlock { Text = OneLine(text) }],
         };
     }
 
@@ -70,6 +72,19 @@ public static class McpToolResults
     /// <summary>A page as <see cref="Ok{T}"/>, summarized as "n of total <paramref name="what"/>".</summary>
     public static CallToolResult FromPage<T>(ApiOutcome<Page<T>> outcome, string what) =>
         From(outcome, page => $"{page.Items.Count} of {page.Total} {what} (from {page.Skip}).");
+
+    /// <summary>The text with each control character, line break and invisible character that changes the reading
+    /// direction as a space: names and codes in an error are the caller's or a website's.</summary>
+    private static string OneLine(string text) => string.Create(text.Length, text, static (span, source) =>
+    {
+        for (var i = 0; i < source.Length; i++)
+        {
+            span[i] = IsUnwanted(source[i]) ? ' ' : source[i];
+        }
+    });
+
+    private static bool IsUnwanted(char c) =>
+        char.IsControl(c) || c is '\u2028' or '\u2029' or '\u061C' or '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
 
     public static string Label(ApiErrorKind kind) => kind switch
     {

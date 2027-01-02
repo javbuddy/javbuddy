@@ -109,7 +109,7 @@ public static class ApiActorOperations
         var result = await actors.RefreshMetadataAsync(id, ct);
         if (result.Blocked)
         {
-            return ApiError.BadGateway(ApiMappers.RedactPaths(result.ErrorMessage) ?? "A metadata source refused the request.");
+            return ApiError.BadGateway(result.ErrorMessage ?? "A metadata source refused the request.");
         }
         if (!result.Success)
         {
@@ -125,7 +125,7 @@ public static class ApiActorOperations
     public static ApiError Refused(ActorOperationResult result) =>
         result.DuplicateOfId is { } existingId
             ? ApiError.Conflict(result.ErrorMessage ?? "Another actor has that name.", new Dictionary<string, object?> { ["actorId"] = existingId })
-            : ApiError.Refused(new OperationResult(false, result.ErrorMessage) { IsConflict = result.IsConflict });
+            : ApiError.RefusedWithNames(new OperationResult(false, result.ErrorMessage) { IsConflict = result.IsConflict });
 
     /// <summary><see cref="Refused"/>, or not found when one of <paramref name="ids"/> was deleted or merged away while the
     /// request waited for another edit.</summary>

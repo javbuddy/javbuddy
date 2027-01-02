@@ -58,6 +58,9 @@ public static class ActorAliasClashes
     public static IReadOnlyList<string> OwnNames(string firstName, string? lastName) =>
         [ActorDisplayName.Format(firstName, lastName), ActorDisplayName.WesternOrder(firstName, lastName)];
 
+    /// <summary>How a refused alias ends. The MCP tools name their own tool instead (McpErrorWording).</summary>
+    public const string UseMergeTool = "If these are the same person, use the Merge tool instead.";
+
     /// <summary>Why an actor can't be given a name another one has.</summary>
     public static string RefuseOwnName(ActorAliasClash clash) => clash.IsPrimaryName
         ? $"\"{clash.Name}\" is already a name of actor \"{clash.ActorName}\"."

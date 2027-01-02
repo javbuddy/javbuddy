@@ -13,6 +13,10 @@ public static partial class ApiMappers
 {
     public const int MaxManualTitleLength = 300;
 
+    // The PATCH bodies' errors that offer null. The MCP tools word them differently (McpErrorWording).
+    public const string ReleaseDateInvalid = "releaseDate must be a date (\"2024-05-01\") or null.";
+    public static readonly string VrTypeInvalid = $"vrType must be null (flat video) or one of: {string.Join(", ", VrFormat.All)}.";
+
     public static MovieBulkEditResponse ToMovieBulkEditResponse(MovieBulkEditOutcome outcome) =>
         new([.. outcome.Results.Select(r => new MovieBulkEditItem(r.MovieId, r.Success, RedactPaths(r.ErrorMessage)))]);
 
@@ -151,7 +155,7 @@ public static partial class ApiMappers
                     }
                     else
                     {
-                        errors[name] = ["releaseDate must be a date (\"2024-05-01\") or null."];
+                        errors[name] = [ReleaseDateInvalid];
                     }
                     break;
                 case "contenttype":
@@ -199,7 +203,7 @@ public static partial class ApiMappers
                     }
                     else
                     {
-                        errors[name] = [$"vrType must be null (flat video) or one of: {string.Join(", ", VrFormat.All)}."];
+                        errors[name] = [VrTypeInvalid];
                     }
                     break;
                 case "contenttype":

@@ -32,13 +32,15 @@ public static partial class ApiMappers
 
     public static DateTime? Utc(DateTime? value) => value is { } v ? Utc(v) : null;
 
+    /// <summary>An integration's message can hold what it answered or why it couldn't be reached, so any path in it is
+    /// replaced.</summary>
     public static SystemStatus ToSystemStatus(string version, DateTime startedAt, SystemHealthReport report, IEnumerable<SubServiceHealth> integrations) =>
         new(
             version,
             Utc(startedAt),
             new MigrationStatus(report.AppliedMigrations, report.PendingMigrations ?? []),
             report.Messages,
-            [.. integrations.Select(i => new IntegrationHealth(i.Name, i.Configured, i.Configured && i.Success, i.Message, i.Url, i.Version))]);
+            [.. integrations.Select(i => new IntegrationHealth(i.Name, i.Configured, i.Configured && i.Success, RedactPaths(i.Message)!, i.Url, i.Version))]);
 
     public static TaskList ToTaskList(ScheduledTaskOverview overview, ApiTaskSlugs slugs) =>
         new([.. overview.Rows.Select(row => ToTaskItem(row, slugs.SlugOf(row.Name)))],

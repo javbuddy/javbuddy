@@ -4,13 +4,20 @@ namespace Javbuddy.Services.Api;
 
 public sealed record ApiHandoff(string Id, DateTimeOffset ExpiresAt);
 
-/// <summary>An entry taken out of <see cref="ApiHandoffCache"/> by <see cref="ApiHandoffCache.Claim{T}"/>.
-/// <see cref="Restore"/> puts it back under its id with its original expiry.</summary>
-public sealed class HandoffClaim<T>(T value, Action restore) where T : class
+/// <summary>What became of an entry's claim: its holder is still at it, acted on the entry, or can't say whether it
+/// did.</summary>
+public enum HandoffClaimState { Running, Used, Unknown }
+
+/// <summary>An entry taken out of <see cref="ApiHandoffCache"/> by <see cref="ApiHandoffCache.Claim{T}"/>. It is
+/// <see cref="HandoffClaimState.Running"/> until <see cref="End"/> or <see cref="Restore"/>, which puts it back under its id
+/// with its original expiry.</summary>
+public sealed class HandoffClaim<T>(T value, Action<HandoffClaimState?> end) where T : class
 {
     public T Value { get; } = value;
 
-    public void Restore() => restore();
+    public void End(HandoffClaimState state) => end(state);
+
+    public void Restore() => end(null);
 }
 
 /// <summary>Holds a large result one API call produced (a javinizer-go scrape, say) for a later call to act on, so the
@@ -67,6 +74,10 @@ public sealed class ApiHandoffCache(TimeProvider timeProvider)
     private readonly Lock gate = new();
     private readonly Dictionary<Type, Store> stores = [];
 
+    // The claimed entries with the claim's state as their value, each until it would have expired: a used id can then be
+    // told from an expired one.
+    private readonly Dictionary<Type, Store> claimed = [];
+
     /// <summary>Stores <paramref name="value"/> for <paramref name="ownerId"/> and returns its new id (32 random hex
     /// characters) and when it expires.</summary>
     public ApiHandoff Add<T>(int ownerId, T value) where T : class
@@ -118,8 +129,8 @@ public sealed class ApiHandoffCache(TimeProvider timeProvider)
 
     /// <summary>Takes the entry stored under <paramref name="id"/> for <paramref name="ownerId"/> out of the cache in one
     /// step, or null when <see cref="Find{T}"/> would find nothing. Of two concurrent calls with the same id only one
-    /// gets the claim. The holder acts on <see cref="HandoffClaim{T}.Value"/> and, if the action cleanly didn't happen,
-    /// <see cref="HandoffClaim{T}.Restore"/>s the entry so the id can be retried.</summary>
+    /// gets the claim. The holder acts on <see cref="HandoffClaim{T}.Value"/> and then ends the claim; if the action cleanly
+    /// didn't happen, it <see cref="HandoffClaim{T}.Restore"/>s the entry instead, so the id can be retried.</summary>
     public HandoffClaim<T>? Claim<T>(string? id, int ownerId) where T : class
     {
         lock (gate)
@@ -129,10 +140,17 @@ public sealed class ApiHandoffCache(TimeProvider timeProvider)
                 return null;
             }
             StoreFor<T>().Remove(entry.Id);
-            return new HandoffClaim<T>((T)entry.Value, () =>
+            StoreFor<T>(claimed).Add(entry with { Value = HandoffClaimState.Running });
+            return new HandoffClaim<T>((T)entry.Value, state =>
             {
                 lock (gate)
                 {
+                    StoreFor<T>(claimed).Remove(entry.Id);
+                    if (state is { } ended)
+                    {
+                        StoreFor<T>(claimed).Add(entry with { Value = ended });
+                        return;
+                    }
                     var store = StoreFor<T>();
                     if (timeProvider.GetUtcNow() < entry.ExpiresAt && store.Find(entry.Id) is null)
                     {
@@ -140,6 +158,19 @@ public sealed class ApiHandoffCache(TimeProvider timeProvider)
                     }
                 }
             });
+        }
+    }
+
+    /// <summary>The state of the claim on the entry stored under <paramref name="id"/>, for any owner. Known only until the
+    /// entry would have expired; after that, for an id never stored, and when it wasn't claimed or was restored,
+    /// null.</summary>
+    public HandoffClaimState? FindClaim<T>(string? id) where T : class
+    {
+        lock (gate)
+        {
+            return !string.IsNullOrWhiteSpace(id) && StoreFor<T>(claimed).Find(id.Trim()) is { } entry && timeProvider.GetUtcNow() < entry.ExpiresAt
+                ? (HandoffClaimState)entry.Value
+                : null;
         }
     }
 
@@ -172,14 +203,19 @@ public sealed class ApiHandoffCache(TimeProvider timeProvider)
         if (prune)
         {
             var now = timeProvider.GetUtcNow();
-            foreach (var each in stores.Values)
+            foreach (var each in stores.Values.Concat(claimed.Values))
             {
                 each.RemoveWhere(e => now >= e.ExpiresAt);
             }
         }
-        if (!stores.TryGetValue(typeof(T), out var store))
+        return StoreFor<T>(stores);
+    }
+
+    private static Store StoreFor<T>(Dictionary<Type, Store> byType)
+    {
+        if (!byType.TryGetValue(typeof(T), out var store))
         {
-            stores[typeof(T)] = store = new Store();
+            byType[typeof(T)] = store = new Store();
         }
         return store;
     }

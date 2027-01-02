@@ -321,7 +321,8 @@ public sealed class MovieRescanService(
             }
             if (libraryUnreachable)
             {
-                var reason = unreadableFolder is null ? $"a library folder isn't reachable ({UnreachableFolders.Reason})" : $"the library folder {unreadableFolder} couldn't be read";
+                // In quotes, so that the API can replace all of a path with spaces in it (RedactPaths).
+                var reason = unreadableFolder is null ? $"a library folder isn't reachable ({UnreachableFolders.Reason})" : $"the library folder \"{unreadableFolder}\" couldn't be read";
                 message += $" The movie stays Got, although its files weren't found: {reason}. If you deleted the files, use Mark as Wanted.";
             }
             if (nfoReadError is not null)

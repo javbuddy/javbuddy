@@ -111,10 +111,16 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
     public async Task<CallToolResult> CreateTag(
         [Description("The tag's name, without its parent's.")] string name,
         [Description("The parent tag's id, to make it a subtag.")] int? parentTagId = null,
-        CancellationToken ct = default) =>
-        McpToolResults.From(
+        CancellationToken ct = default)
+    {
+        if (await McpResolvers.CheckNoActorTagAsync(parentTagId is { } parent ? [parent] : [], tags, ct) is { } actorTag)
+        {
+            return McpToolResults.Error(actorTag);
+        }
+        return McpToolResults.From(
             await ApiTagOperations.CreateAsync(name, parentTagId, tags, ct),
             t => $"Created {TagSummary(t)}{TagOperationResult.CreatedNotes(t.IgnoreLifted ?? false, t.Warning)}");
+    }
 
     [McpServerTool(Name = "update_tag", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagItem))]
@@ -126,6 +132,10 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
         [Description("true makes it a top-level tag (not with parentTagId).")] bool? topLevel = null,
         CancellationToken ct = default)
     {
+        if (await McpResolvers.CheckNoActorTagAsync(parentTagId is { } parent ? [tagId, parent] : [tagId], tags, ct) is { } actorTag)
+        {
+            return McpToolResults.Error(actorTag);
+        }
         if (await tags.GetTagItemAsync(tagId, ct) is not { } current)
         {
             return McpToolResults.Error(ApiError.TagNotFound(tagId));

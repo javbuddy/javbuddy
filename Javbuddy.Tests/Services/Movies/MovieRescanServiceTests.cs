@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Api;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
@@ -496,6 +497,7 @@ public class MovieRescanServiceTests
     [InlineData("Studio/ABC-123", "Studio", "Studio/ABC-123", false)]
     [InlineData("Studio/ABC-123", "Studio", "Studio", true)]
     [InlineData("Studio/ABC-123", "", "Studio", true)]
+    [InlineData("My Studio/ABC-123", "My Studio", "My Studio", true)]
     public async Task RescanAsync_FolderCannotBeRead_LeavesTheMovieAlone_AndSaysSo(string onDisk, string recordedGroup, string restricted, bool filesNotFound)
     {
         if (!RestrictedFolder.Applies) return;
@@ -523,6 +525,9 @@ public class MovieRescanServiceTests
 
         Assert.Contains("couldn't be read", result.Message);
         Assert.DoesNotContain("missing, or empty", result.Message);
+        // Over the API and MCP no part of a folder is shown, also of one with spaces.
+        Assert.DoesNotContain(library.Path, ApiMappers.ToMovieRescan(movieId, result).Message);
+        Assert.DoesNotContain("Studio", ApiMappers.ToMovieRescan(movieId, result).Message);
         Assert.Equal(filesNotFound, result.Message!.Contains("Mark as Wanted", StringComparison.Ordinal));
         Assert.True(result.LibraryUnreachable);
         await using var db = await factory.CreateDbContextAsync();

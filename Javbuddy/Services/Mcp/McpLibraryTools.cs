@@ -47,7 +47,7 @@ public sealed class McpLibraryTools(
         [Description("The actor's name, instead of actorId.")] string? name = null,
         CancellationToken ct = default)
     {
-        var actor = await McpResolvers.ResolveActorAsync(actorId, name, actors, ct);
+        var actor = await McpResolvers.ResolveActorAsync(actorId, name, "name", actors, ct);
         if (!actor.IsSuccess) return McpToolResults.Error(actor.Error);
         return McpToolResults.From(
             await ApiActorOperations.GetDetailAsync(actor.Value.Id, actors, ct),
@@ -92,10 +92,17 @@ public sealed class McpLibraryTools(
     [Description("Approve up to 500 tags at once, so they're no longer awaiting review. Counts only those that were. Every id must name a tag list_tags lists, or nothing is approved. (Ignoring tags is ignore_tags, offered only when destructive tools are allowed.)")]
     public async Task<CallToolResult> ApproveTags(
         [Description("The tags' ids (1-500).")] int[] tagIds,
-        CancellationToken ct = default) =>
-        McpToolResults.From(
+        CancellationToken ct = default)
+    {
+        // A list that is too long is refused below, before anything is looked up.
+        if (tagIds.Length <= MaxBulkTags && await McpResolvers.CheckNoActorTagAsync(tagIds, tags, ct) is { } actorTag)
+        {
+            return McpToolResults.Error(actorTag);
+        }
+        return McpToolResults.From(
             await ApiTagOperations.ApproveManyAsync(tagIds, MaxBulkTags, tags, ct),
             r => $"{r.Updated} tags approved.");
+    }
 
     [McpServerTool(Name = "browse_catalog", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<CatalogRelease>))]

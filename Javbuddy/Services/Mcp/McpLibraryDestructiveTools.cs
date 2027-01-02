@@ -53,18 +53,31 @@ public sealed class McpLibraryDestructiveTools(
     [Description("Delete a tag, as Delete on the Tags page does: it comes off every movie and scene (their genres are updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always). Metadata naming it can add it again; to stop that, ignore it with ignore_tags instead. A tag with subtags is refused.")]
     public async Task<CallToolResult> DeleteTag(
         [Description("The tag's id (id in list_tags).")] int tagId,
-        CancellationToken ct = default) =>
-        Deleted(await ApiTagOperations.DeleteAsync(tagId, tags, ct), "tag", tagId, label => $"Deleted the tag {label} (id {tagId}).");
+        CancellationToken ct = default)
+    {
+        if (await McpResolvers.CheckNoActorTagAsync([tagId], tags, ct) is { } actorTag)
+        {
+            return McpToolResults.Error(actorTag);
+        }
+        return Deleted(await ApiTagOperations.DeleteAsync(tagId, tags, ct), "tag", tagId, label => $"Deleted the tag {label} (id {tagId}).");
+    }
 
     [McpServerTool(Name = "ignore_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
     [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene (their genres are updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always), and metadata naming it no longer adds it. A tag with subtags is skipped and not counted, and every id must name a tag list_tags lists, or nothing is ignored. Returns how many were ignored.")]
     public async Task<CallToolResult> IgnoreTags(
         [Description("The tags' ids (1-500).")] int[] tagIds,
-        CancellationToken ct = default) =>
-        McpToolResults.From(
+        CancellationToken ct = default)
+    {
+        // A list that is too long is refused below, before anything is looked up.
+        if (tagIds.Length <= McpLibraryTools.MaxBulkTags && await McpResolvers.CheckNoActorTagAsync(tagIds, tags, ct) is { } actorTag)
+        {
+            return McpToolResults.Error(actorTag);
+        }
+        return McpToolResults.From(
             await ApiTagOperations.IgnoreManyAsync(tagIds, McpLibraryTools.MaxBulkTags, tags, ct),
             r => $"{r.Updated} tags ignored.");
+    }
 
     [McpServerTool(Name = "merge_actors", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
@@ -87,10 +100,10 @@ public sealed class McpLibraryDestructiveTools(
         [Description("true also makes metadata naming a merged tag add the target from now on (default false).")] bool? createReplacementRule = null,
         CancellationToken ct = default)
     {
-        // Checked here so the error names this tool's sourceTagIds, not the REST route's tagIds.
-        if (sourceTagIds is not { Length: > 0 } || sourceTagIds.Length > MaxMergeTags)
+        // A list that is too long is refused below, before anything is looked up.
+        if (sourceTagIds.Length <= MaxMergeTags && await McpResolvers.CheckNoActorTagAsync([.. sourceTagIds, targetTagId], tags, ct) is { } actorTag)
         {
-            return McpToolResults.Error(ApiError.Invalid("sourceTagIds", $"sourceTagIds must hold between 1 and {MaxMergeTags} ids."));
+            return McpToolResults.Error(actorTag);
         }
         return McpToolResults.From(
             await ApiTagOperations.MergeManyAsync(sourceTagIds, targetTagId, createReplacementRule ?? ApiTagOperations.CreateReplacementRuleByDefault, MaxMergeTags, tags, ct),
