@@ -35,10 +35,10 @@ public sealed class McpDownloadTools(
 
     [McpServerTool(Name = "search_releases", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpReleaseSearch))]
-    [Description("Search Prowlarr for a tracked movie's releases: the 50 with the most seeders, most first. total is how many Prowlarr found. movieStatus and activeDownloadIds (ids in get_download_queue) say whether the movie is owned or downloading already. matchesMovie says whether the code in a release's title (parsedCode, the first one) is the movie's; null: no code found. resolution is the one the title names. Each release has a releaseId that grabs it (grab_release, when enabled) for 30 minutes, or until the movie is searched again: a new search replaces its releaseIds. Starts nothing.")]
+    [Description("Search Prowlarr for a tracked movie's releases (send movieId or code): the 50 with the most seeders, most first. total is how many Prowlarr found. movieStatus and activeDownloadIds (ids in get_download_queue) say whether the movie is owned or downloading already. matchesMovie says whether the code in a release's title (parsedCode, the first one) is the movie's; null: no code found. resolution is the one the title names. Each release has a releaseId that grabs it (grab_release, when enabled) for 30 minutes, or until the movie is searched again: a new search replaces its releaseIds. Starts nothing.")]
     public async Task<CallToolResult> SearchReleases(
-        [Description("The movie's id (id in movie results). Send this or code.")] int? movieId = null,
-        [Description("The movie's code, matched ignoring case, hyphens, zero-padding and distributor prefixes. Send this or movieId.")] string? code = null,
+        [Description("The movie's id (id in movie results).")] int? movieId = null,
+        [Description("The movie's code, instead of movieId.")] string? code = null,
         CancellationToken ct = default)
     {
         var movie = await McpResolvers.ResolveMovieAsync(movieId, code, matcher, details, ct);
@@ -79,7 +79,7 @@ public sealed class McpDownloadTools(
 
     [McpServerTool(Name = "get_download_queue", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(QueueList))]
-    [Description("The download queue (grabbed or taken-over downloads not yet sorted or removed), newest first, with qBittorrent's live progress, speed and ETA when it answers. A finished download has sortState, whether it can be sorted into the library as of Javbuddy's last check (this starts none): notLookedUp, lookingUp, ready, needsYou, unavailable, queued or sorting. To have the movie of one that is notLookedUp looked up, " + McpDescriptions.UserLooksUp + ". sortQuestions says what the user has to settle first, mostly in the web UI under Activity > Queue, or why it couldn't be looked up or checked. If it asks whether two names are the same person, ask the user; once they have confirmed it, add_actor_alias settles it if one of the names is an actor and the other isn't. A sorted download leaves the queue and is in get_download_history.")]
+    [Description("The download queue (grabbed or taken-over downloads not yet sorted or removed), newest first, with qBittorrent's live progress, speed and ETA when it answers. A finished download has sortState, as of Javbuddy's last check (this starts none). To have the movie of one that is notLookedUp looked up, " + McpDescriptions.UserLooksUp + ". The user settles sortQuestions, mostly in the web UI under Activity > Queue. If one asks whether two names are the same person, ask the user; once they have confirmed it, add_actor_alias settles it if one of the names is an actor and the other isn't. A sorted download leaves the queue and is in get_download_history.")]
     public async Task<CallToolResult> GetDownloadQueue(CancellationToken ct = default)
     {
         var list = await ApiDownloadOperations.GetQueueAsync(queue, sorts, sortReadiness, ct);
@@ -129,7 +129,7 @@ public sealed class McpDownloadTools(
 
     [McpServerTool(Name = "take_over_torrent", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(TorrentTakeover))]
-    [Description("Take a finished qBittorrent torrent over for a movie, so it shows in the queue. It can only be sorted once its movie is looked up: for that, " + McpDescriptions.UserLooksUp + ". The code is matched like add_movie's; one the library doesn't track is added, as add_movie does. Only reads qBittorrent. A torrent already followed returns its existing download and changes nothing: sortedAt is set when it was already sorted, and a warning says so when the download isn't of the movie (a pack is also of its other movies). added says whether the movie was newly added, and deletedAt when it had been deleted from the library before.")]
+    [Description("Take a finished qBittorrent torrent over for a movie, so it shows in the queue. It can only be sorted once its movie is looked up: for that, " + McpDescriptions.UserLooksUp + ". The code is matched like add_movie's; one the library doesn't track is added, as add_movie does. Only reads qBittorrent. A torrent already followed returns its existing download and changes nothing; a warning says when that download isn't of the movie (a pack is also of its other movies).")]
     public async Task<CallToolResult> TakeOverTorrent(
         [Description("The torrent's hash, as list_client_torrents shows it.")] string hash,
         [Description("The movie's release code, e.g. VLVO-135 (list_client_torrents' suggestedCode).")] string code,

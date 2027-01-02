@@ -45,13 +45,14 @@ public sealed class McpActorPhotoDestructiveTools(IActorService actors, IActorPh
     }
 
     [McpServerTool(Name = "reset_actor_portrait", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Remove an actor's uploaded portrait, as the portrait dialog's Revert to Library Photo does, so the picture from their movies' library folders or their metadata shows again. Without an uploaded portrait, nothing changes and changed is false. Returns the actor afterwards.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpActorPortraitReset))]
+    [Description("Remove an actor's uploaded portrait, as the portrait dialog's Revert to Library Photo does, so the picture from their movies' library folders or their metadata shows again. Without an uploaded portrait, nothing changes and changed is false.")]
     public async Task<CallToolResult> ResetActorPortrait(
         [Description("The actor's id (id in actor results).")] int actorId,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorPhotoOperations.ResetPortraitAsync(actorId, actors, images, ct),
+            McpMappers.ToActorPortraitReset,
             a => a.Changed == true
                 ? $"Removed the uploaded portrait of {McpSummary.Name(a.Name)} (id {a.Id})."
                 : $"Changed nothing: {McpSummary.Name(a.Name)} (id {a.Id}) has no uploaded portrait.");

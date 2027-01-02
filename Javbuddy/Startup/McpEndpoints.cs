@@ -96,6 +96,7 @@ public static class McpEndpoints
                     + "search_library, check_codes or list_movies, then act on them by id. An id argument is named after what it names: "
                     + "a movie result's id is another tool's movieId, an actor's its actorId, a tag's its tagId. Releases are found with search_releases "
                     + "and downloads followed with get_download_queue. "
+                    + "A tool that changes a movie or an actor answers with a short state; get_movie and get_actor have all of it. "
                     + libraryFiles
                     + (allowDestructive ? "Otherwise " : "") + "Javbuddy writes a movie's .nfo file by itself only as its setting \"Resolve .nfo drift automatically\" says: Never (the "
                     + "default), On import (after the metadata was taken from the .nfo) or Always (also after other changes, though not all of them reach the file). "

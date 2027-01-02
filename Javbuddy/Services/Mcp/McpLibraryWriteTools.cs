@@ -10,8 +10,8 @@ namespace Javbuddy.Services.Mcp;
 
 /// <summary>MCP write tools for actors, tags and tag rules. The edits overwrite values without an undo, so they are hinted
 /// destructive, as are taking an alias off and removing a tag rule. Each acts through the same service and shared operation
-/// (<see cref="ApiActorOperations"/>, <see cref="ApiTagOperations"/>) as the REST write route it mirrors, and answers
-/// the actor or tag afterwards, or the rule it removed. None deletes an actor, a tag or a file, or writes an
+/// (<see cref="ApiActorOperations"/>, <see cref="ApiTagOperations"/>) as the REST write route it mirrors, and answers the
+/// actor's compact state with what it changed (not the full profile get_actor gives), the tag afterwards, or the rule it removed. None deletes an actor, a tag or a file, or writes an
 /// .nfo file itself: renaming an actor updates the cast of their movies in Javbuddy, and the .nfo only follows when automatic
 /// drift resolution allows it.</summary>
 [McpServerToolType]
@@ -25,19 +25,20 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags,
     private static string TagSummary(TagItem tag) => $"{McpSummary.Name(tag.Label)} (id {tag.Id}){(tag.NeedsReview ? ", awaiting review" : "")}.";
 
     [McpServerTool(Name = "add_actor", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Add an actor by name. Nothing is looked up online; update_actor fills in the profile. Movies whose cast credits the name, in either order, are linked to the actor, and their cast then shows it family name first. A name another actor has, as their name or an alias and in either order, is refused, naming that actor's id, and so is one with a comma or a semicolon. Adding a deleted actor again makes a new one, without the old profile, aliases and photos. Returns the actor afterwards, with how many movies were linked as linkedMovies.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpActorAdded))]
+    [Description("Add an actor by name. Nothing is looked up online; update_actor fills in the profile. Movies whose cast credits the name, in either order, are linked to the actor, and their cast then shows it family name first. A name another actor has, as their name or an alias and in either order, is refused, naming that actor's id, and so is one with a comma or a semicolon. Adding a deleted actor again makes a new one, without the old profile, aliases and photos.")]
     public async Task<CallToolResult> AddActor(
         [Description("The given name, not the whole name; or the only name of an actor with a single one.")] string firstName,
         [Description("The family name; leave it out for a single name.")] string? lastName = null,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorOperations.CreateAsync(firstName, lastName, actors, ct),
+            McpMappers.ToActorAdded,
             a => $"Added {ActorSummary(a)} {NewlyLinked(a.LinkedMovies ?? 0)}");
 
     [McpServerTool(Name = "update_actor", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Change some of an actor's profile in Javbuddy. Only the fields given change; an empty string clears a text field or the birth date. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. A name another actor has, as their name or an alias, is refused, and so is a new first or last name with a comma or a semicolon. Returns the actor afterwards.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpActorUpdated))]
+    [Description("Change some of an actor's profile in Javbuddy. Only the fields given change; an empty string clears a text field or the birth date. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy. " + McpDescriptions.NfoBySetting + " A name another actor has, as their name or an alias, is refused, and so is a new first or last name with a comma or a semicolon.")]
     public async Task<CallToolResult> UpdateActor(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The given name (can't be cleared). Javbuddy shows the name family name first.")] string? firstName = null,
@@ -76,47 +77,51 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags,
         if (isTransgender is { } transgender) body["isTransgender"] = transgender;
         return McpToolResults.From(
             await ApiActorOperations.PatchAsync(current, JsonSerializer.SerializeToElement(body), actors, ct),
-            a => $"Saved the profile of {McpSummary.Name(a.Name)} (id {a.Id}); the result has its values now."
+            a => McpMappers.ToActorUpdated(a, body.Select(f => f.Key)),
+            a => $"Saved the profile of {McpSummary.Name(a.Name)} (id {a.Id}); fields has the values now."
                 + (lastName is not null && a.IsPlaceholder ? " An unidentified performer's last name stays their movie's code." : ""));
     }
 
     [McpServerTool(Name = "set_actor_favorite", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Set whether an actor is a favorite. Returns the actor afterwards.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpActorState))]
+    [Description("Set whether an actor is a favorite.")]
     public async Task<CallToolResult> SetActorFavorite(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("true to favorite, false to unfavorite.")] bool isFavorite,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorOperations.SetFavoriteAsync(actorId, isFavorite, actors, ct),
+            McpMappers.ToActorState,
             a => $"{McpSummary.Name(a.Name)} (id {a.Id}) {(a.IsFavorite ? "is" : "isn't")} marked as a favorite.");
 
     [McpServerTool(Name = "add_actor_alias", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Give an actor another name they're credited under. Movies whose cast credits the alias are linked to the actor, and their cast then shows the actor's own name; removing the alias doesn't undo this. If it answers a finished download's open question, automatic sorting may sort that download. A name that's already this actor's, or another actor's name or alias, is refused, naming that other actor's id. Returns the actor afterwards, with each alias's id and, as linkedMovies, how many movies weren't linked to the actor before.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpActorAliasAdded))]
+    [Description("Give an actor another name they're credited under. Movies whose cast credits the alias are linked to the actor, and their cast then shows the actor's own name; removing the alias doesn't undo this. If it answers a finished download's open question, automatic sorting may sort that download. A name that's already this actor's, or another actor's name or alias, is refused, naming that other actor's id.")]
     public async Task<CallToolResult> AddActorAlias(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The alias: one name, at most 200 characters, without a comma, a semicolon, a line break or a control character.")] string name,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorOperations.AddAliasAsync(actorId, name, actors, ct),
+            McpMappers.ToActorAliasAdded,
             a => $"Added the alias to {ActorSummary(a)} {NewlyLinked(a.LinkedMovies ?? 0)}");
 
     // Takes an alias (a name) off an actor; it deletes no actor and no file.
     [McpServerTool(Name = "remove_actor_alias", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Take an alias off an actor, by the alias id get_actor lists. Movies already linked to the actor stay linked, and their cast keeps the actor's own name; unlink_actor takes the actor out of a movie. Returns the actor afterwards.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpActorAliasRemoved))]
+    [Description("Take an alias off an actor, by the alias id get_actor lists. Movies already linked to the actor stay linked, and their cast keeps the actor's own name; unlink_actor takes the actor out of a movie.")]
     public async Task<CallToolResult> RemoveActorAlias(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The alias's id, from the actor's aliases.")] int aliasId,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorOperations.RemoveAliasAsync(actorId, aliasId, actors, ct),
+            McpMappers.ToActorAliasRemoved,
             a => $"Removed the alias from {ActorSummary(a)}");
 
     [McpServerTool(Name = "create_tag", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagItem))]
-    [Description("Add a tag, approved; with parentTagId, as a subtag of an approved top-level tag. A name another tag has is refused, naming that tag's id, and so is a name with ##, ›, a line break or a control character. If the name was on the ignore list, it is taken off it, so that metadata adds the tag again: the result then has ignoreLifted. Returns the tag, with a warning when metadata still won't add it.")]
+    [Description("Add a tag, approved; with parentTagId, as a subtag of an approved top-level tag. A name another tag has is refused, naming that tag's id, and so is a name with ##, ›, a line break or a control character. If the name was on the ignore list, it is taken off it, so that metadata adds the tag again; a warning says when it still won't.")]
     public async Task<CallToolResult> CreateTag(
         [Description("The tag's name, without its parent's.")] string name,
         [Description("The parent tag's id, to make it a subtag.")] int? parentTagId = null,
@@ -132,8 +137,8 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags,
     }
 
     [McpServerTool(Name = "update_tag", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(TagItem))]
-    [Description("Rename a tag or change its parent. Only what's given changes. Renaming also approves the tag. The movies carrying it get their genres updated in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. A name another tag has is refused, and so is a new name with ##, ›, a line break or a control character. Returns the tag afterwards.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpTag))]
+    [Description("Rename a tag or change its parent. Only what's given changes. Renaming also approves the tag. The movies carrying it get their genres updated in Javbuddy. " + McpDescriptions.NfoBySetting + " A name another tag has is refused, and so is a new name with ##, ›, a line break or a control character.")]
     public async Task<CallToolResult> UpdateTag(
         [Description("The tag's id (id in list_tags).")] int tagId,
         [Description("The new name (can't be cleared).")] string? name = null,
@@ -158,6 +163,7 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags,
         if (topLevel == true) body["parentTagId"] = null;
         return McpToolResults.From(
             await ApiTagOperations.PatchAsync(current, JsonSerializer.SerializeToElement(body), tags, ct),
+            McpMappers.ToTag,
             t => $"The tag is now {TagSummary(t)}");
     }
 

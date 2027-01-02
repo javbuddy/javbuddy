@@ -320,7 +320,6 @@
             "type": "string"
           },
           "skipped": {
-            "default": null,
             "items": {
               "properties": {
                 "id": {
@@ -336,13 +335,9 @@
               ],
               "type": "object"
             },
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           },
           "tags": {
-            "default": null,
             "items": {
               "properties": {
                 "id": {
@@ -352,14 +347,10 @@
                   "type": "integer"
                 },
                 "movieIds": {
-                  "default": null,
                   "items": {
                     "type": "integer"
                   },
-                  "type": [
-                    "array",
-                    "null"
-                  ]
+                  "type": "array"
                 },
                 "name": {
                   "type": "string"
@@ -371,22 +362,13 @@
               "required": [
                 "id",
                 "movieCount",
+                "movieIds",
                 "name",
                 "sceneCount"
               ],
               "type": "object"
             },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "targetTagId": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": "array"
           },
           "updated": {
             "type": "integer"
@@ -394,6 +376,8 @@
         },
         "required": [
           "action",
+          "skipped",
+          "tags",
           "updated"
         ],
         "type": "object"
@@ -459,16 +443,6 @@
       "name": "merge_actors",
       "outputSchema": {
         "properties": {
-          "addedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "age": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "aliases": {
             "items": {
               "properties": {
@@ -487,61 +461,17 @@
             },
             "type": "array"
           },
-          "birthDate": {
-            "format": "date",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "bustCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "changed": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cupSize": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "firstName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "hasUploadedPortrait": {
-            "type": "boolean"
-          },
-          "heightCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "hipsCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
+          "fields": {
+            "additionalProperties": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "type": "object"
           },
           "id": {
             "type": "integer"
-          },
-          "imageUrl": {
-            "type": [
-              "null",
-              "string"
-            ]
           },
           "isFavorite": {
             "type": "boolean"
@@ -555,82 +485,26 @@
           "isTransgender": {
             "type": "boolean"
           },
-          "japaneseNameKana": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "japaneseNameKanji": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "lastName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "linkedMovies": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "missingReleasesUrl": {
-            "type": "string"
-          },
           "movieCount": {
             "type": "integer"
           },
           "name": {
             "type": "string"
           },
-          "ownedCount": {
-            "type": "integer"
-          },
-          "waistCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "wantedCount": {
-            "type": "integer"
-          },
           "webUrl": {
             "type": "string"
           }
         },
         "required": [
-          "addedAt",
-          "age",
           "aliases",
-          "birthDate",
-          "bustCm",
-          "cupSize",
-          "firstName",
-          "hasUploadedPortrait",
-          "heightCm",
-          "hipsCm",
+          "fields",
           "id",
-          "imageUrl",
           "isFavorite",
           "isPlaceholder",
           "isRetired",
           "isTransgender",
-          "japaneseNameKana",
-          "japaneseNameKanji",
-          "lastName",
-          "missingReleasesUrl",
           "movieCount",
           "name",
-          "ownedCount",
-          "waistCm",
-          "wantedCount",
           "webUrl"
         ],
         "type": "object"
@@ -680,30 +554,7 @@
             ],
             "type": "string"
           },
-          "skipped": {
-            "default": null,
-            "items": {
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "reason": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "reason"
-              ],
-              "type": "object"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "tags": {
-            "default": null,
             "items": {
               "properties": {
                 "id": {
@@ -711,16 +562,6 @@
                 },
                 "movieCount": {
                   "type": "integer"
-                },
-                "movieIds": {
-                  "default": null,
-                  "items": {
-                    "type": "integer"
-                  },
-                  "type": [
-                    "array",
-                    "null"
-                  ]
                 },
                 "name": {
                   "type": "string"
@@ -737,17 +578,10 @@
               ],
               "type": "object"
             },
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           },
           "targetTagId": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": "integer"
           },
           "updated": {
             "type": "integer"
@@ -755,6 +589,8 @@
         },
         "required": [
           "action",
+          "tags",
+          "targetTagId",
           "updated"
         ],
         "type": "object"
@@ -826,80 +662,11 @@
       "name": "reset_actor_portrait",
       "outputSchema": {
         "properties": {
-          "addedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "age": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "aliases": {
-            "items": {
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "name"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "birthDate": {
-            "format": "date",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "bustCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "changed": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cupSize": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "firstName": {
-            "type": [
-              "null",
-              "string"
-            ]
+            "type": "boolean"
           },
           "hasUploadedPortrait": {
             "type": "boolean"
-          },
-          "heightCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "hipsCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
           },
           "id": {
             "type": "integer"
@@ -922,82 +689,23 @@
           "isTransgender": {
             "type": "boolean"
           },
-          "japaneseNameKana": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "japaneseNameKanji": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "lastName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "linkedMovies": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "missingReleasesUrl": {
-            "type": "string"
-          },
-          "movieCount": {
-            "type": "integer"
-          },
           "name": {
             "type": "string"
-          },
-          "ownedCount": {
-            "type": "integer"
-          },
-          "waistCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "wantedCount": {
-            "type": "integer"
           },
           "webUrl": {
             "type": "string"
           }
         },
         "required": [
-          "addedAt",
-          "age",
-          "aliases",
-          "birthDate",
-          "bustCm",
-          "cupSize",
-          "firstName",
+          "changed",
           "hasUploadedPortrait",
-          "heightCm",
-          "hipsCm",
           "id",
           "imageUrl",
           "isFavorite",
           "isPlaceholder",
           "isRetired",
           "isTransgender",
-          "japaneseNameKana",
-          "japaneseNameKanji",
-          "lastName",
-          "missingReleasesUrl",
-          "movieCount",
           "name",
-          "ownedCount",
-          "waistCm",
-          "wantedCount",
           "webUrl"
         ],
         "type": "object"
@@ -1087,89 +795,8 @@
       "name": "add_actor",
       "outputSchema": {
         "properties": {
-          "addedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "age": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "aliases": {
-            "items": {
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "name"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "birthDate": {
-            "format": "date",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "bustCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "changed": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cupSize": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "firstName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "hasUploadedPortrait": {
-            "type": "boolean"
-          },
-          "heightCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "hipsCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "id": {
             "type": "integer"
-          },
-          "imageUrl": {
-            "type": [
-              "null",
-              "string"
-            ]
           },
           "isFavorite": {
             "type": "boolean"
@@ -1183,82 +810,24 @@
           "isTransgender": {
             "type": "boolean"
           },
-          "japaneseNameKana": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "japaneseNameKanji": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "lastName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "linkedMovies": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "missingReleasesUrl": {
-            "type": "string"
-          },
-          "movieCount": {
             "type": "integer"
           },
           "name": {
             "type": "string"
-          },
-          "ownedCount": {
-            "type": "integer"
-          },
-          "waistCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "wantedCount": {
-            "type": "integer"
           },
           "webUrl": {
             "type": "string"
           }
         },
         "required": [
-          "addedAt",
-          "age",
-          "aliases",
-          "birthDate",
-          "bustCm",
-          "cupSize",
-          "firstName",
-          "hasUploadedPortrait",
-          "heightCm",
-          "hipsCm",
           "id",
-          "imageUrl",
           "isFavorite",
           "isPlaceholder",
           "isRetired",
           "isTransgender",
-          "japaneseNameKana",
-          "japaneseNameKanji",
-          "lastName",
-          "missingReleasesUrl",
-          "movieCount",
+          "linkedMovies",
           "name",
-          "ownedCount",
-          "waistCm",
-          "wantedCount",
           "webUrl"
         ],
         "type": "object"
@@ -1289,16 +858,6 @@
       "name": "add_actor_alias",
       "outputSchema": {
         "properties": {
-          "addedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "age": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "aliases": {
             "items": {
               "properties": {
@@ -1317,61 +876,8 @@
             },
             "type": "array"
           },
-          "birthDate": {
-            "format": "date",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "bustCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "changed": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cupSize": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "firstName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "hasUploadedPortrait": {
-            "type": "boolean"
-          },
-          "heightCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "hipsCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "id": {
             "type": "integer"
-          },
-          "imageUrl": {
-            "type": [
-              "null",
-              "string"
-            ]
           },
           "isFavorite": {
             "type": "boolean"
@@ -1385,82 +891,25 @@
           "isTransgender": {
             "type": "boolean"
           },
-          "japaneseNameKana": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "japaneseNameKanji": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "lastName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "linkedMovies": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "missingReleasesUrl": {
-            "type": "string"
-          },
-          "movieCount": {
             "type": "integer"
           },
           "name": {
             "type": "string"
-          },
-          "ownedCount": {
-            "type": "integer"
-          },
-          "waistCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "wantedCount": {
-            "type": "integer"
           },
           "webUrl": {
             "type": "string"
           }
         },
         "required": [
-          "addedAt",
-          "age",
           "aliases",
-          "birthDate",
-          "bustCm",
-          "cupSize",
-          "firstName",
-          "hasUploadedPortrait",
-          "heightCm",
-          "hipsCm",
           "id",
-          "imageUrl",
           "isFavorite",
           "isPlaceholder",
           "isRetired",
           "isTransgender",
-          "japaneseNameKana",
-          "japaneseNameKanji",
-          "lastName",
-          "missingReleasesUrl",
-          "movieCount",
+          "linkedMovies",
           "name",
-          "ownedCount",
-          "waistCm",
-          "wantedCount",
           "webUrl"
         ],
         "type": "object"
@@ -1692,13 +1141,6 @@
                 ],
                 "type": "string"
               },
-              "stillFromClips": {
-                "default": null,
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              },
               "tags": {
                 "items": {
                   "properties": {
@@ -1718,13 +1160,6 @@
                 "type": "array"
               },
               "title": {
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
-              "warning": {
-                "default": null,
                 "type": [
                   "null",
                   "string"
@@ -1901,13 +1336,6 @@
                 ],
                 "type": "string"
               },
-              "stillFromClips": {
-                "default": null,
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              },
               "tags": {
                 "items": {
                   "properties": {
@@ -1927,13 +1355,6 @@
                 "type": "array"
               },
               "title": {
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
-              "warning": {
-                "default": null,
                 "type": [
                   "null",
                   "string"
@@ -2020,7 +1441,6 @@
       "outputSchema": {
         "properties": {
           "applied": {
-            "default": null,
             "items": {
               "enum": [
                 "cast",
@@ -2038,10 +1458,7 @@
               ],
               "type": "string"
             },
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           },
           "fields": {
             "additionalProperties": {
@@ -2128,13 +1545,6 @@
                 ],
                 "type": "string"
               },
-              "stillFromClips": {
-                "default": null,
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              },
               "tags": {
                 "items": {
                   "properties": {
@@ -2159,13 +1569,6 @@
                   "string"
                 ]
               },
-              "warning": {
-                "default": null,
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
               "webUrl": {
                 "type": "string"
               }
@@ -2185,7 +1588,6 @@
             "type": "object"
           },
           "unchanged": {
-            "default": null,
             "items": {
               "enum": [
                 "cast",
@@ -2203,22 +1605,14 @@
               ],
               "type": "string"
             },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "warning": {
-            "type": [
-              "null",
-              "string"
-            ]
+            "type": "array"
           }
         },
         "required": [
+          "applied",
           "fields",
           "movie",
-          "warning"
+          "unchanged"
         ],
         "type": "object"
       }
@@ -2255,75 +1649,6 @@
               "merge"
             ],
             "type": "string"
-          },
-          "skipped": {
-            "default": null,
-            "items": {
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "reason": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "reason"
-              ],
-              "type": "object"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "tags": {
-            "default": null,
-            "items": {
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "movieCount": {
-                  "type": "integer"
-                },
-                "movieIds": {
-                  "default": null,
-                  "items": {
-                    "type": "integer"
-                  },
-                  "type": [
-                    "array",
-                    "null"
-                  ]
-                },
-                "name": {
-                  "type": "string"
-                },
-                "sceneCount": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "id",
-                "movieCount",
-                "name",
-                "sceneCount"
-              ],
-              "type": "object"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "targetTagId": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
-            ]
           },
           "updated": {
             "type": "integer"
@@ -3427,13 +2752,6 @@
               "null"
             ]
           },
-          "changed": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "cupSize": {
             "type": [
               "null",
@@ -3498,13 +2816,6 @@
             "type": [
               "null",
               "string"
-            ]
-          },
-          "linkedMovies": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
             ]
           },
           "missingReleasesUrl": {
@@ -5583,14 +4894,6 @@
             ],
             "type": "string"
           },
-          "deletedAt": {
-            "default": null,
-            "format": "date-time",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "description": {
             "type": [
               "null",
@@ -5656,32 +4959,6 @@
             ]
           },
           "matchedCode": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "metadataError": {
-            "default": null,
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "metadataFound": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "metadataSource": {
-            "default": null,
-            "enum": [
-              "javinizer",
-              "library",
-              null
-            ],
             "type": [
               "null",
               "string"
@@ -6487,13 +5764,6 @@
             ],
             "type": "string"
           },
-          "stillFromClips": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "tags": {
             "items": {
               "properties": {
@@ -6513,13 +5783,6 @@
             "type": "array"
           },
           "title": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "warning": {
-            "default": null,
             "type": [
               "null",
               "string"
@@ -7803,13 +7066,6 @@
                 "id": {
                   "type": "integer"
                 },
-                "ignoreLifted": {
-                  "default": null,
-                  "type": [
-                    "boolean",
-                    "null"
-                  ]
-                },
                 "label": {
                   "type": "string"
                 },
@@ -7839,13 +7095,6 @@
                 },
                 "subtagCount": {
                   "type": "integer"
-                },
-                "warning": {
-                  "default": null,
-                  "type": [
-                    "null",
-                    "string"
-                  ]
                 }
               },
               "required": [
@@ -8419,16 +7668,6 @@
       "name": "remove_actor_alias",
       "outputSchema": {
         "properties": {
-          "addedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "age": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "aliases": {
             "items": {
               "properties": {
@@ -8447,61 +7686,8 @@
             },
             "type": "array"
           },
-          "birthDate": {
-            "format": "date",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "bustCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "changed": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cupSize": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "firstName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "hasUploadedPortrait": {
-            "type": "boolean"
-          },
-          "heightCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "hipsCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "id": {
             "type": "integer"
-          },
-          "imageUrl": {
-            "type": [
-              "null",
-              "string"
-            ]
           },
           "isFavorite": {
             "type": "boolean"
@@ -8515,82 +7701,21 @@
           "isTransgender": {
             "type": "boolean"
           },
-          "japaneseNameKana": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "japaneseNameKanji": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "lastName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "linkedMovies": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "missingReleasesUrl": {
-            "type": "string"
-          },
-          "movieCount": {
-            "type": "integer"
-          },
           "name": {
             "type": "string"
-          },
-          "ownedCount": {
-            "type": "integer"
-          },
-          "waistCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "wantedCount": {
-            "type": "integer"
           },
           "webUrl": {
             "type": "string"
           }
         },
         "required": [
-          "addedAt",
-          "age",
           "aliases",
-          "birthDate",
-          "bustCm",
-          "cupSize",
-          "firstName",
-          "hasUploadedPortrait",
-          "heightCm",
-          "hipsCm",
           "id",
-          "imageUrl",
           "isFavorite",
           "isPlaceholder",
           "isRetired",
           "isTransgender",
-          "japaneseNameKana",
-          "japaneseNameKanji",
-          "lastName",
-          "missingReleasesUrl",
-          "movieCount",
           "name",
-          "ownedCount",
-          "waistCm",
-          "wantedCount",
           "webUrl"
         ],
         "type": "object"
@@ -8899,13 +8024,6 @@
             ],
             "type": "string"
           },
-          "stillFromClips": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "tags": {
             "items": {
               "properties": {
@@ -8925,13 +8043,6 @@
             "type": "array"
           },
           "title": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "warning": {
-            "default": null,
             "type": [
               "null",
               "string"
@@ -9550,89 +8661,8 @@
       "name": "set_actor_favorite",
       "outputSchema": {
         "properties": {
-          "addedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "age": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "aliases": {
-            "items": {
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "name"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "birthDate": {
-            "format": "date",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "bustCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "changed": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cupSize": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "firstName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "hasUploadedPortrait": {
-            "type": "boolean"
-          },
-          "heightCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "hipsCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "id": {
             "type": "integer"
-          },
-          "imageUrl": {
-            "type": [
-              "null",
-              "string"
-            ]
           },
           "isFavorite": {
             "type": "boolean"
@@ -9646,82 +8676,20 @@
           "isTransgender": {
             "type": "boolean"
           },
-          "japaneseNameKana": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "japaneseNameKanji": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "lastName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "linkedMovies": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "missingReleasesUrl": {
-            "type": "string"
-          },
-          "movieCount": {
-            "type": "integer"
-          },
           "name": {
             "type": "string"
-          },
-          "ownedCount": {
-            "type": "integer"
-          },
-          "waistCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "wantedCount": {
-            "type": "integer"
           },
           "webUrl": {
             "type": "string"
           }
         },
         "required": [
-          "addedAt",
-          "age",
-          "aliases",
-          "birthDate",
-          "bustCm",
-          "cupSize",
-          "firstName",
-          "hasUploadedPortrait",
-          "heightCm",
-          "hipsCm",
           "id",
-          "imageUrl",
           "isFavorite",
           "isPlaceholder",
           "isRetired",
           "isTransgender",
-          "japaneseNameKana",
-          "japaneseNameKanji",
-          "lastName",
-          "missingReleasesUrl",
-          "movieCount",
           "name",
-          "ownedCount",
-          "waistCm",
-          "wantedCount",
           "webUrl"
         ],
         "type": "object"
@@ -9762,80 +8730,8 @@
       "name": "set_actor_portrait",
       "outputSchema": {
         "properties": {
-          "addedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "age": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "aliases": {
-            "items": {
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "name"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "birthDate": {
-            "format": "date",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "bustCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "changed": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cupSize": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "firstName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "hasUploadedPortrait": {
             "type": "boolean"
-          },
-          "heightCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "hipsCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
           },
           "id": {
             "type": "integer"
@@ -9858,82 +8754,22 @@
           "isTransgender": {
             "type": "boolean"
           },
-          "japaneseNameKana": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "japaneseNameKanji": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "lastName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "linkedMovies": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "missingReleasesUrl": {
-            "type": "string"
-          },
-          "movieCount": {
-            "type": "integer"
-          },
           "name": {
             "type": "string"
-          },
-          "ownedCount": {
-            "type": "integer"
-          },
-          "waistCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "wantedCount": {
-            "type": "integer"
           },
           "webUrl": {
             "type": "string"
           }
         },
         "required": [
-          "addedAt",
-          "age",
-          "aliases",
-          "birthDate",
-          "bustCm",
-          "cupSize",
-          "firstName",
           "hasUploadedPortrait",
-          "heightCm",
-          "hipsCm",
           "id",
           "imageUrl",
           "isFavorite",
           "isPlaceholder",
           "isRetired",
           "isTransgender",
-          "japaneseNameKana",
-          "japaneseNameKanji",
-          "lastName",
-          "missingReleasesUrl",
-          "movieCount",
           "name",
-          "ownedCount",
-          "waistCm",
-          "wantedCount",
           "webUrl"
         ],
         "type": "object"
@@ -10038,13 +8874,6 @@
             ],
             "type": "string"
           },
-          "stillFromClips": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "tags": {
             "items": {
               "properties": {
@@ -10064,13 +8893,6 @@
             "type": "array"
           },
           "title": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "warning": {
-            "default": null,
             "type": [
               "null",
               "string"
@@ -10197,13 +9019,6 @@
               "wanted"
             ],
             "type": "string"
-          },
-          "stillFromClips": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
           },
           "tags": {
             "items": {
@@ -10518,13 +9333,6 @@
             ],
             "type": "string"
           },
-          "stillFromClips": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "tags": {
             "items": {
               "properties": {
@@ -10544,13 +9352,6 @@
             "type": "array"
           },
           "title": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "warning": {
-            "default": null,
             "type": [
               "null",
               "string"
@@ -10833,13 +9634,6 @@
             ],
             "type": "string"
           },
-          "stillFromClips": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "tags": {
             "items": {
               "properties": {
@@ -10859,13 +9653,6 @@
             "type": "array"
           },
           "title": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "warning": {
-            "default": null,
             "type": [
               "null",
               "string"
@@ -10990,11 +9777,7 @@
             "type": "string"
           },
           "stillFromClips": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "tags": {
             "items": {
@@ -11020,13 +9803,6 @@
               "string"
             ]
           },
-          "warning": {
-            "default": null,
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "webUrl": {
             "type": "string"
           }
@@ -11039,6 +9815,7 @@
           "nfoDrift",
           "review",
           "status",
+          "stillFromClips",
           "tags",
           "title",
           "webUrl"
@@ -11151,16 +9928,6 @@
       "name": "update_actor",
       "outputSchema": {
         "properties": {
-          "addedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "age": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "aliases": {
             "items": {
               "properties": {
@@ -11179,61 +9946,17 @@
             },
             "type": "array"
           },
-          "birthDate": {
-            "format": "date",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "bustCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "changed": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cupSize": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "firstName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "hasUploadedPortrait": {
-            "type": "boolean"
-          },
-          "heightCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "hipsCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
+          "fields": {
+            "additionalProperties": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "type": "object"
           },
           "id": {
             "type": "integer"
-          },
-          "imageUrl": {
-            "type": [
-              "null",
-              "string"
-            ]
           },
           "isFavorite": {
             "type": "boolean"
@@ -11247,82 +9970,22 @@
           "isTransgender": {
             "type": "boolean"
           },
-          "japaneseNameKana": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "japaneseNameKanji": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "lastName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "linkedMovies": {
-            "default": null,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "missingReleasesUrl": {
-            "type": "string"
-          },
-          "movieCount": {
-            "type": "integer"
-          },
           "name": {
             "type": "string"
-          },
-          "ownedCount": {
-            "type": "integer"
-          },
-          "waistCm": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "wantedCount": {
-            "type": "integer"
           },
           "webUrl": {
             "type": "string"
           }
         },
         "required": [
-          "addedAt",
-          "age",
           "aliases",
-          "birthDate",
-          "bustCm",
-          "cupSize",
-          "firstName",
-          "hasUploadedPortrait",
-          "heightCm",
-          "hipsCm",
+          "fields",
           "id",
-          "imageUrl",
           "isFavorite",
           "isPlaceholder",
           "isRetired",
           "isTransgender",
-          "japaneseNameKana",
-          "japaneseNameKanji",
-          "lastName",
-          "missingReleasesUrl",
-          "movieCount",
           "name",
-          "ownedCount",
-          "waistCm",
-          "wantedCount",
           "webUrl"
         ],
         "type": "object"
@@ -11425,30 +10088,6 @@
       "name": "update_movie_metadata",
       "outputSchema": {
         "properties": {
-          "applied": {
-            "default": null,
-            "items": {
-              "enum": [
-                "cast",
-                "cover",
-                "description",
-                "director",
-                "genres",
-                "label",
-                "originalTitle",
-                "releaseDate",
-                "runtime",
-                "series",
-                "studio",
-                "title"
-              ],
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "fields": {
             "additionalProperties": {
               "type": [
@@ -11534,13 +10173,6 @@
                 ],
                 "type": "string"
               },
-              "stillFromClips": {
-                "default": null,
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              },
               "tags": {
                 "items": {
                   "properties": {
@@ -11565,13 +10197,6 @@
                   "string"
                 ]
               },
-              "warning": {
-                "default": null,
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
               "webUrl": {
                 "type": "string"
               }
@@ -11589,30 +10214,6 @@
               "webUrl"
             ],
             "type": "object"
-          },
-          "unchanged": {
-            "default": null,
-            "items": {
-              "enum": [
-                "cast",
-                "cover",
-                "description",
-                "director",
-                "genres",
-                "label",
-                "originalTitle",
-                "releaseDate",
-                "runtime",
-                "series",
-                "studio",
-                "title"
-              ],
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
           },
           "warning": {
             "type": [
@@ -11678,13 +10279,6 @@
           "id": {
             "type": "integer"
           },
-          "ignoreLifted": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "label": {
             "type": "string"
           },
@@ -11714,13 +10308,6 @@
           },
           "subtagCount": {
             "type": "integer"
-          },
-          "warning": {
-            "default": null,
-            "type": [
-              "null",
-              "string"
-            ]
           }
         },
         "required": [

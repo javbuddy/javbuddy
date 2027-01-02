@@ -69,7 +69,12 @@ public static class McpToolResults
 
     /// <summary>The value as <see cref="Ok{T}"/>, or the outcome's error.</summary>
     public static CallToolResult From<T>(ApiOutcome<T> outcome, Func<T, string> summary) =>
-        !outcome.IsSuccess ? Error(outcome.Error) : Ok(outcome.Value, summary(outcome.Value));
+        From(outcome, value => value, summary);
+
+    /// <summary>What <paramref name="map"/> makes of the value, for a tool that answers less than the shared operation, or the
+    /// outcome's error. The summary is still about the whole value.</summary>
+    public static CallToolResult From<T, TResult>(ApiOutcome<T> outcome, Func<T, TResult> map, Func<T, string> summary) =>
+        !outcome.IsSuccess ? Error(outcome.Error) : Ok(map(outcome.Value), summary(outcome.Value));
 
     /// <summary>A page as <see cref="Ok{T}"/>, summarized as "n of total movies"; <paramref name="what"/> is one item
     /// ("movie"). The <paramref name="note"/>, if any, is only in the summary.</summary>

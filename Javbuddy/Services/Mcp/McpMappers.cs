@@ -32,6 +32,24 @@ public static class McpMappers
             ["cover"] = m => m.MetaCoverUrl,
         };
 
+    /// <summary>The value of each field update_actor edits, by the name the tool takes. merge_actors fills some of them.</summary>
+    private static readonly IReadOnlyDictionary<string, Func<ActorDetail, string?>> ActorFields =
+        new Dictionary<string, Func<ActorDetail, string?>>(StringComparer.Ordinal)
+        {
+            ["firstName"] = a => a.FirstName,
+            ["lastName"] = a => a.LastName,
+            ["japaneseNameKanji"] = a => a.JapaneseNameKanji,
+            ["japaneseNameKana"] = a => a.JapaneseNameKana,
+            ["birthDate"] = a => a.BirthDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["cupSize"] = a => a.CupSize,
+            ["heightCm"] = a => a.HeightCm?.ToString(CultureInfo.InvariantCulture),
+            ["bustCm"] = a => a.BustCm?.ToString(CultureInfo.InvariantCulture),
+            ["waistCm"] = a => a.WaistCm?.ToString(CultureInfo.InvariantCulture),
+            ["hipsCm"] = a => a.HipsCm?.ToString(CultureInfo.InvariantCulture),
+            ["isRetired"] = a => a.IsRetired ? "true" : "false",
+            ["isTransgender"] = a => a.IsTransgender ? "true" : "false",
+        };
+
     /// <summary>The drifts list_movies' <c>nfoDrift</c> stands for; null, for no filter, when it was left out.</summary>
     public static IReadOnlyCollection<ApiNfoDrift>? ToApiNfoDrifts(McpNfoDrift? drift) => drift switch
     {
@@ -106,6 +124,156 @@ public static class McpMappers
         movie.Review,
         movie.NfoDrift,
         movie.WebUrl);
+
+    public static McpMovieStatusSet ToMovieStatusSet(McpMovieState m, string? warning) => new(
+        m.Id,
+        m.Code,
+        m.Title,
+        m.Status,
+        m.IsFavorite,
+        m.Tags,
+        m.Cast,
+        m.Review,
+        m.NfoDrift,
+        m.WebUrl,
+        warning);
+
+    public static McpMovieUntagged ToMovieUntagged(McpMovieState m, bool stillFromClips) => new(
+        m.Id,
+        m.Code,
+        m.Title,
+        m.Status,
+        m.IsFavorite,
+        m.Tags,
+        m.Cast,
+        m.Review,
+        m.NfoDrift,
+        m.WebUrl,
+        stillFromClips);
+
+    public static McpMovieDetail ToMovieDetail(MovieDetail movie) => new(
+        movie.Id,
+        movie.Code,
+        movie.Title,
+        movie.OriginalTitle,
+        movie.Description,
+        movie.Director,
+        movie.Studio,
+        movie.Label,
+        movie.Series,
+        movie.ReleaseDate,
+        movie.RuntimeMinutes,
+        movie.RatingScore,
+        movie.RatingVotes,
+        movie.Status,
+        movie.IsFavorite,
+        movie.IsVr,
+        movie.ContentType,
+        movie.Review,
+        movie.AddedAt,
+        movie.Tags,
+        movie.Genres,
+        movie.GenreItems,
+        movie.Cast,
+        movie.Versions,
+        movie.NfoDrift,
+        movie.PosterUrl,
+        movie.WebUrl,
+        movie.JellyfinUrl,
+        movie.StreamUrl,
+        movie.MatchedCode);
+
+    public static McpActorDetail ToActorDetail(ActorDetail actor) => new(
+        actor.Id,
+        actor.Name,
+        actor.FirstName,
+        actor.LastName,
+        actor.JapaneseNameKanji,
+        actor.JapaneseNameKana,
+        actor.Aliases,
+        actor.IsFavorite,
+        actor.IsRetired,
+        actor.IsTransgender,
+        actor.IsPlaceholder,
+        actor.BirthDate,
+        actor.Age,
+        actor.HeightCm,
+        actor.CupSize,
+        actor.BustCm,
+        actor.WaistCm,
+        actor.HipsCm,
+        actor.MovieCount,
+        actor.OwnedCount,
+        actor.WantedCount,
+        actor.AddedAt,
+        actor.ImageUrl,
+        actor.HasUploadedPortrait,
+        actor.WebUrl,
+        actor.MissingReleasesUrl);
+
+    // What the tools that change an actor answer: the actor's id, name and flags, and what the tool changed.
+
+    public static McpActorState ToActorState(ActorDetail a) => new(a.Id, a.Name, a.IsFavorite, a.IsRetired, a.IsTransgender, a.IsPlaceholder, a.WebUrl);
+
+    public static McpActorAdded ToActorAdded(ActorDetail a) =>
+        new(a.Id, a.Name, a.IsFavorite, a.IsRetired, a.IsTransgender, a.IsPlaceholder, a.WebUrl, a.LinkedMovies ?? 0);
+
+    /// <param name="a">The actor afterwards.</param>
+    /// <param name="fields">The names of the edited fields, as update_actor takes them.</param>
+    public static McpActorUpdated ToActorUpdated(ActorDetail a, IEnumerable<string> fields) =>
+        new(a.Id, a.Name, a.IsFavorite, a.IsRetired, a.IsTransgender, a.IsPlaceholder, a.WebUrl, ActorFieldValues(a, fields), a.Aliases);
+
+    public static McpActorAliasAdded ToActorAliasAdded(ActorDetail a) =>
+        new(a.Id, a.Name, a.IsFavorite, a.IsRetired, a.IsTransgender, a.IsPlaceholder, a.WebUrl, a.Aliases, a.LinkedMovies ?? 0);
+
+    public static McpActorAliasRemoved ToActorAliasRemoved(ActorDetail a) =>
+        new(a.Id, a.Name, a.IsFavorite, a.IsRetired, a.IsTransgender, a.IsPlaceholder, a.WebUrl, a.Aliases);
+
+    public static McpActorPortraitSet ToActorPortraitSet(ActorDetail a) =>
+        new(a.Id, a.Name, a.IsFavorite, a.IsRetired, a.IsTransgender, a.IsPlaceholder, a.WebUrl, a.ImageUrl, a.HasUploadedPortrait);
+
+    public static McpActorPortraitReset ToActorPortraitReset(ActorDetail a) =>
+        new(a.Id, a.Name, a.IsFavorite, a.IsRetired, a.IsTransgender, a.IsPlaceholder, a.WebUrl, a.ImageUrl, a.HasUploadedPortrait, a.Changed ?? false);
+
+    /// <param name="a">The actor that was kept, afterwards.</param>
+    /// <param name="filledFields">The names of the fields filled from the merged actor.</param>
+    public static McpActorMerged ToActorMerged(ActorDetail a, IEnumerable<string> filledFields) =>
+        new(a.Id, a.Name, a.IsFavorite, a.IsRetired, a.IsTransgender, a.IsPlaceholder, a.WebUrl, ActorFieldValues(a, filledFields), a.Aliases, a.MovieCount);
+
+    private static Dictionary<string, string?> ActorFieldValues(ActorDetail a, IEnumerable<string> fields) =>
+        fields.ToDictionary(f => f, f => ActorFields[f](a));
+
+    public static McpTag ToTag(TagItem tag) => new(
+        tag.Id,
+        tag.Name,
+        tag.Label,
+        tag.ParentTagId,
+        tag.ParentName,
+        tag.MovieCount,
+        tag.SceneCount,
+        tag.SubtagCount,
+        tag.NeedsReview,
+        tag.AddedAt);
+
+    public static McpTagsApproved ToTagsApproved(TagBulkResult result) => new(result.Action, result.Updated);
+
+    public static McpTagsIgnored ToTagsIgnored(TagBulkResult result) => new(
+        result.Action,
+        result.Updated,
+        result.Skipped ?? [],
+        [.. (result.Tags ?? []).Select(t => new McpIgnoredTag(t.Id, t.Name, t.MovieCount, t.SceneCount, t.MovieIds ?? []))]);
+
+    public static McpTagsMerged ToTagsMerged(TagBulkResult result, int targetTagId) => new(
+        result.Action,
+        result.Updated,
+        targetTagId,
+        [.. (result.Tags ?? []).Select(t => new McpMergedTag(t.Id, t.Name, t.MovieCount, t.SceneCount))]);
+
+    /// <summary>The page with each item mapped, or the outcome's error.</summary>
+    public static ApiOutcome<Page<TTo>> ToPage<TFrom, TTo>(ApiOutcome<Page<TFrom>> outcome, Func<TFrom, TTo> map) =>
+        outcome.IsSuccess
+            ? ApiOutcome.Ok(new Page<TTo>([.. outcome.Value.Items.Select(map)], outcome.Value.Total, outcome.Value.Skip, outcome.Value.Take))
+            : outcome.Error;
 
     public static McpCatalogRelease ToCatalogRelease(CatalogReleaseDetail release, CatalogRelated related) => new(
         release.Code,
