@@ -11,8 +11,8 @@ namespace Javbuddy.Services.Mcp;
 /// <summary>MCP write tools for actors and tags. The edits overwrite values without an undo, so they are hinted
 /// destructive, as is taking an alias off. Each acts through the same service and shared operation
 /// (<see cref="ApiActorOperations"/>, <see cref="ApiTagOperations"/>) as the REST write route it mirrors, and answers
-/// the actor or tag afterwards. None deletes anything or writes an .nfo file: renaming an actor updates the cast of
-/// their movies in Javbuddy only.</summary>
+/// the actor or tag afterwards. None deletes anything or writes an .nfo file itself: renaming an actor updates the cast
+/// of their movies in Javbuddy, and the .nfo only follows when automatic drift resolution allows it.</summary>
 [McpServerToolType]
 public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 {
@@ -25,7 +25,7 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 
     [McpServerTool(Name = "update_actor", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Change some of an actor's profile in Javbuddy. Only the fields given change; an empty string clears a text field or the birth date. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always. A name another actor has, as their name or an alias, is refused, and so is a new first or last name with a comma or a semicolon. Returns the actor afterwards.")]
+    [Description("Change some of an actor's profile in Javbuddy. Only the fields given change; an empty string clears a text field or the birth date. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. A name another actor has, as their name or an alias, is refused, and so is a new first or last name with a comma or a semicolon. Returns the actor afterwards.")]
     public async Task<CallToolResult> UpdateActor(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The given name (can't be cleared). Javbuddy shows the name family name first.")] string? firstName = null,
@@ -121,7 +121,7 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 
     [McpServerTool(Name = "update_tag", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagItem))]
-    [Description("Rename a tag or change its parent. Only what's given changes. Renaming also approves the tag. The movies carrying it get their genres updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always. A name another tag has is refused, and so is a new name with ##, ›, a line break or a control character. Returns the tag afterwards.")]
+    [Description("Rename a tag or change its parent. Only what's given changes. Renaming also approves the tag. The movies carrying it get their genres updated in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. A name another tag has is refused, and so is a new name with ##, ›, a line break or a control character. Returns the tag afterwards.")]
     public async Task<CallToolResult> UpdateTag(
         [Description("The tag's id (id in list_tags).")] int tagId,
         [Description("The new name (can't be cleared).")] string? name = null,

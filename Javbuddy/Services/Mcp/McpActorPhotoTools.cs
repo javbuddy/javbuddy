@@ -19,7 +19,7 @@ public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService 
 {
     [McpServerTool(Name = "get_actor_photos", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpActorGallery))]
-    [Description("An actor's photo gallery: all their albums (id, name, photo count) and one page of their photos, newest first (id, album, when uploaded, aspect ratio, kind: still, animated or video, and links to the images).")]
+    [Description("An actor's photo gallery: all their albums, and one page of their photos, newest first. An album has an id, name and photo count; a photo an id, album, upload time, aspect ratio, kind (still, animated or video) and image links.")]
     public async Task<CallToolResult> GetActorPhotos(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("How many photos to skip (default 0).")] int? skip = null,

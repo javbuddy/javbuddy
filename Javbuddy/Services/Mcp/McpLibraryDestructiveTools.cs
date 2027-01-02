@@ -50,7 +50,7 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "delete_tag", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
-    [Description("Delete a tag, as Delete on the Tags page does: it comes off every movie and scene (their genres are updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always). Metadata naming it can add it again; to stop that, ignore it with ignore_tags instead. A tag with subtags is refused.")]
+    [Description("Delete a tag, as Delete on the Tags page does: it comes off every movie and scene. Their genres are updated in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. Metadata naming it can add it again; to stop that, ignore it with ignore_tags instead. A tag with subtags is refused.")]
     public async Task<CallToolResult> DeleteTag(
         [Description("The tag's id (id in list_tags).")] int tagId,
         CancellationToken ct = default)
@@ -64,7 +64,7 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "ignore_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
-    [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene (their genres are updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always), and metadata naming it no longer adds it. A tag with subtags is skipped, and every id must name a tag list_tags lists, or nothing is ignored. Returns how many were ignored (updated), and the skipped ones with the reason.")]
+    [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene, and no longer added by metadata naming it. The genres are updated in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. A tag with subtags is skipped, and every id must name a tag list_tags lists, or nothing is ignored. Returns how many were ignored (updated), and the skipped ones with the reason.")]
     public async Task<CallToolResult> IgnoreTags(
         [Description("The tags' ids (1-500).")] int[] tagIds,
         CancellationToken ct = default)
@@ -81,7 +81,7 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "merge_actors", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Merge one actor into another, as the Merge dialog does: the target keeps its profile and fills in what it lacks from the source, takes the source's names as aliases and their movies, and the source is deleted. An .nfo file is only written when automatic .nfo drift resolution is set to Always. Merging into itself or into an unidentified performer is refused. Returns the target afterwards.")]
+    [Description("Merge one actor into another, as the Merge dialog does, and delete the merged one. The target keeps its profile and fills in what it lacks from the source, and takes the source's names as aliases and their movies. An .nfo file is only written if the setting Resolve .nfo drift automatically allows it. Merging into itself or into an unidentified performer is refused. Returns the target afterwards.")]
     public async Task<CallToolResult> MergeActors(
         [Description("The id of the actor to merge away (id in actor results).")] int sourceActorId,
         [Description("The id of the actor to keep (id in actor results).")] int targetActorId,

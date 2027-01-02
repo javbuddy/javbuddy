@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace Javbuddy.Services.Api;
@@ -108,7 +109,9 @@ public sealed record QueueRemoveRequest([ApiNotNull, ApiLimits(Min = 1, Max = Ap
 /// <summary>The downloads taken out of the queue (<c>removed</c>), with their torrents taken out of qBittorrent (the torrent
 /// only; downloaded files stay). <c>unfollowed</c> lists those of them whose torrent was taken over, and so is still in
 /// qBittorrent and only no longer followed.</summary>
-public sealed record QueueRemoval(IReadOnlyList<int> Removed, IReadOnlyList<int> Unfollowed);
+public sealed record QueueRemoval(
+    IReadOnlyList<int> Removed,
+    [property: Description("Those of removed whose torrent is still in qBittorrent.")] IReadOnlyList<int> Unfollowed);
 
 /// <summary>A download that is still in the queue, because qBittorrent didn't remove it, its torrent hasn't
 /// shown up there yet or it is being sorted, and why.</summary>
@@ -148,7 +151,7 @@ public sealed record HistoryItem(
 /// <c>webUrl</c> is the page for its code. <c>deletionId</c> numbers the deletion record: it isn't a movie id, and no
 /// route takes it.</summary>
 public sealed record DeletedMovieItem(
-    int DeletionId,
+    [property: Description("Numbers the deletion record, not a movie id.")] int DeletionId,
     string Code,
     string? Title,
     ApiMovieStatus PreviousStatus,
@@ -171,7 +174,7 @@ public sealed record ClientTorrentItem(
     long? EtaSeconds,
     DateTime? AddedAt,
     DateTime? CompletedAt,
-    int? TrackedDownloadId,
+    [property: Description("The queue or history download following it.")] int? TrackedDownloadId,
     string? TrackedMovieCode,
     string? SuggestedCode);
 

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Javbuddy.Services.Api;
 
@@ -42,10 +43,10 @@ public sealed record McpMovieState(
     IReadOnlyList<McpMovieTag> Tags,
     IReadOnlyList<McpCastName> Cast,
     MovieReviewState Review,
-    ApiNfoDrift NfoDrift,
+    [property: Description("Which side changed.")] ApiNfoDrift NfoDrift,
     string WebUrl,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? StillFromClips = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Warning = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("untag_movie only: a clip has the tag.")] bool? StillFromClips = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Only from set_movie_status.")] string? Warning = null);
 
 /// <summary>One of a movie's tags: its id and label.</summary>
 public sealed record McpMovieTag(int Id, string Label);
@@ -61,9 +62,9 @@ public sealed record McpCastName(string Name, int? ActorId);
 public sealed record McpMovieMetadataResult(
     McpMovieState Movie,
     IReadOnlyDictionary<string, string?> Fields,
-    string? Warning,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<JavinizerField>? Applied = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<JavinizerField>? Unchanged = null);
+    [property: Description("Saved, but this part was not done.")] string? Warning,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Only from apply_movie_metadata.")] IReadOnlyList<JavinizerField>? Applied = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Only from apply_movie_metadata.")] IReadOnlyList<JavinizerField>? Unchanged = null);
 
 /// <summary>search_releases: the movie's releases with the most seeders, most first (at most
 /// <see cref="McpDownloadTools.MaxReleases"/>), and <c>total</c>, how many Prowlarr found. Each <c>releaseId</c> grabs

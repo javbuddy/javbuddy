@@ -1,0 +1,163 @@
+# MCP tools
+
+What an AI assistant can do through Javbuddy's MCP server. How to turn the server on, connect an assistant and what to know about security is in the configuration reference, under [MCP server](configuration.md#mcp-server).
+
+## What you can ask
+
+Ask in your own words; the assistant picks the tools. For example:
+
+- **"Which movies on my wanted list are already out?"** It lists your wanted movies by release date, so it can tell which dates have passed.
+- **"Show me my favorite scenes with the tag Rooftop."** The same works for highlights and apexes, for an actor, and for movies.
+- **"Fetch the metadata of ABCD-123 and show me what differs. Then take only the release date and the cast."** Fetching changes nothing. Only the fields you choose are applied.
+- **"Do I have ABCD-123, ABCD-124 or ABCD-125?"** It can check up to 500 codes at once.
+- **"What is downloading, and how long will it take?"**
+
+Some things have no tool, so you do them in the web UI:
+
+- sorting a finished download into your library;
+- adding and editing scenes, highlights and apexes;
+- creating, editing and assigning actor tags (the tools can only list them and filter movies and clips by them);
+- uploading files from your computer (the [JSON API](configuration.md#public-api) can upload an actor's photos and portrait, but no pictures of a movie);
+- deleting a movie's folder, and writing Javbuddy's metadata into a movie's `.nfo` file (the JSON API can do both), or editing that file yourself;
+- changing settings and restoring a backup.
+
+## How the tools answer
+
+- Each result starts with one line that says what was done or what now holds, followed by the JSON. In that line, names are shown on a single line and cut to 100 characters, and sizes are in decimal units (1 TB is 1,000,000,000,000 bytes), like the byte counts in the JSON. The JSON keeps the whole names.
+- The list tools return at most 100 items a call (25 unless `take` says otherwise), smaller pages than the JSON API's 500, so one result fits in the assistant's context. `get_actor_photos` pages an actor's photos the same way, and `search_releases` returns the 50 releases with the most seeders along with how many Prowlarr found.
+- An argument with a fixed set of values (a movie's status, a sort, a clip kind, a content type, ...) lists them as an `enum` in the tool's input schema, spelled as in the JSON API (`wanted`, `got`, `mostUsed`). The server also takes them in another case.
+- A write says what it really changed:
+  - `bulk_update_movies` gives `changed`, `addedTagIds` and `removedTagIds` for each movie. Sending the `addedTagIds` as `removeTagIds` undoes the adding. Tags taken off can only be added again once they are approved, and then no longer pass down to the movie's clips.
+  - `apply_movie_metadata` lists the fields that changed (`applied`) and the others (`unchanged`). A field the fetch has nothing for keeps its value.
+  - `add_movie` and `add_discovery_candidate` say whether metadata was found and where (`metadataFound`, `metadataSource`, `metadataError`), and `rescan_movie` why javinizer-go wasn't asked (`metadataSkipped`).
+  - `ignore_tags` says which tags it skipped and why, `untag_movie` whether the movie's clips still carry the tag (`stillFromClips`), and `reset_actor_portrait` whether there was a portrait to remove (`changed`).
+  - `set_movie_status` warns when a movie without files is set to `got`, because a library rescan sets it back to wanted unless it finds the movie's folder or can't read the library.
+- `lookup_movie` and adding a movie can differ: a lookup asks the imported r18.dev dump first and then javinizer-go, while adding reads the movie's library folder first and then asks javinizer-go.
+- Errors come back to the assistant as tool errors with a plain message, with server paths removed. The message also names what the error points at, such as the id of the album or tag a name clashes with ("(albumId 12)") or the invalid arguments.
+
+## All tools
+
+**Access** says what a tool needs: *read* changes nothing in Javbuddy, *write* changes something and is on by default, and the others are only offered when you set [`Mcp__AllowDestructive=true`](configuration.md#mcp-server).
+
+<!-- tools:start (made from the code, see "Contract snapshots" in CONTRIBUTING.md; don't edit by hand) -->
+
+### Javbuddy itself
+
+| Tool | What it does | Access |
+|---|---|---|
+| `get_system_status` | Javbuddy's version, start time, database migration state and each integration's health (javinizer-go, Prowlarr, qBittorrent, Jellyfin, ...). | read |
+| `list_tasks` | The scheduled tasks (slug, name, interval, last and next run) and their most recent runs with status and progress. | read |
+| `run_task` | Run a scheduled task now, as System > Tasks' Run now does (e.g. library-rescan, image-cache, movie-discovery-scan, r18dev-dump-import). | write |
+| `get_disk_space` | Free and total space for the data directory, library roots, image cache and object store, by name (never the server path). | read |
+
+### Finding movies and scenes
+
+| Tool | What it does | Access |
+|---|---|---|
+| `search_library` | Search the library as the header search box does: movies by code or title, and actors by name, Japanese name or alias. | read |
+| `check_codes` | The library status of up to 500 release codes at once: got, wanted, downloading, deleted or untracked. | read |
+| `parse_release_title` | Find the release code in a release or file name (e.g. "\[Group] VLVO-135 1080p.mp4") and say whether the library has it, as check_codes would. | read |
+| `lookup_movie` | A release's metadata by code (title, studio, release date, cast, cover) without adding it: from the r18.dev dump, else javinizer-go. | read |
+| `list_movies` | The library's movies matching the filters, one page at a time (as the Movies page lists them). | read |
+| `get_movie` | One movie with its metadata, tags, cast, versions (files) and flags, by movieId or by code. | read |
+| `get_movie_nfo_status` | The movie's .nfo file checked against Javbuddy's metadata (nfoDrift: which side changed; and conflicts), with the .nfo Javbuddy would write. | read |
+| `get_movie_clips` | A movie's scenes, highlights and apexes, with their time ranges, tags (own, inherited, rolled up), actors and media URLs. | read |
+| `find_clips` | Clips of one kind (scene, highlight or apex) across the library, as the Scenes wall lists them, one page at a time. | read |
+
+### Changing movies
+
+| Tool | What it does | Access |
+|---|---|---|
+| `add_movie` | Add a movie to the library by release code, as wanted, and look up its metadata. | write |
+| `set_movie_status` | Set a movie's status: got (owned) or wanted. | write |
+| `set_movie_favorite` | Set whether a movie is a favorite. | write |
+| `tag_movie` | Give a movie a tag, by tagId or by the exact name of an existing approved tag. | write |
+| `untag_movie` | Take a tag off a movie. | write |
+| `link_actor` | Add a tracked actor to a movie's cast. | write |
+| `unlink_actor` | Take a tracked actor out of a movie's cast. | write |
+| `update_movie_metadata` | Change some of a movie's metadata in Javbuddy. | write |
+| `fetch_movie_metadata` | Scrape a movie with javinizer-go and compare it field by field with what Javbuddy has. | read |
+| `apply_movie_metadata` | Apply chosen fields from a fetch_movie_metadata result to its movie. | write |
+| `rescan_movie` | Rescan one movie now, as the web UI's Rescan does: its files and .nfo (read), javinizer-go metadata, actor links and Jellyfin link. | write |
+| `bulk_update_movies` | Apply one edit to up to 200 movies: status, favorite, tags to add (existing approved tags only) and tags to remove. | write |
+| `set_movie_version` | Edit one of a movie's versions (video files) in Javbuddy: make it the primary version, set its VR format, or its content type. | write |
+| `review_movie` | One Cleanup review action on a movie: snooze, unsnooze, blacklist, unblacklist or reviewed. | write |
+
+### Actors, tags, the r18.dev catalog and Discover
+
+| Tool | What it does | Access |
+|---|---|---|
+| `list_actors` | The tracked actors by name, one page at a time (unidentified performers left out). | read |
+| `get_actor` | One actor's profile, aliases, physical attributes and library counts, by actorId or by name (display name or alias; else a name search with a single hit). | read |
+| `get_actor_missing_releases` | An actor's r18.dev releases the library neither tracks nor deleted, newest first, one page at a time. | read |
+| `list_tags` | The library's tags (not actor tags, which list_actor_tags has) with how many movies and scenes carry each, and whether each is awaiting review, one page at a time. | read |
+| `list_actor_tags` | The library's actor tags (tags on one actor within a movie or clip, like a hair colour) with how many movies carry each, one page at a time. | read |
+| `approve_tags` | Approve up to 500 tags at once, so they're no longer awaiting review. | write |
+| `browse_catalog` | Browse the imported r18.dev catalog, newest first, each release with its library status as check_codes gives it (got, wanted, downloading, deleted or untracked), one page at a time. | read |
+| `get_catalog_release` | Everything the imported r18.dev catalog has on one release, and its library status as check_codes gives it. | read |
+| `list_discovery_candidates` | New releases found on studio sites, awaiting a decision (Movies > Discover), newest first, one page at a time. | read |
+| `get_discovery_candidate` | Everything known about one discovered release, whatever its status (new, dismissed or added): its gallery, its actresses with their pages, when it was first seen. | read |
+| `add_discovery_candidate` | Add a discovered release to the library as wanted, and look up its metadata. | write |
+| `dismiss_discovery_candidate` | Dismiss a discovered release, so it leaves the Discover list and later scans don't bring it back. | write |
+
+### Changing actors and tags
+
+| Tool | What it does | Access |
+|---|---|---|
+| `update_actor` | Change some of an actor's profile in Javbuddy. | write |
+| `set_actor_favorite` | Set whether an actor is a favorite. | write |
+| `add_actor_alias` | Give an actor another name they're credited under. | write |
+| `remove_actor_alias` | Take an alias off an actor, by the alias id get_actor lists. | write |
+| `create_tag` | Add a tag, approved; with parentTagId, as a subtag of an approved top-level tag. | write |
+| `update_tag` | Rename a tag or change its parent. | write |
+
+### Actor photos
+
+| Tool | What it does | Access |
+|---|---|---|
+| `get_actor_photos` | An actor's photo gallery: all their albums, and one page of their photos, newest first. | read |
+| `add_actor_photo` | Fetch an image from a URL (a JPEG, PNG or WebP, within the upload size limit) and add it to an actor's photo gallery, into one of their albums when albumId is given. | write |
+| `set_actor_portrait` | Set an actor's portrait (profile picture) from an image URL (a JPEG, PNG or WebP) or from one of their gallery photos by photoId; give exactly one. | write |
+| `create_actor_album` | Add an empty photo album to an actor's gallery. | write |
+| `rename_actor_album` | Rename one of an actor's photo albums. | write |
+| `move_actor_photo` | Move one of an actor's photos into one of their albums (send albumId), or take it out of its album and keep it in the gallery (send removeFromAlbum: true). | write |
+
+### Releases and downloads
+
+| Tool | What it does | Access |
+|---|---|---|
+| `search_releases` | Search Prowlarr for a tracked movie's releases: the 50 with the most seeders, most first. | read |
+| `get_download_queue` | The download queue (grabbed or taken-over downloads not yet sorted or removed), newest first, with qBittorrent's live progress, speed and ETA when it answers. | read |
+| `get_queue_status` | How many downloads are in the queue, and how many are queued, downloading, seeding, completed (waiting to be sorted) and errored. | read |
+| `get_download_history` | Downloads that left the queue (sorted or removed), newest grab first, one page at a time. | read |
+| `get_deleted_movies` | Movies removed from the library, newest first, with the status each had. | read |
+| `list_client_torrents` | Every torrent in qBittorrent, whoever added it, newest first, each with the queue download following it (if any) and the code its name suggests. | read |
+| `take_over_torrent` | Take a finished qBittorrent torrent over for a movie, so it shows in the queue and can be sorted. | write |
+
+### Grabbing releases and removing downloads
+
+| Tool | What it does | Access |
+|---|---|---|
+| `grab_release` | Send a release from search_releases to qBittorrent: starts a real download. | needs `Mcp__AllowDestructive` |
+| `remove_download` | Take downloads out of the queue and their torrents out of qBittorrent. | needs `Mcp__AllowDestructive` |
+
+### Deleting, merging and ignoring
+
+| Tool | What it does | Access |
+|---|---|---|
+| `delete_movie` | Remove a movie from the library, as Delete on its page does without deleting files: its record, versions, tags and clips in Javbuddy go, and it's listed in get_deleted_movies. | needs `Mcp__AllowDestructive` |
+| `delete_actor` | Delete an actor, as Delete on their page does: their links to movies, aliases and pictures go, and the movies keep the name in their cast, unmatched. | needs `Mcp__AllowDestructive` |
+| `delete_tag` | Delete a tag, as Delete on the Tags page does: it comes off every movie and scene. | needs `Mcp__AllowDestructive` |
+| `ignore_tags` | Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene, and no longer added by metadata naming it. | needs `Mcp__AllowDestructive` |
+| `merge_actors` | Merge one actor into another, as the Merge dialog does, and delete the merged one. | needs `Mcp__AllowDestructive` |
+| `merge_tags` | Merge up to 500 tags into one, as the Tags page's Merge does: their movies and scenes get the target instead, their subtags move to it, and they're deleted. | needs `Mcp__AllowDestructive` |
+
+### Deleting actor photos
+
+| Tool | What it does | Access |
+|---|---|---|
+| `delete_actor_photo` | Delete one of an actor's gallery photos, with the image Javbuddy stored for it. | needs `Mcp__AllowDestructive` |
+| `delete_actor_album` | Delete one of an actor's photo albums as the gallery's Delete Album does: the photos in it are deleted with it, not moved out. | needs `Mcp__AllowDestructive` |
+| `reset_actor_portrait` | Remove an actor's uploaded portrait, as the portrait dialog's Revert to Library Photo does, so the picture from their movies' library folders or their metadata shows again. | needs `Mcp__AllowDestructive` |
+
+<!-- tools:end -->

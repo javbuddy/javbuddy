@@ -162,7 +162,7 @@ public sealed class McpLibraryTools(
 
     [McpServerTool(Name = "add_discovery_candidate", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieAdd))]
-    [Description("Add a discovered release to the library as wanted, looking up its metadata (local library, then javinizer-go; not the r18.dev dump, which lookup_movie asks first, so the two can differ). metadataFound, metadataSource and metadataError say what it found; when the lookup fails, the movie gets the studio site's details, but not when it has a library folder without an .nfo. One the library already tracks isn't added again: the existing movie comes back with added false.")]
+    [Description("Add a discovered release to the library as wanted, and look up its metadata. That asks the local library, then javinizer-go, but not the r18.dev dump, which lookup_movie asks first, so the two can differ. metadataFound, metadataSource and metadataError say what it found; when the lookup fails, the movie gets the studio site's details, but not when it has a library folder without an .nfo. One the library already tracks isn't added again: the existing movie comes back with added false.")]
     public async Task<CallToolResult> AddDiscoveryCandidate(
         [Description("The candidate's id (id in list_discovery_candidates).")] int candidateId,
         CancellationToken ct = default)

@@ -29,7 +29,7 @@ public sealed class McpMovieTools(
 {
     [McpServerTool(Name = "search_library", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(SearchResponse))]
-    [Description("Search the library as the header search box does: movies by code (hyphens and spaces ignored) or title and actors by name, Japanese name or alias; the movie whose code was given comes first, then codes and names starting with the text. movieTotal and actorTotal count all matches, also those take leaves out.")]
+    [Description("Search the library as the header search box does: movies by code or title, and actors by name, Japanese name or alias. Hyphens and spaces in a code are ignored. The movie whose code was given comes first, then codes and names starting with the text. movieTotal and actorTotal count all matches, also those take leaves out.")]
     public async Task<CallToolResult> SearchLibrary(
         [Description("The text to look for.")] string query,
         [Description("The most movies, and the most actors, to return (1-50, default 10).")] int? take = null,
@@ -40,7 +40,7 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "check_codes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(CodeStatusResponse))]
-    [Description("The library status of up to 500 release codes at once: got, wanted, downloading, deleted or untracked, one entry per code in order. Codes match ignoring case, hyphens, zero-padding and distributor prefixes (matchedCode says what each matched); text that isn't a code comes back untracked.")]
+    [Description("The library status of up to 500 release codes at once: got, wanted, downloading, deleted or untracked. One entry per code, in order. Codes match ignoring case, hyphens, zero-padding and distributor prefixes (matchedCode says what each matched); text that isn't a code comes back untracked.")]
     public async Task<CallToolResult> CheckCodes(
         [Description("The codes to check, e.g. [\"VLVO-135\", \"118vlvo00135\"].")] string[] codes,
         CancellationToken ct = default) =>

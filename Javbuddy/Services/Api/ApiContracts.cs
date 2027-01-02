@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace Javbuddy.Services.Api;
@@ -9,6 +10,9 @@ namespace Javbuddy.Services.Api;
 // show names while the app's global JSON options (used by Blazor and DeoVR) stay as they are. Dates are UTC and
 // serialize as ISO-8601 with a "Z". A request body with a field its record doesn't have is a 400 naming the field. A
 // breaking change goes to /api/v2; additive changes stay on v1.
+// What a field means is in its record's summary. The MCP tools' output schemas don't show those, so a field whose name
+// doesn't explain it also has a [Description]. Keep them few and short: a record's are repeated in every tool that
+// returns it.
 
 /// <summary>One page of a list: <c>items</c> from <c>skip</c>, at most <c>take</c> of them, out of <c>total</c>.</summary>
 public sealed record Page<T>(IReadOnlyList<T> Items, int Total, int Skip, int Take);
@@ -77,7 +81,7 @@ public sealed record TaskRun(
     int Id,
     string Slug,
     string TaskName,
-    TaskRunStatus Status,
+    [property: Description("failed also when cancelled or interrupted.")] TaskRunStatus Status,
     DateTime QueuedAt,
     DateTime? StartedAt,
     DateTime? EndedAt,
@@ -86,7 +90,7 @@ public sealed record TaskRun(
     string? ProgressStage,
     string? Summary,
     string? Error,
-    TaskRunOutcome? Outcome);
+    [property: Description("How the run ended, null until then.")] TaskRunOutcome? Outcome);
 
 /// <summary>GET /system/tasks/{slug}: the task's most recently queued run and its most recently finished one.</summary>
 public sealed record TaskDetail(string Slug, string Name, TaskRun? Latest, TaskRun? LastCompleted);
