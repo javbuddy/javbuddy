@@ -1,5 +1,7 @@
+using System.Globalization;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
@@ -8,7 +10,8 @@ using Javbuddy.Services.Tags;
 namespace Javbuddy.Services.Api;
 
 /// <summary>The filters <see cref="ApiMovieOperations.ListAsync"/> takes: the common Movies grid filters, a sort and a
-/// page. Each is as the caller sent it, checked there.</summary>
+/// page. Each is as the caller sent it, checked there; only the .nfo drift, which GET /movies doesn't take, comes as
+/// values.</summary>
 public sealed record MovieListQuery(
     string? Status = null,
     string? Text = null,
@@ -20,7 +23,10 @@ public sealed record MovieListQuery(
     string? Sort = null,
     bool? Desc = null,
     int? Skip = null,
-    int? Take = null);
+    int? Take = null,
+    string? ReleasedFrom = null,
+    string? ReleasedTo = null,
+    IReadOnlyCollection<ApiNfoDrift>? NfoDrift = null);
 
 /// <summary>The library's movies, read: the operations behind the REST movie routes and the MCP movie tools, so both
 /// filter, sort, page, match codes and report errors the same way.</summary>
@@ -69,6 +75,9 @@ public static class ApiMovieOperations
             }
         }
         ResolveSort(query.Sort, query.Desc, errors, out var sort);
+        // Blank counts as left out, as for the other texts here. A body is taken at its word instead (CheckFilterRanges).
+        var (releasedFrom, releasedTo) = (query.ReleasedFrom.TrimToNull(), query.ReleasedTo.TrimToNull());
+        CheckReleased(releasedFrom, releasedTo, "", errors);
 
         var filter = new MovieGridFilter(
             Status: status,
@@ -77,7 +86,10 @@ public static class ApiMovieOperations
             Genres: string.IsNullOrWhiteSpace(query.Genre) ? null : [query.Genre.Trim()],
             ActorIds: query.ActorId is { } actor ? [actor] : null,
             Features: query.Favorite == true ? [MovieFeatureFilterOption.Favorites] : null,
-            NonFavoritesOnly: query.Favorite == false);
+            NfoDriftKinds: query.NfoDrift?.Select(ApiMappers.ToNfoDriftKind).ToList(),
+            NonFavoritesOnly: query.Favorite == false,
+            ReleasedFrom: ParseDate(releasedFrom),
+            ReleasedTo: ParseDate(releasedTo));
 
         if (query.ActorId is { } actorId && !await actors.ExistsAsync(actorId, ct))
         {
@@ -121,8 +133,7 @@ public static class ApiMovieOperations
         var text = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
         var values = kind switch
         {
-            // ListAsync trims the studio it is given, so it can't find one stored with a space at either end.
-            FilterOptionKind.Studio => [.. (await grid.GetStudioValuesAsync(text, ct)).Where(v => v.Value == v.Value.Trim())],
+            FilterOptionKind.Studio => await GetStudioValuesAsync(text, grid, ct),
             FilterOptionKind.Genre => await grid.GetGenreValuesAsync(text, ct),
             FilterOptionKind.Codec => await grid.GetCodecValuesAsync(text, ct),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
@@ -133,6 +144,11 @@ public static class ApiMovieOperations
             resolvedSkip,
             resolvedTake));
     }
+
+    /// <summary>The studios <see cref="ListAsync"/> can find, most used first. It trims the studio it is given, so one stored
+    /// with a space at either end isn't among them.</summary>
+    public static async Task<List<MovieFilterValue>> GetStudioValuesAsync(string? text, IMovieGridQueryService grid, CancellationToken ct) =>
+        [.. (await grid.GetStudioValuesAsync(text, ct)).Where(v => v.Value == v.Value.Trim())];
 
     /// <summary>The message for ids a filter names that nothing has.</summary>
     public static string UnknownIds(string kind, IReadOnlyList<int> ids) =>
@@ -145,10 +161,35 @@ public static class ApiMovieOperations
             ? $"{field} must be between {DateTime.MinValue.Year} and {DateTime.MaxValue.Year}."
             : null;
 
+    /// <summary>A date sent as text, in the one form taken: 2024-05-01, with nothing around it. Null for anything else, which
+    /// <see cref="CheckReleased"/> refuses unless it is null itself, and so left out.</summary>
+    public static DateOnly? ParseDate(string? text) =>
+        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
+
+    /// <summary>Adds an error for each of the two that isn't a date, or for a to before its from. Only null is left out: a blank
+    /// date in the filter of a .nfo push, say from an empty variable in a script, must not widen it to every movie.
+    /// <paramref name="prefix"/> is what comes before their names ("filter." in a body).</summary>
+    private static void CheckReleased(string? from, string? to, string prefix, Dictionary<string, string[]> errors)
+    {
+        var (fromField, toField) = ($"{prefix}releasedFrom", $"{prefix}releasedTo");
+        foreach (var (field, text) in new[] { (fromField, from), (toField, to) })
+        {
+            if (text is not null && ParseDate(text) is null)
+            {
+                errors[field] = [$"{field} must be a date in the form yyyy-mm-dd, such as 2024-05-01."];
+            }
+        }
+        if (ParseDate(from) > ParseDate(to))
+        {
+            errors[toField] = [$"{toField} must not be before {fromField}."];
+        }
+    }
+
     /// <summary>Adds an error for each range of <paramref name="filter"/> no movie could be in: a negative end, a release
-    /// year outside 1-9999, or a min above its max.</summary>
+    /// year outside 1-9999, or a min above its max; and for release dates that aren't dates or are the wrong way round.</summary>
     public static void CheckFilterRanges(MovieQueryFilter? filter, Dictionary<string, string[]> errors)
     {
+        CheckReleased(filter?.ReleasedFrom, filter?.ReleasedTo, "filter.", errors);
         if (filter?.Counts is { } counts)
         {
             Check("counts.scenes", counts.Scenes, NegativeError);
@@ -233,7 +274,8 @@ public static class ApiMovieOperations
     {
         var total = await grid.CountAsync(filter, ct);
         var movies = skip < total ? await grid.GetRangeAsync(filter, sort, skip, take, ct) : [];
-        return new Page<MovieSummary>([.. movies.Select(m => ApiMappers.ToMovieSummary(m))], total, skip, take);
+        var downloading = await LibraryCodeStates.GetDownloadingCodesAsync(movies.Select(TrackedMovieRef.From), grid, ct);
+        return new Page<MovieSummary>([.. movies.Select(m => ApiMappers.ToMovieSummary(m, downloading))], total, skip, take);
     }
 
     /// <summary>The grid sort for <paramref name="sort"/> (default <see cref="DefaultSort"/>), adding an error for one

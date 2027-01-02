@@ -80,8 +80,11 @@ public sealed record CodeStatusVersion(string FileName, string? Resolution, int?
 /// case, no hyphen), and its library status as in /movies/status.</summary>
 public sealed record ParseResult(string? Code, string? NormalizedCode, string? MatchedCode, CodeLibraryStatus Status, int? MovieId);
 
-/// <summary>A movie in a list. <c>versionCount</c> is how many versions (video files) it has; <c>posterUrl</c> is its
-/// poster thumbnail, or null when it has no metadata.</summary>
+/// <summary>A movie in a list. <c>versionCount</c> is how many versions (video files) it has and <c>sizeBytes</c> their size
+/// together, null without a file; <c>runtimeMinutes</c> is the metadata's. <c>sort=size</c> and <c>sort=runtime</c> go by
+/// these two. <c>nfoDrift</c> is the .nfo drift last recorded, as in /movies/{id}. <c>isDownloading</c> is a wanted movie
+/// that /movies/status calls <c>downloading</c>; its <c>status</c> stays <c>wanted</c>. <c>posterUrl</c> is its poster
+/// thumbnail, or null when it has no metadata.</summary>
 public sealed record MovieSummary(
     int Id,
     string Code,
@@ -93,6 +96,10 @@ public sealed record MovieSummary(
     bool IsVr,
     ApiContentType ContentType,
     int VersionCount,
+    [property: Description("All versions together.")] long? SizeBytes,
+    int? RuntimeMinutes,
+    [property: Description("Which side changed, as last recorded.")] ApiNfoDrift NfoDrift,
+    [property: Description("Wanted, with an active torrent.")] bool IsDownloading,
     string? PosterUrl,
     string WebUrl);
 
@@ -376,10 +383,11 @@ public sealed record MovieQueryRequest(
 /// <summary>The Movies grid's filters, except library, label, series, director and watched; all of them apply together,
 /// and a left-out one doesn't filter. Studios, genres, actors and actor tags include a movie with any one picked,
 /// unless <c>matchAllGenres</c> or <c>matchAllActorTags</c> asks for all of them (studios and actors have no such
-/// flag); <c>excluded…</c> lists remove movies having any of them (with <c>actorIds</c>, an excluded actor tag only
+/// flag); a studio is its whole name, ignoring case; <c>excluded…</c> lists remove movies having any of them (with <c>actorIds</c>, an excluded actor tag only
 /// counts on those actors). A genre is a tag name, or "Parent##Name" for a subtag (see /movies/options); a parent genre
 /// also matches its subtags. <c>q</c> matches code (hyphens and spaces ignored) or title, <c>codePrefix</c> the start
-/// of the code.</summary>
+/// of the code. <c>releasedFrom</c> and <c>releasedTo</c> are dates ("2024-05-01"), both included, and never match a movie
+/// without a release date; leave one out or send null for no limit, as a blank one is refused. <c>nfoDrift</c> goes by the drift last recorded.</summary>
 public sealed record MovieQueryFilter(
     StatusFilter? Status = null,
     string? Q = null,
@@ -403,7 +411,9 @@ public sealed record MovieQueryFilter(
     IReadOnlyList<NfoDriftFilter>? NfoDrift = null,
     CountsFilter? Counts = null,
     RangesFilter? Ranges = null,
-    ActorAttributesFilter? ActorAttributes = null);
+    ActorAttributesFilter? ActorAttributes = null,
+    [ApiDate] string? ReleasedFrom = null,
+    [ApiDate] string? ReleasedTo = null);
 
 /// <summary>An inclusive range; either end may be left out. Neither may be negative, nor <c>min</c> above
 /// <c>max</c>.</summary>

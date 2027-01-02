@@ -153,4 +153,56 @@ public sealed class MovieWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAp
         await factory.NfoSync.Received(1).PushNfoDriftAsync(
             Arg.Is<IReadOnlyList<int>>(ids => ids.SequenceEqual(new[] { movie.Id })), true, Arg.Any<IProgress<TaskProgress>?>(), Arg.Any<CancellationToken>());
     }
+
+    [Theory]
+    [InlineData("2024-05-01", null, false, "B,C,E")]
+    [InlineData(null, "2024-05-02", false, "A,B,C")]
+    [InlineData("2024-05-01", "2024-05-02", false, "B,C")]
+    [InlineData("2024-05-01", "2024-05-02", true, "B,C,D")]
+    [InlineData(null, null, false, "A,B,C,E,F")]
+    public async Task NfoPush_ByReleaseDate_TakesOnlyTheDriftingMoviesInTheRange(string? from, string? to, bool includeExternal, string expected)
+    {
+        var prefix = $"APIPD{Guid.NewGuid():N}-";
+        Movie Drifting(string name, DateTime? date, NfoDriftKind drift = NfoDriftKind.JavbuddyChanged) => new() { Code = prefix + name, MetaReleaseDate = date, NfoDriftKind = drift };
+        var names = new Dictionary<int, string>();
+        foreach (var movie in new[]
+        {
+            Drifting("A", new(2024, 4, 30)), Drifting("B", new(2024, 5, 1)), Drifting("C", new(2024, 5, 2, 23, 59, 0)),
+            Drifting("D", new(2024, 5, 2), NfoDriftKind.ExternalEdit), Drifting("E", new(2024, 5, 3)), Drifting("F", null),
+            Drifting("G", new(2024, 5, 1), NfoDriftKind.None),
+        })
+        {
+            names[(await SeedMovieAsync(movie)).Id] = movie.Code[prefix.Length..];
+        }
+        IReadOnlyList<int>? pushed = null;
+        factory.NfoSync.PushNfoDriftAsync(Arg.Do<IReadOnlyList<int>>(ids => pushed = ids), includeExternal, Arg.Any<IProgress<TaskProgress>?>(), Arg.Any<CancellationToken>())
+            .Returns(new NfoDriftPushResult(0, 0, 0, 0));
+        var launcher = factory.Services.GetRequiredService<NfoDriftPushLauncher>();
+
+        var accepted = await (await factory.CreateApiClient().PostAsync("/api/v1/nfo/push",
+            Body(new { filter = new { codePrefix = prefix, releasedFrom = from, releasedTo = to }, includeExternal }))).JsonAsync(HttpStatusCode.Accepted);
+        await Poll.UntilAsync(() => !launcher.IsRunning, intervalMs: 50);
+
+        Assert.NotNull(pushed);
+        Assert.Equal(expected, string.Join(",", pushed.Select(id => names[id]).Order(StringComparer.Ordinal)));
+        Assert.Equal(pushed.Count, accepted.GetProperty("movieCount").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("2024-05-01", "")]
+    [InlineData(" ", null)]
+    public async Task NfoPush_WithABlankReleaseDate_Is400_AndStartsNothing(string? from, string? to)
+    {
+        await SeedMovieAsync(new Movie { Code = $"APIPB{Guid.NewGuid():N}-1", NfoDriftKind = NfoDriftKind.ExternalEdit });
+        var launcher = factory.Services.GetRequiredService<NfoDriftPushLauncher>();
+        factory.NfoSync.ClearReceivedCalls();
+
+        await (await factory.CreateApiClient().PostAsync("/api/v1/nfo/push",
+            Body(new { filter = new { releasedFrom = from, releasedTo = to }, includeExternal = true }))).ProblemAsync(HttpStatusCode.BadRequest);
+
+        Assert.False(launcher.IsRunning);
+        await factory.NfoSync.DidNotReceive().PushNfoDriftAsync(
+            Arg.Any<IReadOnlyList<int>>(), Arg.Any<bool>(), Arg.Any<IProgress<TaskProgress>?>(), Arg.Any<CancellationToken>());
+    }
 }

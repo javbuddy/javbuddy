@@ -974,6 +974,22 @@ public class MoviesTests : InteractiveBunitContext
         Assert.Contains("Filter (1)", cut.Markup);
     }
 
+    [Theory]
+    [InlineData("StudioFilter", "AAA-001,AAA-002")]
+    [InlineData("ExcludedStudioFilter", "AAA-003")]
+    public void RememberedStudio_InAnotherCase_StillApplies(string field, string expected)
+    {
+        using var factory = SetUpServices();
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MetaStudio = "Velvet Orbit" }, new Movie { Code = "AAA-002", MetaStudio = "VELVET ORBIT" }, new Movie { Code = "AAA-003", MetaStudio = "Northlight" });
+        RememberedMoviesState($$"""{"{{field}}":["velvet orbit"]}""");
+
+        var cut = RenderLoaded();
+
+        Assert.Equal(expected, string.Join(",", RenderedCodes(cut).Order(StringComparer.Ordinal)));
+        Assert.Contains("Filter (1)", cut.Markup);
+    }
+
     [Fact]
     public void RememberedLibraries_NoMovieIsIn_AreDropped()
     {

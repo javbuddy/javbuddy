@@ -744,7 +744,7 @@ public class LibraryStatisticsServiceTests
     }
 
     [Fact]
-    public async Task Get_Makers_CountEachSpelling_WithoutBlanks_TiesByName()
+    public async Task Get_Makers_CountAStudioIgnoringCase_AndTheRestBySpelling_WithoutBlanks_TiesByName()
     {
         using var factory = new TestDbContextFactory();
         string?[] studios = ["b", "B", "b", "a", null, "", "  ", "\t", "É", .. Enumerable.Range(0, 9).Select(i => $"Z{i}")];
@@ -752,7 +752,7 @@ public class LibraryStatisticsServiceTests
 
         var makers = (await Service(factory).GetLibraryAsync()).Makers;
 
-        Assert.Equal([("b", 2), ("B", 1), .. Enumerable.Range(0, 8).Select(i => ($"Z{i}", 1))], makers.Studios.Select(r => (r.Label, r.Count)));
+        Assert.Equal([("b", 3), ("a", 1), .. Enumerable.Range(0, 8).Select(i => ($"Z{i}", 1))], makers.Studios.Select(r => (r.Label, r.Count)));
         Assert.Equal([new("Label", 2)], makers.Labels);
         Assert.Equal([new("Series", 3)], makers.Series);
         Assert.Equal([new("One, Two", 4)], makers.Directors);

@@ -6,7 +6,8 @@ What an AI assistant can do through Javbuddy's MCP server. How to turn the serve
 
 Ask in your own words; the assistant picks the tools. For example:
 
-- **"Which movies on my wanted list are already out?"** It lists your wanted movies by release date, so it can tell which dates have passed.
+- **"Which movies on my wanted list are already out?"** It asks for the wanted movies released up to today, which takes one call. The server doesn't tell it the date, so the assistant has to know which day it is.
+- **"Which movies have an `.nfo` file that doesn't match Javbuddy?"** It lists them by the difference last recorded, so run a library rescan first to have it up to date.
 - **"Which studios do I have the most movies from?"** It also works for genres and video codecs.
 - **"Show me my favorite scenes with the tag Rooftop."** The same works for highlights and apexes, for an actor, and for movies.
 - **"Fetch the metadata of ABCD-123 and show me what differs. Then take only the release date and the cast."** Fetching changes nothing. Only the fields you choose are applied.
@@ -26,7 +27,8 @@ Some things have no tool, so you do them in the web UI:
 
 - Each result starts with one line that says what was done or what now holds, followed by the JSON. In that line, names are shown on a single line and cut to 100 characters, and sizes are in decimal units (1 TB is 1,000,000,000,000 bytes), like the byte counts in the JSON. The JSON keeps the whole names.
 - The list tools return at most 100 items a call (25 unless `take` says otherwise), smaller pages than the JSON API's 500, so one result fits in the assistant's context. `get_actor_photos` pages an actor's photos the same way, and `search_releases` returns the 50 releases with the most seeders along with how many Prowlarr found.
-- `list_movies` takes a studio or genre as `list_filter_options` lists it: a studio's exact name, or a genre's, which is `Parent##Name` for a subtag. Each comes with the number of movies `list_movies` finds for it without another filter. `list_filter_options` lists the video codecs too, but no tool filters by them; in the JSON API, `codecs` in the filter of `POST /movies/query` takes them.
+- `list_movies` takes a studio or genre as `list_filter_options` lists it: a studio's whole name, in any case, or a genre's, which is `Parent##Name` for a subtag. One that no movie has is an error that names up to five similar ones. Each comes with the number of movies `list_movies` finds for it without another filter. `list_filter_options` lists the video codecs too, but no tool filters by them; in the JSON API, `codecs` in the filter of `POST /movies/query` takes them.
+- Each movie `list_movies` returns has its size, runtime, `.nfo` drift and whether it is downloading. A downloading movie's `status` is still `wanted`. The `.nfo` drift, also as the filter `nfoDrift`, is the one last recorded; `get_movie_nfo_status` looks at the file itself.
 - An argument with a fixed set of values (a movie's status, a sort, a clip kind, a content type, ...) lists them as an `enum` in the tool's input schema, spelled as in the JSON API (`wanted`, `got`, `mostUsed`). The server also takes them in another case.
 - A write says what it really changed:
   - `bulk_update_movies` gives `changed`, `addedTagIds` and `removedTagIds` for each movie. Sending the `addedTagIds` as `removeTagIds` undoes the adding. Tags taken off can only be added again once they are approved, and then no longer pass down to the movie's clips.

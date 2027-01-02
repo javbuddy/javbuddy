@@ -159,7 +159,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             Assert.DoesNotContain(properties, p => p.Contains("delete", StringComparison.OrdinalIgnoreCase) && p != "includeDeleted");
             // set_movie_version's fileId names a version row in Javbuddy, not a file on disk.
             Assert.DoesNotContain(properties, p => p.Contains("file", StringComparison.OrdinalIgnoreCase) && p != "fileId");
-            Assert.DoesNotContain(properties, p => p.Contains("nfo", StringComparison.OrdinalIgnoreCase));
+            // list_movies' nfoDrift filters by the drift last recorded; it reads and writes no .nfo.
+            Assert.DoesNotContain(properties, p => p.Contains("nfo", StringComparison.OrdinalIgnoreCase) && (tool.Name, p) != ("list_movies", "nfoDrift"));
             Assert.DoesNotContain(properties, p => p.Contains("path", StringComparison.OrdinalIgnoreCase));
         }
     }
@@ -302,6 +303,85 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task ListMovies_WantedAlreadyOut_AndWithNfoConflicts_TakeOneCallEach_AndAnswerAsRestDoes()
+    {
+        // Its own app, so the library holds only these movies.
+        using var app = new ApiAppFactory();
+        var http = app.CreateApiClient();
+        var today = DateTime.UtcNow.Date;
+        var downloading = new Movie { Code = "OUT-3", MetaReleaseDate = today.AddDays(-9) };
+        await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().AddRangeAsync(
+            new Movie { Code = "OUT-1", MetaReleaseDate = today.AddDays(1) },
+            new Movie { Code = "OUT-2", MetaReleaseDate = today.AddHours(20) },
+            new TorrentDownload { Movie = downloading, MovieCode = "OUT-3", Status = TorrentDownloadStatus.Downloading },
+            new Movie { Code = "OUT-4" },
+            new Movie { Code = "OUT-5", Status = MovieStatus.Got, MetaReleaseDate = today.AddDays(-5), NfoDriftKind = NfoDriftKind.ExternalEdit, LocalFileSizeBytes = 100, MetaRuntimeMinutes = 90 },
+            new Movie { Code = "OUT-6", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.Unreadable });
+        await using var client = await ConnectAsync(app);
+        async Task<JsonElement> ListAsync(Dictionary<string, object?> args) => Structured(await CallAsync(client, "list_movies", args));
+        static string Codes(JsonElement page) => string.Join(",", page.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("code").GetString()));
+
+        var out1 = await ListAsync(new() { ["status"] = "wanted", ["releasedTo"] = $"{today:yyyy-MM-dd}", ["sort"] = "release" });
+        var conflicts = await ListAsync(new() { ["nfoDrift"] = "any", ["sort"] = "code" });
+        var edited = await ListAsync(new() { ["nfoDrift"] = "externalEdit" });
+        using var rest = JsonDocument.Parse(await http.GetStringAsync($"/api/v1/movies?status=wanted&releasedTo={today:yyyy-MM-dd}&sort=release"));
+        using var restConflicts = JsonDocument.Parse(await (await http.PostAsync("/api/v1/movies/query", new StringContent(
+            """{"filter":{"nfoDrift":["javbuddyChanged","externalEdit","bothChanged","unreadable"]},"sort":"code"}""", Encoding.UTF8, "application/json"))).Content.ReadAsStringAsync());
+
+        Assert.Equal(("OUT-2,OUT-3", 2), (Codes(out1), out1.GetProperty("total").GetInt32()));
+        Assert.Equal([false, true], out1.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("isDownloading").GetBoolean()));
+        Assert.Equal(("OUT-5,OUT-6", 2), (Codes(conflicts), conflicts.GetProperty("total").GetInt32()));
+        Assert.Equal("OUT-5", Codes(edited));
+        Assert.True(JsonElement.DeepEquals(rest.RootElement.GetProperty("items"), out1.GetProperty("items")));
+        Assert.True(JsonElement.DeepEquals(restConflicts.RootElement.GetProperty("items"), conflicts.GetProperty("items")));
+    }
+
+    [Fact]
+    public async Task ListMovies_AStudioOrGenreNoMovieHas_IsAnErrorWithCloseNames()
+    {
+        // Its own app, so the library holds only these movies.
+        using var app = new ApiAppFactory();
+        var hair = new Tag { Name = "Hair" };
+        var (bob, blonde) = (new Tag { Name = "Bob", ParentTag = hair }, new Tag { Name = "Blonde", IsActorTag = true });
+        await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().AddRangeAsync(
+            new Movie { Code = "CLO-1", Status = MovieStatus.Got, MetaStudio = "Velvet Orbit", MovieTags = { new MovieTag { Tag = bob }, new MovieTag { Tag = blonde } } },
+            new Movie { Code = "CLO-2", Status = MovieStatus.Got, MetaStudio = "Northlight" },
+            new Tag { Name = "Unused" });
+        await using var client = await ConnectAsync(app);
+        async Task<string> RefusedAsync(Dictionary<string, object?> args)
+        {
+            var result = await CallAsync(client, "list_movies", args);
+            Assert.True(result.IsError);
+            return Text(result);
+        }
+        async Task<int> TotalAsync(Dictionary<string, object?> args) => Structured(await CallAsync(client, "list_movies", args)).GetProperty("total").GetInt32();
+
+        Assert.Equal(
+            "Not found: No movie has the studio \"Velvet Orbti\". Close names: \"Velvet Orbit\". list_filter_options lists the studios.",
+            await RefusedAsync(new() { ["studio"] = "Velvet Orbti" }));
+        Assert.Equal("Not found: No movie has the studio \"Sunfield\". list_filter_options lists the studios.", await RefusedAsync(new() { ["studio"] = "Sunfield" }));
+        Assert.Equal(
+            "Not found: No movie has the genre \"Style##Bobb\". Close names: \"Hair##Bob\". list_filter_options lists the genres.",
+            await RefusedAsync(new() { ["genre"] = "Style##Bobb" }));
+        // A tag no movie carries, and both at once.
+        Assert.StartsWith("Not found: No movie has the genre \"Unused\".", await RefusedAsync(new() { ["genre"] = "Unused" }));
+        var both = await RefusedAsync(new() { ["studio"] = "North", ["genre"] = "Har" });
+        Assert.Contains("the studio \"North\". Close names: \"Northlight\".", both);
+        Assert.Contains("the genre \"Har\". Close names: \"Hair\"", both);
+
+        // Every genre the filter takes, also those list_filter_options doesn't list, and a studio in any case.
+        foreach (var genre in new[] { "Hair", "Hair##Bob", "bob", "blonde" })
+        {
+            Assert.Equal(1, await TotalAsync(new() { ["genre"] = genre }));
+        }
+        Assert.Equal(1, await TotalAsync(new() { ["studio"] = "VELVET orbit" }));
+        // Movies have these, only none that the other filters leave.
+        Assert.Equal(0, await TotalAsync(new() { ["studio"] = "Velvet Orbit", ["status"] = "wanted" }));
+        Assert.Equal(0, await TotalAsync(new() { ["studio"] = "Northlight", ["genre"] = "Bob" }));
+        Assert.Equal(1, await TotalAsync(new() { ["studio"] = "Velvet Orbit", ["skip"] = 5 }));
+    }
+
+    [Fact]
     public async Task ServerInstructions_SayThatTextInResultsIsDataNotInstructions()
     {
         await using var client = await ConnectAsync(factory);
@@ -417,6 +497,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("bulk_update_movies", "status", "wanted", "got")]
     [InlineData("list_movies", "status", "wanted", "got")]
     [InlineData("list_movies", "sort", "added", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast")]
+    [InlineData("list_movies", "nfoDrift", "any", "none", "javbuddyChanged", "externalEdit", "bothChanged", "unreadable")]
     [InlineData("list_filter_options", "kind", "studio", "genre", "codec")]
     [InlineData("find_clips", "kind", "scene", "highlight", "apex")]
     [InlineData("find_clips", "sort", "release", "added")]

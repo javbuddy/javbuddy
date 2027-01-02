@@ -460,13 +460,15 @@ public sealed partial class SceneWallQueryService(
             .Select(c => EF.Property<Movie>(c, MovieNavigation).MetaStudio!)
             .Distinct()
             .ToListAsync(ct);
+        // One spelling for each, the one the Movies page lists, as the filter ignores case.
+        var listedStudios = await MovieFilterValues.LoadListedStudiosAsync(db, ct);
         var attributes = await ActorAttributeOptionsQuery.LoadAsync(db, CastAppearances(castLinks), DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime), ct);
 
         return new SceneWallOptions(
             tagOptions,
             actors.Select(a => new SceneWallOption(a.Id, a.DisplayName))
                 .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList(),
-            studios.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(),
+            studios.Select(s => listedStudios.GetValueOrDefault(s, s)).Distinct().OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(),
             attributes)
         {
             ApexTags = await ApexTagOptionsAsync(db, ct),
@@ -904,7 +906,7 @@ public sealed partial class SceneWallQueryService(
             db.Set<T>().Select(x => new OwnerRelease { OwnerId = EF.Property<int>(x, "Id"), Release = EF.Property<Movie>(x, MovieNavigation).MetaReleaseDate }));
         if (filter.Studios is { Count: > 0 } studios)
         {
-            query = query.Where(x => EF.Property<Movie>(x, MovieNavigation).MetaStudio != null && studios.Contains(EF.Property<Movie>(x, MovieNavigation).MetaStudio!));
+            query = query.Where(x => EF.Property<Movie>(x, MovieNavigation).MetaStudio != null && studios.Contains(DbText.NoCase(EF.Property<Movie>(x, MovieNavigation).MetaStudio)));
         }
         if (filter.ContentTypes is { Count: > 0 } contentTypes)
         {

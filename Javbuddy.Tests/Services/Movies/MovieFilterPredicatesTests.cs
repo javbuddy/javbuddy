@@ -152,13 +152,17 @@ public class MovieFilterPredicatesTests
     }
 
     [Fact]
-    public void WhereCodecsAndStudios_UseTheGivenCollectionsComparer()
+    public void WhereCodecs_UsesTheGivenCollectionsComparer_AndWhereStudiosIgnoresCase()
     {
         var movies = WithMedia();
         var codecs = new HashSet<string>(["hevc"], StringComparer.OrdinalIgnoreCase);
 
         Assert.Equal(["4K", "HD"], Codes(MovieFilterPredicates.WhereCodecs(movies, codecs)));
         Assert.Equal(["8K", "SD"], Codes(MovieFilterPredicates.WhereStudios(movies, ["S1"])));
+        Assert.Equal(["8K", "SD"], Codes(MovieFilterPredicates.WhereStudios(movies, ["s1"])));
+        Assert.Equal(
+            Codes(MovieFilterPredicates.WhereNotStudios(movies, ["S1"])), Codes(MovieFilterPredicates.WhereNotStudios(movies, ["s1"])));
+        Assert.Equal(3, Codes(MovieFilterPredicates.WhereNotStudios(movies, ["s1"])).Count);
         Assert.Equal(5, Codes(MovieFilterPredicates.WhereStudios(movies, null)).Count);
     }
 
@@ -424,6 +428,23 @@ public class MovieFilterPredicatesTests
         }.AsQueryable();
 
         Assert.Equal(expected, Codes(MovieFilterPredicates.WhereRanges(movies, new() { ReleaseYear = new(min, max) })));
+    }
+
+    [Fact]
+    public void WhereReleased_InMemory_IncludesBothDays_AndNoUndatedMovie()
+    {
+        var movies = new[]
+        {
+            new Movie { Code = "R-001", MetaReleaseDate = new DateTime(2024, 5, 1) },
+            new Movie { Code = "R-002", MetaReleaseDate = new DateTime(2024, 5, 2, 23, 59, 59) },
+            new Movie { Code = "R-003", MetaReleaseDate = new DateTime(9999, 12, 31, 12, 0, 0) },
+            new Movie { Code = "R-004" },
+        }.AsQueryable();
+
+        Assert.Equal(["R-001", "R-002"], Codes(MovieFilterPredicates.WhereReleased(movies, new(2024, 5, 1), new(2024, 5, 2))));
+        Assert.Equal(["R-002", "R-003"], Codes(MovieFilterPredicates.WhereReleased(movies, new(2024, 5, 2), null)));
+        Assert.Equal(["R-001", "R-002", "R-003"], Codes(MovieFilterPredicates.WhereReleased(movies, null, DateOnly.MaxValue)));
+        Assert.Equal(4, Codes(MovieFilterPredicates.WhereReleased(movies, null, null)).Count);
     }
 
     [Fact]

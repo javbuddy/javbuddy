@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tags;
 
@@ -139,6 +140,31 @@ public static class McpResolvers
             tagId = tag.Value.Id;
         }
         return ApiOutcome.Ok(new ResolvedFilter(actorId, tagId));
+    }
+
+    /// <summary>The error for a studio or genre of list_movies that no movie in the library has, whatever else is filtered,
+    /// with the closest names there are; else null. A blank one counts as left out. Whether a movie has it is the filter's own
+    /// answer, as it takes more genres than list_filter_options lists.</summary>
+    public static async Task<ApiError?> CheckFilterNamesAsync(string? studio, string? genre, IMovieGridQueryService grid, CancellationToken ct)
+    {
+        var problems = new List<string>();
+        if (studio.TrimToNull() is { } studioName && await grid.CountAsync(new MovieGridFilter(Studios: [studioName]), ct) == 0)
+        {
+            Add("studio", studioName, await ApiMovieOperations.GetStudioValuesAsync(null, grid, ct));
+        }
+        if (genre.TrimToNull() is { } genreName && await grid.CountAsync(new MovieGridFilter(Genres: [genreName]), ct) == 0)
+        {
+            Add("genre", genreName, await grid.GetGenreValuesAsync(null, ct));
+        }
+        return problems.Count > 0 ? ApiError.NotFound(string.Join(" ", problems)) : null;
+
+        void Add(string kind, string name, IEnumerable<MovieFilterValue> values)
+        {
+            var close = McpCloseNames.Find(name, values.Select(v => v.Value));
+            problems.Add($"No movie has the {kind} \"{name}\"."
+                + (close.Count > 0 ? $" Close names: {string.Join(", ", close.Select(c => $"\"{c}\""))}." : "")
+                + $" list_filter_options lists the {kind}s.");
+        }
     }
 
     /// <summary>The error for an either/or pair of which neither or both were sent, else null. The caller counts a

@@ -11,11 +11,38 @@ public sealed record MovieFilterValue(string Value, int MovieCount);
 /// <summary>The studios, genres and codecs that movies have now, each counted as its predicate in
 /// <see cref="MovieFilterPredicates"/> matches it: change the two together. Counted in the database, so only a row per value
 /// is read, never the movies. Those rows are sorted here, most used first and then by name, because the databases order text
-/// differently (docs/database-workflow.md) and the pages of a list would depend on which one is used.</summary>
+/// differently (docs/database-workflow.md) and the pages of a list would depend on which one is used. Studios that differ
+/// only in case are one value, in the spelling most movies have.</summary>
 internal static class MovieFilterValues
 {
-    public static Task<List<MovieFilterValue>> LoadStudiosAsync(AppDbContext db, string? text, CancellationToken ct) =>
-        LoadAsync(db.Movies.Select(m => m.MetaStudio), text, ct);
+    public static async Task<List<MovieFilterValue>> LoadStudiosAsync(AppDbContext db, string? text, CancellationToken ct) =>
+        Sort((await LoadSpellingsAsync(db, text, ct)).Select(s => new MovieFilterValue(s.First().Value, s.Sum(v => v.MovieCount))));
+
+    /// <summary>Every spelling of a studio with the one <see cref="LoadStudiosAsync"/> lists for it, for a list of studios that
+    /// comes from elsewhere.</summary>
+    public static async Task<Dictionary<string, string>> LoadListedStudiosAsync(AppDbContext db, CancellationToken ct) =>
+        (await LoadSpellingsAsync(db, null, ct))
+            .SelectMany(s => s.Select(v => (Spelling: v.Value, Listed: s.First().Value)))
+            .ToDictionary(s => s.Spelling, s => s.Listed, StringComparer.Ordinal);
+
+    // The spellings of each studio, the most used first. Which ones are the same studio is the database's to say, as it is for
+    // the filter: SQLite ignores the case of ASCII letters only. So each spelling is joined to its group, which the group's
+    // smallest spelling names here.
+    private static async Task<List<List<MovieFilterValue>>> LoadSpellingsAsync(AppDbContext db, string? text, CancellationToken ct)
+    {
+        var names = Holding(db.Movies.Select(m => m.MetaStudio), text);
+        var studios = names.GroupBy(n => DbText.NoCase(n)).Select(g => new { Name = g.Key, Group = g.Min() });
+        var rows = await names
+            .GroupBy(n => n)
+            .Select(g => new { Value = g.Key!, MovieCount = g.Count() })
+            .Join(studios, v => DbText.NoCase(v.Value), s => s.Name, (v, s) => new { v.Value, v.MovieCount, s.Group })
+            .ToListAsync(ct);
+        return
+        [
+            .. rows.GroupBy(r => r.Group, StringComparer.Ordinal)
+                .Select(g => Sort(g.Select(r => new MovieFilterValue(r.Value, r.MovieCount)))),
+        ];
+    }
 
     /// <summary>By the movies' primary versions, as the codec filter goes.</summary>
     public static Task<List<MovieFilterValue>> LoadCodecsAsync(AppDbContext db, string? text, CancellationToken ct) =>
@@ -75,14 +102,16 @@ internal static class MovieFilterValues
 
     private static async Task<List<MovieFilterValue>> LoadAsync(IQueryable<string?> names, string? text, CancellationToken ct)
     {
-        names = names.Where(n => n != null && n != "");
-        if (!string.IsNullOrEmpty(text))
-        {
-            var pattern = SqlLike.Contains(text);
-            names = names.Where(n => DbText.Like(n, pattern, SqlLike.EscapeChar));
-        }
-        var rows = await names.GroupBy(n => n).Select(g => new { Value = g.Key!, MovieCount = g.Count() }).ToListAsync(ct);
+        var rows = await Holding(names, text).GroupBy(n => n).Select(g => new { Value = g.Key!, MovieCount = g.Count() }).ToListAsync(ct);
         return Sort(rows.Select(r => new MovieFilterValue(r.Value, r.MovieCount)));
+    }
+
+    private static IQueryable<string?> Holding(IQueryable<string?> names, string? text)
+    {
+        names = names.Where(n => n != null && n != "");
+        if (string.IsNullOrEmpty(text)) return names;
+        var pattern = SqlLike.Contains(text);
+        return names.Where(n => DbText.Like(n, pattern, SqlLike.EscapeChar));
     }
 
     // Two values can differ only in case, so the last comparison tells them apart: no two are equal, and pages don't overlap.
