@@ -18,7 +18,7 @@
                          AllFieldsLocked="form.AllLocked"
                          Settings="form.Settings"
                          FormName="prowlarr-settings"
-                         OnSave="connection.SaveAsync"
+                         OnSave="() => connection.SaveAsync(OnSaved)"
                          OnTest="connection.TestAsync"
                          Testing="connection.Testing"
                          TestResult="connection.TestSummary"
@@ -127,6 +127,9 @@
 </ConnectionSettingsCard>
 
 @code {
+    /// <summary>Raised after Save saved the form, so the page can close the drawer; not after Test connection.</summary>
+    [Parameter] public EventCallback OnSaved { get; set; }
+
     private EnvFieldForm<ProwlarrSettings> form = null!;
     private ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult> connection = null!;
 
@@ -217,7 +220,7 @@
     {
         var wasOn = await WantedReleases.IsEnabledAsync();
         await ConnectionSettingsSaveService.SaveProwlarrAsync(row);
-        // The address or key may be new. Prowlarr can be slow to answer, which "Saved." shouldn't wait for.
+        // The address or key may be new. Prowlarr can be slow to answer, which the save shouldn't wait for.
         LoadIndexers();
         if (!wasOn && await WantedReleases.IsEnabledAsync()) _ = TaskLauncher.Queue(WantedReleaseSearchTask.TaskName);
     }

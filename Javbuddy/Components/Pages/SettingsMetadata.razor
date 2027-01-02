@@ -82,60 +82,62 @@
 
         <EditForm Model="settings" OnValidSubmit="SaveRequested" FormName="r18dev-settings">
             <DataAnnotationsValidator />
-            <div class="form-check mb-3">
-                @if (R18DevSettingsService.IsEnabledSetByEnvironment)
-                {
-                    <input class="form-check-input" type="checkbox" id="r18dev-enabled" checked="@r18DevEffective.Enabled" disabled />
-                }
-                else
-                {
-                    <input class="form-check-input" type="checkbox" id="r18dev-enabled" @bind="settings.Enabled" />
-                }
-                <label class="form-check-label" for="r18dev-enabled">Enable the r18.dev metadata source</label>
-                @if (R18DevSettingsService.IsEnabledSetByEnvironment)
-                {
-                    <div class="form-text">Set by the <code>R18Dev__Enabled</code> environment variable.</div>
-                }
-            </div>
-
-            @if (envOverrideConfigured)
-            {
-                <div class="alert alert-info">
-                    Dump source is set via the <code>R18Dev__DumpSourceOverride</code> environment
-                    variable. That takes precedence over the field below.
+            <fieldset disabled="@saving">
+                <div class="form-check mb-3">
+                    @if (R18DevSettingsService.IsEnabledSetByEnvironment)
+                    {
+                        <input class="form-check-input" type="checkbox" id="r18dev-enabled" checked="@r18DevEffective.Enabled" disabled />
+                    }
+                    else
+                    {
+                        <input class="form-check-input" type="checkbox" id="r18dev-enabled" @bind="settings.Enabled" />
+                    }
+                    <label class="form-check-label" for="r18dev-enabled">Enable the r18.dev metadata source</label>
+                    @if (R18DevSettingsService.IsEnabledSetByEnvironment)
+                    {
+                        <div class="form-text">Set by the <code>R18Dev__Enabled</code> environment variable.</div>
+                    }
                 </div>
-            }
-            <div class="mb-3">
-                <label class="form-label" for="r18DumpSource">Dump source override</label>
-                <InputText id="r18DumpSource" class="form-control" @bind-Value="settings.DumpSourceOverride" placeholder="Default: https://r18.dev/dumps/latest" disabled="@envOverrideConfigured" />
-                <div class="form-text">A URL, or a local file path to an already-downloaded dump (plain or gzipped SQL). Leave blank to use r18.dev's own "latest" endpoint.</div>
-            </div>
 
-            <div class="metadata-modal-status">
-                @if (settings.LastImportedAt is null)
+                @if (envOverrideConfigured)
                 {
-                    <span class="text-muted">Never imported.</span>
+                    <div class="alert alert-info">
+                        Dump source is set via the <code>R18Dev__DumpSourceOverride</code> environment
+                        variable. That takes precedence over the field below.
+                    </div>
                 }
-                else
-                {
-                    <div class="text-muted">Last imported: @DateTimeText.LocalDateAndTime(settings.LastImportedAt.Value)</div>
-                    <div class="text-muted">Dump dated: @FormatDumpDate(settings.LastImportSourceDate) · @settings.LastImportSummary</div>
-                }
-                @if (settings.LastImportError is not null)
-                {
-                    <div class="text-danger">Last import failed: @settings.LastImportError</div>
-                }
-            </div>
+                <div class="mb-3">
+                    <label class="form-label" for="r18DumpSource">Dump source override</label>
+                    <InputText id="r18DumpSource" class="form-control" @bind-Value="settings.DumpSourceOverride" placeholder="Default: https://r18.dev/dumps/latest" disabled="@envOverrideConfigured" />
+                    <div class="form-text">A URL, or a local file path to an already-downloaded dump (plain or gzipped SQL). Leave blank to use r18.dev's own "latest" endpoint.</div>
+                </div>
 
-            <div class="d-flex gap-2">
-                <button class="btn btn-primary" type="submit">Save</button>
-                <button class="btn btn-outline-secondary" type="button" @onclick="ImportRequested" disabled="@importing">
-                    @(importing ? "Importing…" : "Import now")
-                </button>
-                <button class="btn btn-outline-danger" type="button" @onclick="DeleteDumpRequested" disabled="@(!R18DevDumpService.IsDumpAvailable())">
-                    Delete dump
-                </button>
-            </div>
+                <div class="metadata-modal-status">
+                    @if (settings.LastImportedAt is null)
+                    {
+                        <span class="text-muted">Never imported.</span>
+                    }
+                    else
+                    {
+                        <div class="text-muted">Last imported: @DateTimeText.LocalDateAndTime(settings.LastImportedAt.Value)</div>
+                        <div class="text-muted">Dump dated: @FormatDumpDate(settings.LastImportSourceDate) · @settings.LastImportSummary</div>
+                    }
+                    @if (settings.LastImportError is not null)
+                    {
+                        <div class="text-danger">Last import failed: @settings.LastImportError</div>
+                    }
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button class="btn btn-primary" type="submit">Save</button>
+                    <button class="btn btn-outline-secondary" type="button" @onclick="ImportRequested" disabled="@importing">
+                        @(importing ? "Importing…" : "Import now")
+                    </button>
+                    <button class="btn btn-outline-danger" type="button" @onclick="DeleteDumpRequested" disabled="@(!R18DevDumpService.IsDumpAvailable())">
+                        Delete dump
+                    </button>
+                </div>
+            </fieldset>
 
             @if (importMessage is not null)
             {
@@ -173,21 +175,19 @@
         </p>
 
         <EditForm Model="discoveryEdits" OnValidSubmit="SaveDiscovery" FormName="discovery-sources">
-            @foreach (var source in discoverySources)
-            {
-                <div class="form-check mb-2">
-                    <input class="form-check-input" type="checkbox" id="@($"discovery-{source.SourceName}")"
-                           checked="@discoveryEdits[source.SourceName]"
-                           @onchange="e => discoveryEdits[source.SourceName] = (bool)e.Value!" />
-                    <label class="form-check-label" for="@($"discovery-{source.SourceName}")">@source.SourceName</label>
-                </div>
-            }
+            <fieldset disabled="@saving">
+                @foreach (var source in discoverySources)
+                {
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="@($"discovery-{source.SourceName}")"
+                               checked="@discoveryEdits[source.SourceName]"
+                               @onchange="e => discoveryEdits[source.SourceName] = (bool)e.Value!" />
+                        <label class="form-check-label" for="@($"discovery-{source.SourceName}")">@source.SourceName</label>
+                    </div>
+                }
 
-            <button class="btn btn-primary mt-2" type="submit">Save</button>
-            @if (discoverySaved)
-            {
-                <div class="alert alert-success mt-3 mb-0">Saved.</div>
-            }
+                <button class="btn btn-primary mt-2" type="submit">Save</button>
+            </fieldset>
             @if (discoveryError is not null)
             {
                 <div class="alert alert-danger mt-3 mb-0" role="alert">@discoveryError</div>
@@ -207,55 +207,57 @@
 
         <EditForm Model="minnanoAvSettings" OnValidSubmit="SaveMinnanoAv" FormName="minnano-av-settings">
             <DataAnnotationsValidator />
-            <div class="form-check mb-3">
-                <input class="form-check-input" type="checkbox" id="minnano-av-enabled" @bind="minnanoAvSettings.Enabled" />
-                <label class="form-check-label" for="minnano-av-enabled">Enable the minnano-av.com metadata provider</label>
-            </div>
+            <fieldset disabled="@saving">
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="minnano-av-enabled" @bind="minnanoAvSettings.Enabled" />
+                    <label class="form-check-label" for="minnano-av-enabled">Enable the minnano-av.com metadata provider</label>
+                </div>
 
-            <div class="form-check mb-3">
-                <input class="form-check-input" type="checkbox" id="minnano-av-overwrite" @bind="minnanoAvSettings.OverwriteExisting" />
-                <label class="form-check-label" for="minnano-av-overwrite">Overwrite existing physical attributes when enriching</label>
-            </div>
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="minnano-av-overwrite" @bind="minnanoAvSettings.OverwriteExisting" />
+                    <label class="form-check-label" for="minnano-av-overwrite">Overwrite existing physical attributes when enriching</label>
+                </div>
 
-            <div class="form-check mb-3">
-                <input class="form-check-input" type="checkbox" id="minnano-av-challenge-solver" checked="@(MinnanoAvSolverEnv ?? minnanoAvSettings.UseChallengeSolver)" @onchange="e => minnanoAvSettings.UseChallengeSolver = (bool)e.Value!" disabled="@(MinnanoAvSolverEnv is not null)" />
-                <label class="form-check-label" for="minnano-av-challenge-solver">Use the challenge solver when minnano-av.com serves a Cloudflare challenge</label>
-                <div class="form-text">
-                    Needs a FlareSolverr or Trawl service under Settings → Connections; plain requests are still tried first.
-                    @if (MinnanoAvSolverEnv is not null)
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="minnano-av-challenge-solver" checked="@(MinnanoAvSolverEnv ?? minnanoAvSettings.UseChallengeSolver)" @onchange="e => minnanoAvSettings.UseChallengeSolver = (bool)e.Value!" disabled="@(MinnanoAvSolverEnv is not null)" />
+                    <label class="form-check-label" for="minnano-av-challenge-solver">Use the challenge solver when minnano-av.com serves a Cloudflare challenge</label>
+                    <div class="form-text">
+                        Needs a FlareSolverr or Trawl service under Settings → Connections; plain requests are still tried first.
+                        @if (MinnanoAvSolverEnv is not null)
+                        {
+                            <span>Set by <code>MinnanoAv__UseChallengeSolver</code>.</span>
+                        }
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="minnano-av-delay">Request throttling delay (ms)</label>
+                    <InputNumber id="minnano-av-delay" class="form-control" @bind-Value="minnanoAvSettings.RequestDelayMs" min="200" max="5000" />
+                    <div class="form-text">Delay between consecutive web requests during batch lookups (default: 750 ms).</div>
+                </div>
+
+                <div class="metadata-modal-status">
+                    @if (minnanoAvSettings.LastEnrichedAt is null)
                     {
-                        <span>Set by <code>MinnanoAv__UseChallengeSolver</code>.</span>
+                        <span class="text-muted">Never enriched in batch.</span>
+                    }
+                    else
+                    {
+                        <div class="text-muted">Last batch enrichment: @DateTimeText.LocalDateAndTime(minnanoAvSettings.LastEnrichedAt.Value)</div>
+                        @if (!string.IsNullOrWhiteSpace(minnanoAvSettings.LastEnrichSummary))
+                        {
+                            <div class="text-muted">@minnanoAvSettings.LastEnrichSummary</div>
+                        }
                     }
                 </div>
-            </div>
 
-            <div class="mb-3">
-                <label class="form-label" for="minnano-av-delay">Request throttling delay (ms)</label>
-                <InputNumber id="minnano-av-delay" class="form-control" @bind-Value="minnanoAvSettings.RequestDelayMs" min="200" max="5000" />
-                <div class="form-text">Delay between consecutive web requests during batch lookups (default: 750 ms).</div>
-            </div>
-
-            <div class="metadata-modal-status">
-                @if (minnanoAvSettings.LastEnrichedAt is null)
-                {
-                    <span class="text-muted">Never enriched in batch.</span>
-                }
-                else
-                {
-                    <div class="text-muted">Last batch enrichment: @DateTimeText.LocalDateAndTime(minnanoAvSettings.LastEnrichedAt.Value)</div>
-                    @if (!string.IsNullOrWhiteSpace(minnanoAvSettings.LastEnrichSummary))
-                    {
-                        <div class="text-muted">@minnanoAvSettings.LastEnrichSummary</div>
-                    }
-                }
-            </div>
-
-            <div class="d-flex gap-2">
-                <button class="btn btn-primary" type="submit">Save settings</button>
-                <button class="btn btn-outline-secondary" type="button" @onclick="MinnanoAvBatchEnrichNow" disabled="@(minnanoAvBatchEnriching || !minnanoAvSettings.Enabled)">
-                    @(minnanoAvBatchEnriching ? "Enriching…" : "Enrich all actors now")
-                </button>
-            </div>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-primary" type="submit">Save settings</button>
+                    <button class="btn btn-outline-secondary" type="button" @onclick="MinnanoAvBatchEnrichNow" disabled="@(minnanoAvBatchEnriching || !minnanoAvSettings.Enabled)">
+                        @(minnanoAvBatchEnriching ? "Enriching…" : "Enrich all actors now")
+                    </button>
+                </div>
+            </fieldset>
 
             @if (minnanoAvSaved)
             {
@@ -282,6 +284,8 @@
     private R18DevSettings r18DevEffective = new();
     private bool showModal;
     private bool saved;
+    // Locks the open form: what is changed while it saves would be lost when the drawer closes.
+    private bool saving;
     private bool importing;
     private string? importMessage;
     // Enabled as saved, whatever the form's checkbox says now: saving it from on to off deletes the dump.
@@ -299,7 +303,6 @@
     private IReadOnlyList<DiscoverySourceStatus>? discoverySources;
     private Dictionary<string, bool> discoveryEdits = new();
     private bool showDiscoveryModal;
-    private bool discoverySaved;
     private string? discoveryError;
     private string? r18DevError;
     private string? minnanoAvError;
@@ -416,7 +419,6 @@
     private void OpenDiscoveryModal()
     {
         discoveryEdits = unsavedDiscovery.Load(discoverySources!.ToDictionary(x => x.SourceName, x => x.Enabled));
-        discoverySaved = false;
         showDiscoveryModal = true;
     }
 
@@ -424,12 +426,15 @@
 
     private async Task SaveDiscovery()
     {
-        discoverySaved = await UiGuard.RunAsync(async () =>
+        saving = true;
+        var discoverySaved = await UiGuard.RunAsync(async () =>
         {
             await DiscoverySettingsService.SaveAsync(discoveryEdits);
             unsavedDiscovery.MarkSaved();
             discoverySources = await DiscoverySettingsService.GetSourcesAsync();
         }, Logger, e => discoveryError = e, "Could not save the studio sources");
+        saving = false;
+        if (discoverySaved) CloseDiscoveryModal();
     }
 
     private async Task LoadLocalLibraryTileAsync()
@@ -465,7 +470,7 @@
 
     private bool SavingDeletesTheDump => settings is not null && savedEnabled && !settings.Enabled && R18DevDumpService.IsDumpAvailable();
 
-    private Task SaveRequested() => ConfirmIfSavingDeletesTheDumpAsync(TrySaveAsync);
+    private Task SaveRequested() => ConfirmIfSavingDeletesTheDumpAsync(SaveAndCloseAsync);
 
     private Task ImportRequested() => ConfirmIfSavingDeletesTheDumpAsync(ImportNow);
 
@@ -493,11 +498,18 @@
         dumpConfirmation = null;
     }
 
+    // Saved, but the dump couldn't be deleted: the drawer stays open to say so.
+    private async Task SaveAndCloseAsync()
+    {
+        if (await TrySaveAsync() && r18DevError is null) CloseModal();
+    }
+
     private async Task<bool> TrySaveAsync()
     {
         if (settings is null) return false;
 
-        return saved = await UiGuard.RunAsync(async () =>
+        saving = true;
+        saved = await UiGuard.RunAsync(async () =>
         {
             var dumpNotDeleted = await R18DevDumpService.SaveAsync(settings, savedEnabled);
             savedEnabled = settings.Enabled;
@@ -505,6 +517,8 @@
             r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
             r18DevError = dumpNotDeleted;
         }, Logger, e => r18DevError = e, "Could not save the r18.dev settings");
+        saving = false;
+        return saved;
     }
 
     private async Task DeleteDumpNow()
@@ -552,17 +566,23 @@
 
     private void CloseMinnanoAvModal() => showMinnanoAvModal = false;
 
-    private Task SaveMinnanoAv() => TrySaveMinnanoAvAsync();
+    private async Task SaveMinnanoAv()
+    {
+        if (await TrySaveMinnanoAvAsync()) CloseMinnanoAvModal();
+    }
 
     private async Task<bool> TrySaveMinnanoAvAsync()
     {
         if (minnanoAvSettings is null) return false;
 
-        return minnanoAvSaved = await UiGuard.RunAsync(async () =>
+        saving = true;
+        minnanoAvSaved = await UiGuard.RunAsync(async () =>
         {
             await MinnanoAvSettingsService.SaveAsync(minnanoAvSettings);
             unsavedMinnanoAv.MarkSaved();
         }, Logger, e => minnanoAvError = e, "Could not save the minnano-av settings");
+        saving = false;
+        return minnanoAvSaved;
     }
 
     private async Task MinnanoAvBatchEnrichNow()

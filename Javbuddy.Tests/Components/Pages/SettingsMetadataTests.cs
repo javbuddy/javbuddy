@@ -250,7 +250,8 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Assert.False(cut.Find("#minnano-av-challenge-solver").HasAttribute("checked"));
         cut.Find("#minnano-av-challenge-solver").Closest("form")!.Submit();
 
-        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        // Saved, the drawer closes.
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".slide-over-drawer-panel")));
         await using var check = await factory.CreateDbContextAsync();
         Assert.True((await check.MinnanoAvSettings.SingleAsync()).UseChallengeSolver);
     }
@@ -367,10 +368,48 @@ public class SettingsMetadataTests : InteractiveBunitContext
         cut.Find("#discovery-S1").Change(true);
         cut.Find("#discovery-S1").Closest("form")!.Submit();
 
-        cut.WaitForAssertion(() => Assert.Contains("1 of 2 enabled", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".slide-over-drawer-panel")));
+        Assert.Contains("1 of 2 enabled", cut.Markup);
         await using var db = await factory.CreateDbContextAsync();
         var rows = await db.DiscoverySourceSettings.ToDictionaryAsync(r => r.SourceName, r => r.Enabled);
         Assert.Equal(new Dictionary<string, bool> { ["S1"] = true, ["Moodyz"] = false }, rows);
+    }
+
+    [Fact]
+    public void DiscoveryDrawer_ThatCantBeSaved_StaysOpen_AndSaysWhy()
+    {
+        using var factory = SetUpPage();
+        var discovery = Substitute.For<IDiscoverySettingsService>();
+        discovery.GetSourcesAsync(Arg.Any<CancellationToken>()).Returns([new DiscoverySourceStatus("S1", null, false)]);
+        discovery.SaveAsync(Arg.Any<IReadOnlyDictionary<string, bool>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("database is locked")));
+        Services.AddSingleton(discovery);
+        var cut = Render<SettingsMetadata>();
+        cut.FindAll(".status-tile").Single(t => t.TextContent.Contains("Studio sources")).Click();
+
+        cut.Find("#discovery-S1").Closest("form")!.Submit();
+
+        cut.WaitForAssertion(() => Assert.Contains("database is locked", cut.Find(".slide-over-drawer-panel .alert-danger").TextContent));
+    }
+
+    [Fact]
+    public async Task WhileADrawerSaves_ItsFormIsLocked()
+    {
+        using var factory = SetUpPage();
+        var save = new TaskCompletionSource();
+        var discovery = Substitute.For<IDiscoverySettingsService>();
+        discovery.GetSourcesAsync(Arg.Any<CancellationToken>()).Returns([new DiscoverySourceStatus("S1", null, false)]);
+        discovery.SaveAsync(Arg.Any<IReadOnlyDictionary<string, bool>>(), Arg.Any<CancellationToken>()).Returns(save.Task);
+        Services.AddSingleton(discovery);
+        var cut = Render<SettingsMetadata>();
+        cut.FindAll(".status-tile").Single(t => t.TextContent.Contains("Studio sources")).Click();
+
+        var submit = cut.InvokeAsync(() => cut.Find("#discovery-S1").Closest("form")!.SubmitAsync());
+        cut.WaitForAssertion(() => Assert.True(cut.Find(".slide-over-drawer-panel fieldset").HasAttribute("disabled")));
+
+        await cut.InvokeAsync(save.SetResult);
+        await submit;
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".slide-over-drawer-panel")));
     }
 
     // The r18.dev drawer open on an enabled source with an imported dump.
@@ -452,7 +491,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
 
         cut.Find(".delete-confirm-confirm-btn").Click();
 
-        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".slide-over-drawer-panel")));
         Assert.Empty(cut.FindAll(".delete-confirm-message"));
         store.Received(1).DeleteDump();
         Assert.False((await StoredR18DevAsync(factory)).Enabled);

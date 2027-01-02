@@ -1,4 +1,5 @@
 using Javbuddy.Services.Infrastructure;
+using Microsoft.AspNetCore.Components;
 
 namespace Javbuddy.Components.Shared;
 
@@ -42,6 +43,12 @@ public sealed class ConnectionSettingsForm<TSettings, TResult>(
         Saved = await fields.SaveAsync(load, save);
         if (Saved) unsaved.MarkSaved();
         return Saved;
+    }
+
+    /// <summary><see cref="SaveAsync()"/> for the Save button: raises <paramref name="onSaved"/> when the form was saved.</summary>
+    public async Task SaveAsync(EventCallback onSaved)
+    {
+        if (await SaveAsync()) await onSaved.InvokeAsync();
     }
 
     public async Task TestAsync()

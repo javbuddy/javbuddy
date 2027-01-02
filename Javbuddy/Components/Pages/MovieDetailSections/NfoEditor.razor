@@ -131,7 +131,7 @@
                 }
                 else
                 {
-                    <button class="btn btn-sm btn-primary" @onclick="SaveNfo" disabled="@(!nfoDirty || savingNfo)">
+                    <button class="btn btn-sm btn-primary" @onclick="SaveNfoAndClose" disabled="@(!nfoDirty || savingNfo)">
                         @(savingNfo ? "Saving…" : "Save")
                     </button>
                 }
@@ -693,14 +693,6 @@
     private const string NfoChangedSinceOpenedError =
         "The on-disk .nfo changed since you opened it, so nothing was saved. Copy your edits if you want to keep them, then close and reopen the editor to load the latest version.";
 
-    private async Task SaveNfo()
-    {
-        if (string.IsNullOrWhiteSpace(Code) || nfoEditor is null || rawNfoContent is null) return;
-
-        var content = await nfoEditor.GetValue();
-        await ValidateThenWriteAsync(content, async () => nfoSaved = await SaveContentAsync(content));
-    }
-
     /// <summary>Runs <paramref name="write"/> as a save (see <see cref="TryWriteAsync"/>) once <paramref name="content"/>
     /// is well-formed XML; otherwise shows where it isn't.</summary>
     private async Task ValidateThenWriteAsync(string content, Func<Task> write)
@@ -799,7 +791,7 @@
             content = await nfoEditor.GetValue();
         }
 
-        if (string.IsNullOrWhiteSpace(content)) return;
+        if (content is null) return;
 
         await ValidateThenWriteAsync(content, async () =>
         {
@@ -819,7 +811,9 @@
             }
             else if (rawNfoContent is not null && await SaveContentAsync(content))
             {
-                await CloseAfterWriteAsync();
+                // What was typed while the save ran isn't in the file, so the editor stays open with it.
+                if (nfoDirty) nfoSaved = true;
+                else await CloseAfterWriteAsync();
             }
         });
     }

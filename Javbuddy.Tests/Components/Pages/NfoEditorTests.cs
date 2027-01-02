@@ -305,23 +305,34 @@ public class NfoEditorTests : BunitContext
     }
 
     [Fact]
-    public async Task Save_WhenTheFileIsUnchanged_SavesAndComparesTheNextSaveWithWhatItWrote()
+    public async Task Save_WhenTheFileIsUnchanged_Saves_AndClosesTheEditor()
     {
         const string edited = "<movie><title>Edited</title></movie>";
         SetEditorValue(edited);
         history.SaveIfUnchangedAsync(7, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(ConditionalNfoSaveResult.Saved);
-        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
-        cut.Render(p => p.Add(x => x.Show, true));
+        var (cut, closeRequests) = RenderOpenEditor();
 
         await TypeInEditorAsync(cut);
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click();
-        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
-        await TypeInEditorAsync(cut);
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click();
 
+        cut.WaitForAssertion(() => Assert.Equal(1, closeRequests()));
+        Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
         await history.Received(1).SaveIfUnchangedAsync(7, "<movie><title>On disk</title></movie>", edited, Arg.Any<CancellationToken>());
-        await history.Received(1).SaveIfUnchangedAsync(7, edited, edited, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Save_OfAnEmptiedEditor_SaysItIsntXml_AndStaysOpen()
+    {
+        SetEditorValue("");
+        var (cut, closeRequests) = RenderOpenEditor();
+        await TypeInEditorAsync(cut);
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Can't save — invalid XML", cut.Find(".alert-danger").TextContent));
+        Assert.Equal(0, closeRequests());
+        await history.DidNotReceiveWithAnyArgs().SaveIfUnchangedAsync(default, default!, default!, default);
     }
 
     [Fact]
@@ -510,9 +521,10 @@ public class NfoEditorTests : BunitContext
     }
 
     [Fact]
-    public async Task TextTypedWhileASaveRuns_StaysUnsaved_AndClosingAsks()
+    public async Task TextTypedWhileASaveRuns_KeepsTheEditorOpen_AndClosingAsks()
     {
         const string saved = "<movie><title>Saved</title></movie>";
+        const string typedSince = "<movie><title>Typed since</title></movie>";
         var text = JSInterop.Setup<string>("blazorMonaco.editor.getValue", _ => true);
         text.SetResult(saved);
         JSInterop.Setup<TextModel>("blazorMonaco.editor.getInstanceModel", _ => true).SetResult(new TextModel { Id = "model", Uri = "inmemory://model" });
@@ -522,14 +534,21 @@ public class NfoEditorTests : BunitContext
         await TypeInEditorAsync(cut);
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click();
 
-        text.SetResult("<movie><title>Typed since</title></movie>");
+        text.SetResult(typedSince);
         await TypeInEditorAsync(cut);
         await cut.InvokeAsync(() => save.SetResult(ConditionalNfoSaveResult.Saved));
 
         cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled")));
+        Assert.Contains("Saved.", cut.Markup);
         await CloseByAsync(cut, "escape");
         Assert.NotEmpty(cut.FindAll(".delete-confirm-backdrop"));
         Assert.Equal(0, closeRequests());
+
+        // The next save is compared with what the first one wrote.
+        cut.Find(".delete-confirm-cancel-btn").Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click();
+        cut.WaitForAssertion(() => Assert.Equal(1, closeRequests()));
+        await history.Received(1).SaveIfUnchangedAsync(7, saved, typedSince, Arg.Any<CancellationToken>());
     }
 
     [Fact]

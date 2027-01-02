@@ -57,6 +57,39 @@ public class ConnectionSettingsCardTests : BunitContext
     }
 
     [Fact]
+    public async Task WhileItSaves_TheFormIsLocked()
+    {
+        var save = new TaskCompletionSource();
+        var cut = Render<ConnectionSettingsCard<TestSettings>>(p =>
+        {
+            p.Add(x => x.Title, "Example");
+            p.Add(x => x.Settings, new TestSettings());
+            p.Add(x => x.FormName, "example-settings");
+            p.Add(x => x.OnSave, () => save.Task);
+        });
+
+        var submit = cut.InvokeAsync(() => cut.Find("form").SubmitAsync());
+        cut.WaitForAssertion(() => Assert.True(cut.Find("fieldset").HasAttribute("disabled")));
+
+        save.SetResult();
+        await submit;
+        cut.WaitForAssertion(() => Assert.False(cut.Find("fieldset").HasAttribute("disabled")));
+    }
+
+    // Saving closes the drawer, and the test's result would go with it.
+    [Fact]
+    public void WhileItTests_SaveIsDisabled()
+    {
+        var cut = Render<ConnectionSettingsCard<TestSettings>>(p =>
+        {
+            AddDefaults(p);
+            p.Add(x => x.Testing, true);
+        });
+
+        Assert.True(cut.Find("button[type=submit]").HasAttribute("disabled"));
+    }
+
+    [Fact]
     public void SettingsPresent_RendersFormWithSaveButton()
     {
         var cut = Render<ConnectionSettingsCard<TestSettings>>(AddDefaults);

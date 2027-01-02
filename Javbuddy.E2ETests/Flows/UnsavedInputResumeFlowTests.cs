@@ -80,7 +80,7 @@ public sealed class UnsavedInputResumeFlowTests
         await Expect(page.Locator(".slide-over-drawer-panel")).ToContainTextAsync("Type it again");
 
         await page.Locator(".slide-over-drawer-panel").GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
-        await Expect(page.Locator(".slide-over-drawer-panel .alert-success")).ToBeVisibleAsync();
+        await Expect(page.Locator(".slide-over-drawer-panel")).ToHaveCountAsync(0);
         await using (var db = await fixture.DbFactory.CreateDbContextAsync())
         {
             var saved = await db.ProwlarrSettings.SingleAsync();
