@@ -47,6 +47,11 @@ public static class McpSummary
     /// <summary>A movie's or release's title, which it may not have.</summary>
     public static string Title(string? title) => string.IsNullOrWhiteSpace(title) ? "(no title)" : Name(title);
 
+    /// <summary>A result's warning at the end of a summary, or nothing. <paramref name="code"/> is the movie's code it can
+    /// hold.</summary>
+    public static string Warning(string? warning, string code) =>
+        warning is null ? "" : $" Warning: {(code.Length > 0 ? warning.Replace(code, Name(code), StringComparison.Ordinal) : warning)}";
+
     /// <summary>The text with each control character, line break and invisible character that changes the reading
     /// direction as a space: names and codes are the caller's or a website's.</summary>
     public static string OneLine(string text) => string.Create(text.Length, text, static (span, source) =>

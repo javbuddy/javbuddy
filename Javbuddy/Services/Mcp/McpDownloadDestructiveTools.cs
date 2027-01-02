@@ -25,20 +25,20 @@ public sealed class McpDownloadDestructiveTools(
 
     [McpServerTool(Name = "grab_release", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(ReleaseGrab))]
-    [Description("Send a release from search_releases to qBittorrent: starts a real download. The releaseId must come from a search for the same movie in the last 30 minutes, and is used up by the grab. If qBittorrent timed out or the connection to it was lost, it may have the torrent all the same: look for it with list_client_torrents before trying again, and if it's there, use take_over_torrent once it has finished downloading.")]
+    [Description("Send a release from search_releases to qBittorrent: starts a real download. The releaseId must come from a search for the same movie in the last 30 minutes, and is used up by the grab. downloadId is the download's id in get_download_queue. A warning says that the title names another movie, or that the movie was already owned or downloading; the release is sent all the same, so check search_releases' matchesMovie, movieStatus and activeDownloadIds first. If qBittorrent timed out or the connection to it was lost, it may have the torrent all the same: look for it with list_client_torrents before trying again, and if it's there, use take_over_torrent once it has finished downloading.")]
     public async Task<CallToolResult> GrabRelease(
         [Description("The movie's id, as search_releases returned it.")] int movieId,
         [Description("The release's releaseId from search_releases.")] string releaseId,
         CancellationToken ct = default)
     {
-        var outcome = await ApiDownloadOperations.GrabAsync(movieId, releaseId, details, qBittorrent, grabs, handoffs, ct);
+        var outcome = await ApiDownloadOperations.GrabAsync(movieId, releaseId, details, qBittorrent, grabs, queue, handoffs, ct);
         if (outcome.Error is { Kind: ApiErrorKind.Gone } gone)
         {
             return McpToolResults.Error(WhyGone(movieId, releaseId) ?? gone);
         }
         return McpToolResults.From(
             outcome,
-            grab => $"Sent \"{McpSummary.Title(grab.Title)}\" to qBittorrent for {McpSummary.Name(grab.Code)} (movie id {grab.MovieId}); it's in the queue.");
+            grab => $"Sent \"{McpSummary.Title(grab.Title)}\" to qBittorrent for {McpSummary.Name(grab.Code)} (movie id {grab.MovieId}); it's download {grab.DownloadId} in the queue.{McpSummary.Warning(grab.Warning, grab.Code)}");
     }
 
     /// <summary>Why the releaseId can't be used when it was given out and is still known, where searching again would be

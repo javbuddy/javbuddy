@@ -1,4 +1,5 @@
 using System.Globalization;
+using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
@@ -38,14 +39,15 @@ public static class ApiDownloadOperations
         int movieId,
         IMovieDetailQueryService details,
         IReleaseSearchService search,
+        ITorrentQueueService queue,
         ApiHandoffCache handoffs,
         CancellationToken ct)
     {
-        var outcome = await SearchReleasesAsync(movieId, int.MaxValue, details, search, handoffs, ct);
+        var outcome = await SearchReleasesAsync(movieId, int.MaxValue, details, search, queue, handoffs, ct);
         return outcome.IsSuccess ? ApiOutcome.Ok(outcome.Value.Search) : outcome.Error;
     }
 
-    /// <summary><see cref="SearchReleasesAsync(int, IMovieDetailQueryService, IReleaseSearchService, ApiHandoffCache, CancellationToken)"/>
+    /// <summary><see cref="SearchReleasesAsync(int, IMovieDetailQueryService, IReleaseSearchService, ITorrentQueueService, ApiHandoffCache, CancellationToken)"/>
     /// keeping only the <paramref name="max"/> releases with the most seeders: only those are held for a grab.
     /// <c>Total</c> is how many Prowlarr found.</summary>
     public static async Task<ApiOutcome<(ReleaseSearch Search, int Total)>> SearchReleasesAsync(
@@ -53,6 +55,7 @@ public static class ApiDownloadOperations
         int max,
         IMovieDetailQueryService details,
         IReleaseSearchService search,
+        ITorrentQueueService queue,
         ApiHandoffCache handoffs,
         CancellationToken ct)
     {
@@ -69,6 +72,9 @@ public static class ApiDownloadOperations
             return ProwlarrUnavailable();
         }
 
+        // Before the search, which can take a minute, so that it goes with the status read above: in between, a finished sort
+        // would leave the movie neither owned nor downloading.
+        var active = await queue.GetDownloadingIdsAsync(movieId, ct);
         var result = await search.SearchAsync(movie.Code, ct);
         if (result.Releases is null)
         {
@@ -80,8 +86,10 @@ public static class ApiDownloadOperations
         var answer = new ReleaseSearch(
             movieId,
             movie.Code,
+            ApiMappers.ToApiMovieStatus(movie.Status),
+            active,
             releases.Count == 0 ? null : releases.Min(r => r.Handoff.ExpiresAt).UtcDateTime,
-            [.. releases.Select(r => ApiMappers.ToReleaseItem(r.Handoff, r.Release))],
+            [.. releases.Select(r => ApiMappers.ToReleaseItem(r.Handoff, r.Release, movie.Code))],
             [.. result.DisabledIndexers.Select(ApiMappers.ToDisabledIndexer)]);
         return ApiOutcome.Ok((answer, result.Releases.Count));
     }
@@ -91,13 +99,16 @@ public static class ApiDownloadOperations
     /// concurrent calls with one id can't both send it. A grab that fails puts it back, so the id can be tried
     /// again. One that throws (a database vacuum, a cancelled request) does so only when qBittorrent wasn't asked yet, as it
     /// may already have the torrent otherwise. qBittorrent or the indexer failing is
-    /// <see cref="ApiErrorKind.BadGateway"/>, something wrong with the release <see cref="ApiErrorKind.Unprocessable"/>.</summary>
+    /// <see cref="ApiErrorKind.BadGateway"/>, something wrong with the release <see cref="ApiErrorKind.Unprocessable"/>. A release
+    /// that seems to be another movie's, or not needed any more, is sent all the same, with a warning
+    /// (<see cref="GrabWarning"/>).</summary>
     public static async Task<ApiOutcome<ReleaseGrab>> GrabAsync(
         int movieId,
         string? releaseId,
         IMovieDetailQueryService details,
         IQBittorrentClient qBittorrent,
         ITorrentGrabService grabs,
+        ITorrentQueueService queue,
         ApiHandoffCache handoffs,
         CancellationToken ct)
     {
@@ -125,8 +136,11 @@ public static class ApiDownloadOperations
         }
         var sending = false;
         OperationResult result;
+        IReadOnlyList<int> active;
         try
         {
+            // Read before the grab, so the movie's own new download isn't among them.
+            active = await queue.GetDownloadingIdsAsync(movieId, ct);
             result = await grabs.GrabAsync(movie, claim.Value, ct, () => sending = true);
         }
         catch
@@ -135,13 +149,45 @@ public static class ApiDownloadOperations
             else claim.Restore();
             throw;
         }
-        if (!result.Success)
+        if (result is not TorrentGrabbed grabbed)
         {
             claim.Restore();
             return ApiError.Refused(result);
         }
         claim.End(HandoffClaimState.Used);
-        return ApiOutcome.Ok(new ReleaseGrab(movie.Id, movie.Code, release.Title, release.Indexer, release.Size));
+
+        // Of two grabs at the same time neither saw the other's download before, but the one saved last does now.
+        IReadOnlyList<int> added = [];
+        try
+        {
+            added = [.. (await queue.GetDownloadingIdsAsync(movieId, CancellationToken.None)).Where(id => id != grabbed.DownloadId && !active.Contains(id))];
+        }
+        catch (Exception)
+        {
+            // qBittorrent has the torrent, so the grab is answered as one that worked.
+        }
+        return ApiOutcome.Ok(new ReleaseGrab(movie.Id, movie.Code, release.Title, release.Indexer, release.Size, grabbed.DownloadId, GrabWarning(movie, release.Title, active, added)));
+    }
+
+    /// <summary>What speaks against a grab, or null: the title names another movie, the movie is owned, or it has other active
+    /// downloads (<paramref name="active"/> from before the grab, <paramref name="added"/> since). A title without a code says
+    /// nothing.</summary>
+    private static string? GrabWarning(Movie movie, string? title, IReadOnlyList<int> active, IReadOnlyList<int> added)
+    {
+        var sentences = new List<string>();
+        if (ReleaseTitle.ReadCode(title, movie.Code) is (Code: { } named, IsMovie: false))
+        {
+            sentences.Add($"The release's title names {named}, not {movie.Code}.");
+        }
+        var states = new List<string>();
+        if (movie.Status == MovieStatus.Got) states.Add("was already owned");
+        if (active.Count > 0) states.Add($"already had {(active.Count == 1 ? "an active download (id" : "active downloads (ids")} {string.Join(", ", active)})");
+        if (states.Count > 0) sentences.Add($"{movie.Code} {string.Join(" and ", states)}.");
+        if (added.Count > 0)
+        {
+            sentences.Add($"{(added.Count == 1 ? "Another download" : "Other downloads")} of {movie.Code} {(added.Count == 1 ? "was" : "were")} added at the same time ({(added.Count == 1 ? "id" : "ids")} {string.Join(", ", added)}).");
+        }
+        return sentences.Count > 0 ? string.Join(" ", sentences) : null;
     }
 
     /// <summary>The queue with qBittorrent's live progress copied on when it answers.</summary>
@@ -334,14 +380,27 @@ public static class ApiDownloadOperations
 
     /// <summary>Takes a finished qBittorrent torrent over for the movie <paramref name="code"/> names (matched as in
     /// /movies/status; an untracked code is added as wanted, as add_movie does), so it can be sorted.
-    /// qBittorrent is only read. A torrent already followed answers its existing download.</summary>
-    public static async Task<ApiOutcome<QueueItem>> TakeOverAsync(
+    /// qBittorrent is only read. A torrent already followed answers its existing download, also when that is sorted, with a
+    /// warning when it doesn't have the movie.</summary>
+    public static async Task<ApiOutcome<TorrentTakeover>> TakeOverAsync(
         string? hash,
         string? code,
         ILibraryCodeMatcher matcher,
         ITorrentTakeoverService takeover,
         IQBittorrentClient qBittorrent,
-        ITorrentQueueService queue,
+        CancellationToken ct)
+    {
+        var outcome = await TakeOverWithMoviesAsync(hash, code, matcher, takeover, qBittorrent, ct);
+        return outcome.IsSuccess ? ApiOutcome.Ok(outcome.Value.Takeover) : outcome.Error;
+    }
+
+    /// <summary><see cref="TakeOverAsync"/>, and what the download has to do with the movie asked for.</summary>
+    public static async Task<ApiOutcome<(TorrentTakeover Takeover, FollowedMovies Movies)>> TakeOverWithMoviesAsync(
+        string? hash,
+        string? code,
+        ILibraryCodeMatcher matcher,
+        ITorrentTakeoverService takeover,
+        IQBittorrentClient qBittorrent,
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -367,7 +426,7 @@ public static class ApiDownloadOperations
         }
 
         var result = await takeover.TakeOverAsync(hash!.Trim(), validCode.Value, ct);
-        if (!result.Success || result.TorrentDownloadId is not { } downloadId)
+        if (!result.Success || result.Download is not { } download)
         {
             var message = ApiMappers.RedactPaths(result.ErrorMessage) ?? "The torrent couldn't be taken over.";
             return result.FailureKind switch
@@ -379,8 +438,39 @@ public static class ApiDownloadOperations
             };
         }
 
-        return (await queue.GetActiveAsync(ct)).FirstOrDefault(r => r.Id == downloadId) is { } row
-            ? ApiOutcome.Ok(ApiMappers.ToQueueItem(row))
-            : ApiError.NotFound($"Download {downloadId} is no longer in the queue.");
+        if (!result.AlreadyFollowed) return ApiOutcome.Ok((ApiMappers.ToTorrentTakeover(download, result.MovieAdded, null), new FollowedMovies(true)));
+
+        var (warning, movies) = CheckMovies(download, result.Movies, validCode.Value, (await matcher.MatchAsync(validCode.Value, ct)).Tracked);
+        return ApiOutcome.Ok((ApiMappers.ToTorrentTakeover(download, false, warning), movies));
     }
+
+    /// <summary>Whether a download that already followed the torrent has the movie asked for: the one it was grabbed for, or
+    /// another of a pack's (<paramref name="movies"/>). One that was left out of the sort isn't among them.</summary>
+    /// <param name="tracked">The library's movie with the code. Null also for one added in the last few seconds.</param>
+    private static (string? Warning, FollowedMovies Movies) CheckMovies(TorrentDownload download, IReadOnlyList<TorrentDownloadMovie> movies, string code, TrackedMovieRef? tracked)
+    {
+        var sorted = movies.Where(m => !m.LeftOut).ToList();
+        var hasOwn = sorted.Any(IsOwn) || !(movies.Any(m => m.LeftOut && IsOwn(m)) || (sorted.Count > 0 && download.SortedAt is not null));
+        if (tracked is null ? IsSameCode(code, download.MovieCode) : tracked.Id == download.MovieId)
+        {
+            return (hasOwn ? null : $"{download.MovieCode} isn't among the movies this download is sorted as. Nothing was changed.", new FollowedMovies(hasOwn));
+        }
+        if (sorted.FirstOrDefault(IsAskedFor) is { } other)
+        {
+            return (null, new FollowedMovies(hasOwn, tracked?.Code ?? other.MovieCode, other.MovieId ?? tracked?.Id, other.SortedAt is not null));
+        }
+        return ($"The torrent already follows a download of {download.MovieCode}, not of {code}. Nothing was changed.", new FollowedMovies(hasOwn));
+
+        bool IsOwn(TorrentDownloadMovie movie) => movie.MovieId == download.MovieId || (movie.MovieId is null && IsSameCode(movie.MovieCode, download.MovieCode));
+
+        // A sorted one has no id any more when its movie was deleted.
+        bool IsAskedFor(TorrentDownloadMovie movie) =>
+            movie.MovieId is { } id && tracked is not null ? id == tracked.Id : (movie.MovieId is not null || movie.SortedAt is null) && IsSameCode(movie.MovieCode, tracked?.Code ?? code);
+
+        static bool IsSameCode(string a, string b) => a.Length > 0 && CodeNormalization.GetCanonicalKey(a) == CodeNormalization.GetCanonicalKey(b);
+    }
+
+    /// <summary>The movies of a download that a takeover answers. <paramref name="HasOwn"/>: the movie it was grabbed for wasn't
+    /// left out of the sort. <paramref name="PackCode"/> is the movie asked for when that is another one of a pack.</summary>
+    public readonly record struct FollowedMovies(bool HasOwn, string? PackCode = null, int? PackMovieId = null, bool PackSorted = false);
 }

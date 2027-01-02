@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Torrents.SortQueue;
@@ -33,6 +34,10 @@ public interface ITorrentQueueService
 {
     Task<List<TorrentDownload>> GetActiveAsync(CancellationToken ct = default);
     Task<int> GetActiveCountAsync(CancellationToken ct = default);
+
+    /// <summary>The ids of the downloads that make the movie count as downloading, newest grab first: those in the queue without an
+    /// error, by the rule of the movie grids' Downloading badge.</summary>
+    Task<IReadOnlyList<int>> GetDownloadingIdsAsync(int movieId, CancellationToken ct = default);
 
     /// <summary>The queue's size and its per-status counts, in one query.</summary>
     Task<TorrentQueueStatus> GetStatusAsync(CancellationToken ct = default);
@@ -90,6 +95,17 @@ public sealed class TorrentQueueService(
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await Active(db).CountAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<int>> GetDownloadingIdsAsync(int movieId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await MovieGridQueryService.Downloading(db)
+            .Where(d => d.MovieId == movieId)
+            .OrderByDescending(d => d.GrabbedAt)
+            .ThenByDescending(d => d.Id)
+            .Select(d => d.Id)
+            .ToListAsync(ct);
     }
 
     public async Task<TorrentQueueStatus> GetStatusAsync(CancellationToken ct = default)

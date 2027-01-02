@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Models;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
@@ -90,7 +91,7 @@ public class ActivityTorrentsTests : BunitContext
     public void Sort_PrefillsTheSuggestedCode_TakesTheTorrentOver_AndOpensTheWizard()
     {
         List(Item("u", "[site] SIVR-505", suggested: "SIVR-505"));
-        takeover.TakeOverAsync("u", "SIVR-505", Arg.Any<CancellationToken>()).Returns(new TorrentTakeoverResult(true, null, 42));
+        takeover.TakeOverAsync("u", "SIVR-505", Arg.Any<CancellationToken>()).Returns(new TorrentTakeoverResult(true, null, new TorrentDownload { Id = 42 }));
 
         var cut = Render<ActivityTorrents>();
         cut.Find("button.activity-sort-link").Click();

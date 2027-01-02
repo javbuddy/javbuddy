@@ -67,11 +67,14 @@ public sealed record McpMovieMetadataResult(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Only from apply_movie_metadata.")] IReadOnlyList<JavinizerField>? Unchanged = null);
 
 /// <summary>search_releases: the movie's releases with the most seeders, most first (at most
-/// <see cref="McpDownloadTools.MaxReleases"/>), and <c>total</c>, how many Prowlarr found. Each <c>releaseId</c> grabs
+/// <see cref="McpDownloadTools.MaxReleases"/>), and <c>total</c>, how many Prowlarr found. <c>movieStatus</c> and
+/// <c>activeDownloadIds</c> (the ids in get_download_queue) say whether the movie is owned or downloading already. Each <c>releaseId</c> grabs
 /// its release until <c>expiresAt</c>; <c>disabledIndexers</c> are the indexers Prowlarr skipped.</summary>
 public sealed record McpReleaseSearch(
     int MovieId,
     string Code,
+    ApiMovieStatus MovieStatus,
+    [property: Description("Its downloads in the queue without an error, newest first.")] IReadOnlyList<int> ActiveDownloadIds,
     int Total,
     DateTime? ExpiresAt,
     IReadOnlyList<ReleaseItem> Releases,

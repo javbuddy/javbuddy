@@ -35,8 +35,9 @@ public sealed partial class ApiNamingContractTests(McpAllowDestructiveEndpointsT
         // Both surfaces were really read.
         Assert.Contains(values, v => v.Path.StartsWith("openapi", StringComparison.Ordinal) && v.Name == "javbuddyChanged");
         Assert.Contains(values, v => v.Path.StartsWith("list_tags input", StringComparison.Ordinal) && v.Name == "newest");
-        // docs/compatibility.md names vrType as the exception.
-        Assert.Empty(values.Where(v => !v.Path.EndsWith("/vrType", StringComparison.Ordinal) && !CamelCase().IsMatch(v.Name)).Select(v => $"{v.Path}: {v.Name}"));
+        // docs/compatibility.md names vrType and resolution as exceptions.
+        string[] exceptions = ["/vrType", "/resolution", "/ReleaseResolution"];
+        Assert.Empty(values.Where(v => !exceptions.Any(e => v.Path.EndsWith(e, StringComparison.Ordinal)) && !CamelCase().IsMatch(v.Name)).Select(v => $"{v.Path}: {v.Name}"));
     }
 
     /// <summary>The same where the values of query parameters and route segments are defined, so one the OpenAPI document

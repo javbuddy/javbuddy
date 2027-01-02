@@ -11,9 +11,13 @@ using OpenTelemetry;
 
 namespace Javbuddy.Services.Torrents;
 
+/// <summary>A release qBittorrent took. <see cref="DownloadId"/> is the download that tracks it, in the queue until it is sorted or
+/// removed.</summary>
+public sealed record TorrentGrabbed(int DownloadId) : OperationResult(true);
+
 public interface ITorrentGrabService
 {
-    /// <summary>Sends the release to qBittorrent and tracks it. A failure is an
+    /// <summary>Sends the release to qBittorrent and tracks it: a success is a <see cref="TorrentGrabbed"/>. A failure is an
     /// <see cref="OperationResult.IsIntegrationFailure"/> when qBittorrent or the indexer failed, and a plain refusal when
     /// the release itself can't be grabbed (no usable link, gone from the indexer, already in qBittorrent).</summary>
     /// <param name="onSending">Called right before qBittorrent is asked: when this throws without having called it,
@@ -96,22 +100,23 @@ public sealed class TorrentGrabService(
 
         // qBittorrent already has the torrent, so the row that tracks it is saved even if the caller has gone away
         // (a client abort): cancelling here would leave a running download Javbuddy never hears about.
+        var row = new TorrentDownload
+        {
+            MovieId = movie.Id,
+            MovieCode = movie.Code,
+            ReleaseTitle = release.Title,
+            Indexer = release.Indexer,
+            Size = release.Size,
+            Status = TorrentDownloadStatus.Queued
+        };
         await using (var db = await dbFactory.CreateDbContextAsync(CancellationToken.None))
         {
-            db.TorrentDownloads.Add(new TorrentDownload
-            {
-                MovieId = movie.Id,
-                MovieCode = movie.Code,
-                ReleaseTitle = release.Title,
-                Indexer = release.Indexer,
-                Size = release.Size,
-                Status = TorrentDownloadStatus.Queued
-            });
+            db.TorrentDownloads.Add(row);
             await db.SaveChangesAsync(CancellationToken.None);
         }
 
         changeNotifier.NotifyChanged();
-        return RecordOutcome(new OperationResult(true, null));
+        return RecordOutcome(new TorrentGrabbed(row.Id));
     }
 
     private OperationResult RecordOutcome(OperationResult result)

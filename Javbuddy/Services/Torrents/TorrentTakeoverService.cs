@@ -22,10 +22,21 @@ public sealed record ClientTorrentList(bool Success, string? ErrorMessage, List<
 /// gone from qBittorrent, or not finished downloading yet.</summary>
 public enum TorrentTakeoverFailure { Invalid, Unreachable, NotFound, NotFinished }
 
-/// <summary>Outcome of taking a torrent over; <see cref="TorrentDownloadId"/> is the download to open the sort page on.
+/// <summary>Outcome of taking a torrent over; <see cref="Download"/> is the download to open the sort page on.
 /// <see cref="FailureKind"/> says why a failed one failed.</summary>
-public sealed record TorrentTakeoverResult(bool Success, string? ErrorMessage, int? TorrentDownloadId, TorrentTakeoverFailure? FailureKind = null)
+public sealed record TorrentTakeoverResult(bool Success, string? ErrorMessage, TorrentDownload? Download, TorrentTakeoverFailure? FailureKind = null)
 {
+    /// <summary>A download followed the torrent before, in the queue or already sorted, and nothing was changed. It can be another
+    /// movie's than the code asked for.</summary>
+    public bool AlreadyFollowed { get; init; }
+
+    /// <summary>The movies of a download that followed the torrent before, with those left out. Empty when it wasn't sorted yet, or
+    /// by a version that didn't keep them.</summary>
+    public IReadOnlyList<TorrentDownloadMovie> Movies { get; init; } = [];
+
+    /// <summary>The library didn't track the movie, so it was added as wanted.</summary>
+    public bool MovieAdded { get; init; }
+
     public static TorrentTakeoverResult Failure(string message, TorrentTakeoverFailure kind = TorrentTakeoverFailure.Invalid) => new(false, message, null, kind);
 }
 
@@ -41,7 +52,7 @@ public interface ITorrentTakeoverService
 
     /// <summary>Links a finished torrent to the movie <paramref name="code"/> names, matched and, when it isn't tracked yet,
     /// added by <see cref="IMovieAddService.AddIfNotTrackedAsync"/>, and records it as a download, so it can be sorted. A torrent already tracked
-    /// returns its existing download. qBittorrent itself isn't changed: no tag, no category.</summary>
+    /// returns its existing download (<see cref="TorrentTakeoverResult.AlreadyFollowed"/>), also when that is sorted. qBittorrent itself isn't changed: no tag, no category.</summary>
     Task<TorrentTakeoverResult> TakeOverAsync(string hash, string code, CancellationToken ct = default);
 }
 
@@ -126,18 +137,23 @@ public sealed partial class TorrentTakeoverService(
 
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            var existingId = await db.TorrentDownloads
+            var existing = await db.TorrentDownloads
+                .AsNoTracking()
                 .Where(d => d.RemovedFromClientAt == null && d.Hash != null && DbText.NoCase(d.Hash) == hash)
                 .OrderByDescending(d => d.Id)
-                .Select(d => (int?)d.Id)
                 .FirstOrDefaultAsync(ct);
-            if (existingId is not null) return new TorrentTakeoverResult(true, null, existingId);
+            if (existing is not null)
+            {
+                var movies = await db.TorrentDownloadMovies.AsNoTracking().Where(m => m.TorrentDownloadId == existing.Id).OrderBy(m => m.Id).ToListAsync(ct);
+                return new TorrentTakeoverResult(true, null, existing) { AlreadyFollowed = true, Movies = movies };
+            }
         }
 
         if (live.Progress < 1) return TorrentTakeoverResult.Failure("This torrent hasn't finished downloading yet.", TorrentTakeoverFailure.NotFinished);
         if (TorrentLiveProgress.IsMoving(live.State)) return TorrentTakeoverResult.Failure("qBittorrent is still moving this torrent's files. Try again when it's done.", TorrentTakeoverFailure.NotFinished);
 
-        var movie = (await movieAddService.AddIfNotTrackedAsync(code, ct)).Movie;
+        var outcome = await movieAddService.AddIfNotTrackedAsync(code, ct);
+        var movie = outcome.Movie;
 
         var row = new TorrentDownload
         {
@@ -150,6 +166,8 @@ public sealed partial class TorrentTakeoverService(
         };
         // Status, progress and paths straight away, so the Queue shows it as finished (and sortable) before the next sync.
         TorrentLiveProgress.ApplyLiveState(row, live);
+        // As PostgreSQL keeps it, so that the caller gets the time the queue shows.
+        row.GrabbedAt = row.GrabbedAt.AddTicks(-(row.GrabbedAt.Ticks % TimeSpan.TicksPerMicrosecond));
 
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
@@ -158,6 +176,6 @@ public sealed partial class TorrentTakeoverService(
         }
 
         changeNotifier.NotifyChanged();
-        return new TorrentTakeoverResult(true, null, row.Id);
+        return new TorrentTakeoverResult(true, null, row) { MovieAdded = outcome.Existing is null };
     }
 }

@@ -65,6 +65,8 @@ public class TorrentGrabServiceTests
         Assert.True(result.Success);
         var grab = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_torrent_grabs_total");
         Assert.Equal("succeeded", grab.Tags["outcome"]);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal((await db.TorrentDownloads.SingleAsync()).Id, Assert.IsType<TorrentGrabbed>(result).DownloadId);
     }
 
     [Fact]
@@ -284,7 +286,8 @@ public class TorrentGrabServiceTests
         var result = await GrabLinkAsync("http://indexer.test/dl/r.torrent", handler, qBittorrentClient);
 
         Assert.Equal(["http://indexer.test/dl/r.torrent", .. Enumerable.Range(1, 4).Select(i => $"http://indexer.test/hop/{i}")], requested);
-        Assert.Equal(success ? OperationResult.Ok() : OperationResult.IntegrationFailure("Too many redirects while resolving the download URL."), result);
+        if (success) Assert.IsType<TorrentGrabbed>(result);
+        else Assert.Equal(OperationResult.IntegrationFailure("Too many redirects while resolving the download URL."), result);
         Assert.Equal(success ? 1 : 0, qBittorrentClient.ReceivedCalls().Count());
     }
 

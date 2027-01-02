@@ -31,7 +31,7 @@ public sealed class McpDownloadTools(
 
     [McpServerTool(Name = "search_releases", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpReleaseSearch))]
-    [Description("Search Prowlarr for a tracked movie's releases: the 50 with the most seeders, most first. total is how many Prowlarr found. Each release has a releaseId that grabs it (grab_release, when enabled) for 30 minutes, or until the movie is searched again: a new search replaces its releaseIds. Starts nothing.")]
+    [Description("Search Prowlarr for a tracked movie's releases: the 50 with the most seeders, most first. total is how many Prowlarr found. movieStatus and activeDownloadIds (ids in get_download_queue) say whether the movie is owned or downloading already. matchesMovie says whether the code in a release's title (parsedCode, the first one) is the movie's; null: no code found. resolution is the one the title names. Each release has a releaseId that grabs it (grab_release, when enabled) for 30 minutes, or until the movie is searched again: a new search replaces its releaseIds. Starts nothing.")]
     public async Task<CallToolResult> SearchReleases(
         [Description("The movie's id (id in movie results). Send this or code.")] int? movieId = null,
         [Description("The movie's code, matched ignoring case, hyphens, zero-padding and distributor prefixes. Send this or movieId.")] string? code = null,
@@ -42,15 +42,23 @@ public sealed class McpDownloadTools(
         {
             return McpToolResults.Error(movie.Error);
         }
-        var outcome = await ApiDownloadOperations.SearchReleasesAsync(movie.Value.Movie.Id, MaxReleases, details, releases, handoffs, ct);
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(movie.Value.Movie.Id, MaxReleases, details, releases, queue, handoffs, ct);
         if (!outcome.IsSuccess)
         {
             return McpToolResults.Error(outcome.Error);
         }
         var (search, total) = outcome.Value;
         return McpToolResults.Ok(
-            new McpReleaseSearch(search.MovieId, search.Code, total, search.ExpiresAt, search.Releases, search.DisabledIndexers),
-            $"{search.Releases.Count} of {McpSummary.Count(total, "release")} for {McpSummary.Name(search.Code)} (movie id {search.MovieId}){(search.DisabledIndexers.Count > 0 ? $"; Prowlarr skipped {McpSummary.Count(search.DisabledIndexers.Count, "indexer")}" : "")}.");
+            new McpReleaseSearch(search.MovieId, search.Code, search.MovieStatus, search.ActiveDownloadIds, total, search.ExpiresAt, search.Releases, search.DisabledIndexers),
+            $"{search.Releases.Count} of {McpSummary.Count(total, "release")} for {McpSummary.Name(search.Code)} (movie id {search.MovieId}){(search.DisabledIndexers.Count > 0 ? $"; Prowlarr skipped {McpSummary.Count(search.DisabledIndexers.Count, "indexer")}" : "")}.{SummarizeState(search)}");
+    }
+
+    private static string SummarizeState(ReleaseSearch search)
+    {
+        var states = new List<string>();
+        if (search.MovieStatus == ApiMovieStatus.Got) states.Add("is already owned");
+        if (search.ActiveDownloadIds is { Count: > 0 } ids) states.Add($"has {McpSummary.Count(ids.Count, "active download")} ({(ids.Count == 1 ? "id" : "ids")} {string.Join(", ", ids)})");
+        return states.Count > 0 ? $" The movie {string.Join(" and ", states)}." : "";
     }
 
     [McpServerTool(Name = "get_download_queue", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
@@ -92,23 +100,34 @@ public sealed class McpDownloadTools(
 
     [McpServerTool(Name = "list_client_torrents", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<ClientTorrentItem>))]
-    [Description("Every torrent in qBittorrent, whoever added it, newest first, each with the queue download following it (if any) and the code its name suggests.")]
+    [Description("Every torrent in qBittorrent, whoever added it, newest first, each with the download following it (if any, in the queue or already sorted) and the code its name suggests.")]
     public async Task<CallToolResult> ListClientTorrents(
         [Description("all (default), downloading, finished, paused or error.")] McpTorrentStatus? status = null,
-        [Description("true: only torrents a queue download follows; false: only the others.")] bool? tracked = null,
+        [Description("true: only torrents a download follows, in the queue or already sorted; false: only the others.")] bool? tracked = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
         await McpPaging.PageAsync(take, t => ApiDownloadOperations.ListTorrentsAsync(McpResolvers.Name(status), tracked, skip, t, takeover, qBittorrent, ct), "torrent");
 
     [McpServerTool(Name = "take_over_torrent", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
-        UseStructuredContent = true, OutputSchemaType = typeof(QueueItem))]
-    [Description("Take a finished qBittorrent torrent over for a movie, so it shows in the queue and can be sorted. The code is matched like add_movie's; one the library doesn't track is added as wanted. Only reads qBittorrent. A torrent already followed returns its existing download.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(TorrentTakeover))]
+    [Description("Take a finished qBittorrent torrent over for a movie, so it shows in the queue and can be sorted. The code is matched like add_movie's; one the library doesn't track is added as wanted. Only reads qBittorrent. A torrent already followed returns its existing download and changes nothing: sortedAt is set when it was already sorted, and a warning says so when the download isn't of the movie (a pack is also of its other movies). added says whether the movie was newly added.")]
     public async Task<CallToolResult> TakeOverTorrent(
         [Description("The torrent's hash, as list_client_torrents shows it.")] string hash,
         [Description("The movie's release code, e.g. VLVO-135 (list_client_torrents' suggestedCode).")] string code,
-        CancellationToken ct = default) =>
-        McpToolResults.From(
-            await ApiDownloadOperations.TakeOverAsync(hash, code, matcher, takeover, qBittorrent, queue, ct),
-            item => $"Download {item.Id} follows the torrent for {McpSummary.Name(item.MovieCode)} (movie id {item.MovieId}), {ApiEnum.Name(item.Status)}.");
+        CancellationToken ct = default)
+    {
+        var outcome = await ApiDownloadOperations.TakeOverWithMoviesAsync(hash, code, matcher, takeover, qBittorrent, ct);
+        return outcome.IsSuccess ? McpToolResults.Ok(outcome.Value.Takeover, SummarizeTakeover(outcome.Value.Takeover, outcome.Value.Movies)) : McpToolResults.Error(outcome.Error);
+    }
+
+    private static string SummarizeTakeover(TorrentTakeover item, ApiDownloadOperations.FollowedMovies movies)
+    {
+        var own = $"{McpSummary.Name(item.MovieCode)} (movie id {item.MovieId})";
+        var movie = movies.PackCode is { } code ? $"{McpSummary.Name(code)}{(movies.PackMovieId is { } id ? $" (movie id {id})" : "")}, in the download of {own}" : own;
+        var what = item.SortedAt is null || (movies.PackCode is not null && !movies.PackSorted) ? $"Download {item.Id} follows the torrent for {movie}, {ApiEnum.Name(item.Status)}."
+            : movies.PackCode is null && !movies.HasOwn ? $"Already sorted, but not for {own}."
+            : $"Already sorted for {movie}.";
+        return $"{what}{(item.Added ? " The movie was added as wanted." : "")}{McpSummary.Warning(item.Warning, item.MovieCode)}";
+    }
 }

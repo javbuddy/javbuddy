@@ -231,6 +231,9 @@
           "code": {
             "type": "string"
           },
+          "downloadId": {
+            "type": "integer"
+          },
           "indexer": {
             "type": [
               "null",
@@ -248,10 +251,18 @@
               "null",
               "string"
             ]
+          },
+          "warning": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
           "code",
+          "downloadId",
           "indexer",
           "movieId",
           "sizeBytes",
@@ -7524,6 +7535,12 @@
       "name": "search_releases",
       "outputSchema": {
         "properties": {
+          "activeDownloadIds": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "code": {
             "type": "string"
           },
@@ -7567,6 +7584,13 @@
           "movieId": {
             "type": "integer"
           },
+          "movieStatus": {
+            "enum": [
+              "got",
+              "wanted"
+            ],
+            "type": "string"
+          },
           "releases": {
             "items": {
               "properties": {
@@ -7594,6 +7618,18 @@
                     "null"
                   ]
                 },
+                "matchesMovie": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "parsedCode": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
                 "protocol": {
                   "type": [
                     "null",
@@ -7609,6 +7645,19 @@
                 },
                 "releaseId": {
                   "type": "string"
+                },
+                "resolution": {
+                  "enum": [
+                    "1080p",
+                    "2160p",
+                    "480p",
+                    "720p",
+                    null
+                  ],
+                  "type": [
+                    "null",
+                    "string"
+                  ]
                 },
                 "seeders": {
                   "type": [
@@ -7632,9 +7681,12 @@
                 "indexer",
                 "indexerId",
                 "leechers",
+                "matchesMovie",
+                "parsedCode",
                 "protocol",
                 "publishDate",
                 "releaseId",
+                "resolution",
                 "seeders",
                 "sizeBytes",
                 "title"
@@ -7648,10 +7700,12 @@
           }
         },
         "required": [
+          "activeDownloadIds",
           "code",
           "disabledIndexers",
           "expiresAt",
           "movieId",
+          "movieStatus",
           "releases",
           "total"
         ],
@@ -8733,6 +8787,9 @@
       "name": "take_over_torrent",
       "outputSchema": {
         "properties": {
+          "added": {
+            "type": "boolean"
+          },
           "addedOutsideJavbuddy": {
             "type": "boolean"
           },
@@ -8804,6 +8861,13 @@
               "null"
             ]
           },
+          "sortedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "status": {
             "enum": [
               "completed",
@@ -8815,11 +8879,19 @@
             ],
             "type": "string"
           },
+          "warning": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "webUrl": {
             "type": "string"
           }
         },
         "required": [
+          "added",
           "addedOutsideJavbuddy",
           "completedAt",
           "downloadSpeedBytesPerSec",
@@ -8834,6 +8906,7 @@
           "progress",
           "releaseTitle",
           "sizeBytes",
+          "sortedAt",
           "status",
           "webUrl"
         ],

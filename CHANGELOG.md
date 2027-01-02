@@ -30,6 +30,9 @@ Conventions:
 - **API and MCP: movies can be filtered by release date.** `GET /movies`, the filter of `POST /movies/query` and `POST /nfo/push`, and the MCP tool `list_movies` take `releasedFrom` and `releasedTo`, dates such as `2024-05-01`. Both days are included, and a movie without a release date never matches. So an assistant can find the wanted movies that are already out in one call. (#816)
 - **MCP: an assistant can list the movies whose `.nfo` file differs from Javbuddy.** `list_movies` takes `nfoDrift`: one of the values `get_movie` shows, or `any` for every kind. It goes by what was last recorded, for example by a library rescan. (#816)
 - **API and MCP: a movie in a list has its size, runtime, `.nfo` drift and download state.** These are `sizeBytes`, `runtimeMinutes`, `nfoDrift` and `isDownloading`. A movie that is downloading keeps the status `wanted`. (#816)
+- **API and MCP: a release can be checked before it is grabbed.** The release search (`POST /movies/{id}/releases/search` and the MCP tool `search_releases`) gives each release the code in its title (`parsedCode`), whether that is this movie's (`matchesMovie`) and its `resolution`. It also says once whether the movie is already owned (`movieStatus`) and which of its downloads are active (`activeDownloadIds`). (#817)
+- **API and MCP: a grab returns the download's id, and warns when something looks wrong.** `POST /movies/{id}/grab` and the MCP tool `grab_release` return `downloadId`, the id the download has in the queue. They add a `warning` when the title names another movie, or when the movie was already owned or downloading. The release is sent all the same. (#817)
+- **API and MCP: taking a torrent over says more.** `POST /torrents/{hash}/takeover` and the MCP tool `take_over_torrent` return `added`, whether the movie was newly added to the library. When the torrent already follows a download of another movie than the one you named, a `warning` names that movie. (#817)
 
 ### Changed
 
@@ -61,6 +64,7 @@ Conventions:
 - **MCP: names with slashes are shown in errors.** A tag named `/Rock/Pop` was shown as `…`, like a folder on the server. Folders on the server are still never shown. (#811)
 - **MCP: the tools that change movie tags now explain that an id is an actor tag's.** They said that there is no such tag. `untag_movie` and the `removeTagIds` of `bulk_update_movies` even reported success, although they don't change actor tags. (#811)
 - **The API and MCP no longer show a server folder in three more places.** These are an integration's message in the system status, and the part of a folder's path after a space in two messages: when a rescan can't read the folder, and when the disk has no room for Database Maintenance. (#811)
+- **API and MCP: taking over a torrent that was already sorted no longer fails.** The error said that the download is no longer in the queue, with the status 404. The answer is now that download, with the time it was sorted in `sortedAt`, and the MCP tool says that the torrent is already sorted, and for which movie. (#817)
 
 ## [1.0.0-rc.6] - 2027-01-01
 

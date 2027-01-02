@@ -78,8 +78,8 @@ public static class ActivityApiEndpoints
 
         torrents.MapPost("/{hash}/takeover", TakeOverAsync)
             .WithSummary("Take a finished qBittorrent torrent over for a movie, so the sort wizard can pick it up")
-            .WithDescription("The code is matched as in /movies/status; one the library doesn't track is added as wanted, as POST /movies does, unless the text isn't a release code: that is a 400. qBittorrent itself isn't changed. A torrent already followed answers its existing download.")
-            .Produces<QueueItem>()
+            .WithDescription("The code is matched as in /movies/status; one the library doesn't track is added as wanted, as POST /movies does, unless the text isn't a release code: that is a 400. added says whether the movie was newly added. qBittorrent itself isn't changed. A torrent already followed answers its existing download and changes nothing: sortedAt is set when it was already sorted (the download is then in GET /history), and warning says so when the download isn't of the code's movie (a pack is also of its other movies, but not of one that was left out of the sort).")
+            .Produces<TorrentTakeover>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
@@ -120,6 +120,6 @@ public static class ActivityApiEndpoints
     public static Task<IResult> ListTorrentsAsync([ApiValues(typeof(ApiDownloadOperations), nameof(ApiDownloadOperations.TorrentStatuses)), ApiDefault(ApiDownloadOperations.DefaultTorrentStatus)] string? status, bool? tracked, [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip, [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take, ITorrentTakeoverService takeover, IQBittorrentClient qBittorrent, CancellationToken ct) =>
         ApiDownloadOperations.ListTorrentsAsync(status, tracked, skip, take, takeover, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> TakeOverAsync(string hash, TorrentTakeoverRequest? request, ILibraryCodeMatcher matcher, ITorrentTakeoverService takeover, IQBittorrentClient qBittorrent, ITorrentQueueService queue, CancellationToken ct) =>
-        ApiDownloadOperations.TakeOverAsync(hash, request?.Code, matcher, takeover, qBittorrent, queue, ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> TakeOverAsync(string hash, TorrentTakeoverRequest? request, ILibraryCodeMatcher matcher, ITorrentTakeoverService takeover, IQBittorrentClient qBittorrent, CancellationToken ct) =>
+        ApiDownloadOperations.TakeOverAsync(hash, request?.Code, matcher, takeover, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 }
