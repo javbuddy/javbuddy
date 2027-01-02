@@ -39,14 +39,16 @@ public sealed record MovieBulkEditResponse(IReadOnlyList<MovieBulkEditItem> Item
 /// <c>error</c> says what didn't apply; a movie's status and favorite flag are saved before its tags change, so those
 /// may have applied anyway. <c>changed</c>: this edit changed something about the movie. <c>addedTagIds</c> and
 /// <c>removedTagIds</c> are the tags it really gave the movie and took off it. Taking the added ones off again undoes the adding; a removed one
-/// added again no longer passes down to the movie's clips, if it did.</summary>
+/// added again no longer passes down to the movie's clips, if it did. <c>warning</c> is only there when the edit has a
+/// status, also one the movie already had, and a library rescan would set it back. A failed movie has none.</summary>
 public sealed record MovieBulkEditItem(
     int MovieId,
     bool Success,
     string? Error,
     [property: Description("This edit changed something about the movie.")] bool Changed,
     IReadOnlyList<int> AddedTagIds,
-    IReadOnlyList<int> RemovedTagIds);
+    IReadOnlyList<int> RemovedTagIds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Why the status won't last.")] string? Warning = null);
 
 /// <summary>PATCH /movies/{id}/metadata. Only the fields sent change. For a text field or <c>releaseDate</c>,
 /// <c>null</c> (or "") clears it; <c>contentType</c> can't be cleared. <c>title</c> is the display title (shown

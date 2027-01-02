@@ -23,6 +23,9 @@ public sealed partial class R18DevDumpStore
         v.is_vr
         """;
 
+    // What the browse shows of the videos at all: distributor/retailer variants are hidden, like the actor Missing page's default.
+    private const string CatalogVisibleSql = "v.dvd_id IS NOT NULL AND v.is_distributor = 0";
+
     // Codes are uppercase letters, digits and '_' once normalized, all of which sort before '~'.
     private const string CodePrefixUpperBound = "~";
 
@@ -126,6 +129,31 @@ public sealed partial class R18DevDumpStore
         return options;
     }
 
+    public async Task<IReadOnlyList<string>> GetStudiosAsync(CancellationToken ct = default)
+    {
+        using var activity = JavbuddyTracing.StartR18DevQuery("studios");
+        await using var connection = await OpenReadOnlyAsync(ct);
+        await using var cmd = connection.CreateCommand();
+        // One index seek on idx_videos_maker for each maker, up to its first release the browse shows. The studio filter ignores
+        // case, so the names are merged by it.
+        cmd.CommandText = $"""
+            SELECT MIN(m.name_en) AS name
+            FROM makers m
+            WHERE m.name_en <> '' AND EXISTS (SELECT 1 FROM videos v WHERE v.maker_id = m.id AND {CatalogVisibleSql})
+            GROUP BY m.name_en COLLATE NOCASE
+            ORDER BY name COLLATE NOCASE
+            """;
+        var names = new List<string>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            // The browse trims the studio it is given, so it can't find one stored with a space at either end.
+            var name = reader.GetString(0);
+            if (name == name.Trim()) names.Add(name);
+        }
+        return names;
+    }
+
     public async Task<(int Min, int Max)?> GetReleaseYearBoundsAsync(CancellationToken ct = default)
     {
         using var activity = JavbuddyTracing.StartR18DevQuery("release_year_bounds");
@@ -182,8 +210,7 @@ public sealed partial class R18DevDumpStore
 
     private static string BuildCatalogWhere(SqliteCommand cmd, R18DevCatalogFilter filter, R18DevCanonicalKeyFilter? keys)
     {
-        // Distributor/retailer variants are hidden, like the actor Missing page's default.
-        var conditions = new List<string> { "v.dvd_id IS NOT NULL", "v.is_distributor = 0" };
+        var conditions = new List<string> { CatalogVisibleSql };
 
         var normalizedPrefix = CodeNormalization.Normalize(filter.CodePrefix);
         if (normalizedPrefix.Length > 0)

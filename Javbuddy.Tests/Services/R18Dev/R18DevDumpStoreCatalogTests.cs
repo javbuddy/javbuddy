@@ -87,9 +87,9 @@ public class R18DevDumpStoreCatalogTests : IDisposable
         \.
         """;
 
-    private async Task<R18DevDumpStore> ImportAsync()
+    private async Task<R18DevDumpStore> ImportAsync(string dump = Dump)
     {
-        File.WriteAllText(Path.Combine(tempDir, "dump.sql"), Dump);
+        File.WriteAllText(Path.Combine(tempDir, "dump.sql"), dump);
         var importer = new R18DevDumpImporter(Substitute.For<IHttpClientFactory>(), dbFactory, configuration, TimeProvider.System);
         var result = await importer.ImportAsync(new ImmediateProgress<TaskProgress>(_ => { }));
         Assert.True(result.Success, result.ErrorMessage);
@@ -275,6 +275,26 @@ public class R18DevDumpStoreCatalogTests : IDisposable
 
         Assert.Equal(new[] { "Compilation", "Creampie", "Squirting", "VR" }, categories.Select(c => c.Name));
         Assert.Equal(2, categories.Single(c => c.Name == "Creampie").VideoCount);
+    }
+
+    [Fact]
+    public async Task GetStudiosAsync_ListsEachNameOnce_InAnyCase_AndOnlyThoseTheFilterFinds()
+    {
+        // Another Moodyz, then makers without a release, with only a distributor variant, with only a release without a code,
+        // with a space around the name, and without an English name.
+        var store = await ImportAsync(Dump
+            .Replace("2\tS1 NO.1 STYLE\n", "2\tS1 NO.1 STYLE\n3\tMOODYZ\n4\tNo Releases\n5\tVariant Only\n6\tNo Code\n7\t Spaced\n8\t\\N\n")
+            .Replace("ofje00001\tOFJE-001", string.Concat(
+                Video("aaaa00001", "AAAA-001", 3), Video("bbbb00001dod", "BBBB-001DOD", 5), Video("cccc00001", "\\N", 6),
+                Video("dddd00001", "DDDD-001", 7), Video("eeee00001", "EEEE-001", 8)) + "ofje00001\tOFJE-001"));
+
+        var studios = await store.GetStudiosAsync();
+
+        Assert.Equal(["MOODYZ", "S1 NO.1 STYLE"], studios);
+        foreach (var studio in studios) Assert.NotEmpty(await CodesAsync(store, new R18DevCatalogFilter { Studios = [studio] }));
+        Assert.Empty(await CodesAsync(store, new R18DevCatalogFilter { Studios = ["Variant Only", "No Code"] }));
+
+        static string Video(string contentId, string code, int maker) => $"{contentId}\t{code}\tTitle\t\\N\t2020-01-01\t{maker}\t\\N\t\\N\t\\N\n";
     }
 
     [Fact]

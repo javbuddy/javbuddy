@@ -2,7 +2,9 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.MovieDiscovery;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Tags;
 
 namespace Javbuddy.Services.Mcp;
@@ -10,8 +12,9 @@ namespace Javbuddy.Services.Mcp;
 /// <summary>A movie a tool argument named, and the code a fuzzy code match resolved to (null for an id).</summary>
 public sealed record ResolvedMovie(Movie Movie, string? MatchedCode);
 
-/// <summary>The actor and tag a list is filtered by; null for no filter.</summary>
-public sealed record ResolvedFilter(int? ActorId, int? TagId);
+/// <summary>The actor and tag a list is filtered by; null for no filter. <paramref name="ActorNote"/> is
+/// <see cref="McpResolvers.ActorNote"/>.</summary>
+public sealed record ResolvedFilter(int? ActorId, int? TagId, string? ActorNote = null);
 
 /// <summary>Turns the tools' "id or name/code" arguments into library items, the way the REST routes match them: a
 /// code through <see cref="ILibraryCodeMatcher"/> (any case, hyphens, zero-padding, distributor prefixes), an actor
@@ -39,7 +42,7 @@ public static class McpResolvers
         var match = await matcher.MatchAsync(code!.Trim(), ct);
         if (match.Tracked?.Code is not { } matchedCode || await details.GetByCodeAsync(matchedCode, ct) is not { } byCode)
         {
-            return ApiError.NotFound($"The library has no movie matching {code.Trim()}.");
+            return ApiError.NotFound($"The library has no movie matching {code.Trim()}. search_library finds movies by title.");
         }
         return ApiOutcome.Ok(new ResolvedMovie(byCode, matchedCode));
     }
@@ -78,6 +81,10 @@ public static class McpResolvers
                 return ApiError.Invalid(nameArgument, $"\"{trimmed}\" matches several actors: {listed}{more}. Send the right one's id as actorId instead.");
         }
     }
+
+    /// <summary>The sentence of a summary that says which actor <paramref name="name"/> found; null when none was sent.</summary>
+    public static string? ActorNote(string? name, Actor actor) =>
+        string.IsNullOrWhiteSpace(name) ? null : $"The actor is {McpSummary.Name(actor.DisplayName)} (id {actor.Id}).";
 
     /// <summary>Exactly one of <paramref name="id"/> and <paramref name="name"/>, as a tag (not an actor tag). A name
     /// matches a tag's name, or a subtag's "Parent › Name" or "Parent##Name", ignoring case. With
@@ -118,14 +125,17 @@ public static class McpResolvers
     }
 
     /// <summary>The ids a list's actor and tag filters name, each given by id or by name (not both), or left out. A
-    /// blank name counts as left out. An id is passed on unchecked: only a name is looked up.</summary>
+    /// blank name counts as left out. An id is passed on unchecked: only a name is looked up. The list then checks the id, see
+    /// <see cref="UnknownIdIsNotFound"/>.</summary>
     public static async Task<ApiOutcome<ResolvedFilter>> ResolveFilterAsync(int? actorId, string? actorName, int? tagId, string? tagName, IActorService actors, ITagService tags, CancellationToken ct)
     {
+        string? actorNote = null;
         if (!string.IsNullOrWhiteSpace(actorName))
         {
             var actor = await ResolveActorAsync(actorId, actorName, "actorName", actors, ct);
             if (!actor.IsSuccess) return actor.Error;
             actorId = actor.Value.Id;
+            actorNote = ActorNote(actorName, actor.Value);
         }
         if (!string.IsNullOrWhiteSpace(tagName))
         {
@@ -139,8 +149,18 @@ public static class McpResolvers
             }
             tagId = tag.Value.Id;
         }
-        return ApiOutcome.Ok(new ResolvedFilter(actorId, tagId));
+        return ApiOutcome.Ok(new ResolvedFilter(actorId, tagId, actorNote));
     }
+
+    /// <summary>A list's outcome, where an id in a filter that nothing has is not found, as everywhere else in the tools. The
+    /// operations shared with REST say that the field is invalid, which stays when another argument is wrong too.</summary>
+    public static ApiOutcome<T> UnknownIdIsNotFound<T>(ApiOutcome<T> outcome) =>
+        outcome.Error is { Kind: ApiErrorKind.Invalid, FieldErrors: { Count: > 0 } fields } error && fields.Keys.All(IdFilters.Contains)
+            ? ApiError.NotFound(error.Message)
+            : outcome;
+
+    // All that can be wrong with one of them in a list is that nothing has the id.
+    private static readonly HashSet<string> IdFilters = ["movieId", "actorId", "tagId"];
 
     /// <summary>The error for a studio or genre of list_movies that no movie in the library has, whatever else is filtered,
     /// with the closest names there are; else null. A blank one counts as left out. Whether a movie has it is the filter's own
@@ -160,11 +180,46 @@ public static class McpResolvers
 
         void Add(string kind, string name, IEnumerable<MovieFilterValue> values)
         {
-            var close = McpCloseNames.Find(name, values.Select(v => v.Value));
-            problems.Add($"No movie has the {kind} \"{name}\"."
-                + (close.Count > 0 ? $" Close names: {string.Join(", ", close.Select(c => $"\"{c}\""))}." : "")
-                + $" list_filter_options lists the {kind}s.");
+            problems.Add($"No movie has the {kind} \"{McpSummary.Name(name)}\".{CloseNames(name, values.Select(v => v.Value))} list_filter_options lists the {kind}s.");
         }
+    }
+
+    /// <summary>What the summary of an empty browse_catalog page says about a studio or genre that its filter finds nothing for,
+    /// with the closest names there are; null when only all the filters together found nothing. A studio with only a Japanese
+    /// name is in the catalog, but the filter doesn't know it, so the sentence is about the filter.</summary>
+    public static async Task<string?> CatalogNamesNoteAsync(string? studio, string? genre, IR18DevReleaseBrowseService browse, CancellationToken ct)
+    {
+        var notes = new List<string>();
+        if (studio.TrimToNull() is { } studioName)
+        {
+            // As the filters compare them: a studio in any case, a genre only as it is spelled.
+            Check("studio", studioName, await browse.GetStudiosAsync(ct), StringComparer.OrdinalIgnoreCase);
+        }
+        if (genre.TrimToNull() is { } genreName)
+        {
+            Check("genre", genreName, [.. (await browse.GetFilterOptionsAsync(ct)).Categories.Select(c => c.Name)], StringComparer.Ordinal);
+        }
+        return notes.Count > 0 ? string.Join(" ", notes) : null;
+
+        void Check(string kind, string name, IReadOnlyList<string> names, StringComparer comparer)
+        {
+            if (!names.Contains(name, comparer)) notes.Add(FilterFindsNothing(kind, name, names));
+        }
+    }
+
+    /// <summary>The same for an empty list_discovery_candidates page. The studio is its only filter, so it is what finds
+    /// nothing.</summary>
+    public static async Task<string?> CandidateStudioNoteAsync(string? studio, IMovieDiscoveryService discovery, CancellationToken ct) =>
+        studio.TrimToNull() is { } name ? FilterFindsNothing("studio", name, await discovery.GetCandidateStudiosAsync(ct)) : null;
+
+    private static string FilterFindsNothing(string kind, string name, IEnumerable<string> names) =>
+        $"The {kind} filter finds nothing for \"{McpSummary.Name(name)}\".{CloseNames(name, names)}";
+
+    /// <summary>The sentence, after a space, that lists which of <paramref name="names"/> are close to the name, or nothing.</summary>
+    private static string CloseNames(string name, IEnumerable<string> names)
+    {
+        var close = McpCloseNames.Find(name, names);
+        return close.Count > 0 ? $" Close names: {string.Join(", ", close.Select(c => $"\"{McpSummary.Name(c)}\""))}." : "";
     }
 
     /// <summary>The error for an either/or pair of which neither or both were sent, else null. The caller counts a

@@ -73,6 +73,15 @@ Conventions:
   - The first line of `get_library_statistics` for the area `watched` now ends, for example, with "40 of 60 movies with a file played, not counting movies with only a clip played." The tool's description says that `list_movies` with `watched` set to true also finds movies without a file or with only a clip played.
   - `sceneCount` of a tag counts the scenes with the tag itself. Filtering clips by the tag, with `GET /clips` or `find_clips`, also finds scenes that have it passed down from the movie, or from a highlight or an apex. The descriptions of the field and of `list_tags` now say so.
   - `tagCount` in the statistics includes the actor tags, which the list of tags leaves out. Its description now says so.
+- **MCP: answers leave out less of what an assistant needs next.** (#843)
+  - `search_releases` says how many of the releases name the movie, for example "6 of 6 releases for ABC-123 (movie id 42), none of these naming it."
+  - When `bulk_update_movies` sets a status, it returns a `warning` for each movie a library rescan would set back, and so does `POST /movies/bulk` in the API. It and `set_movie_status` now also warn when a movie with files is set to `wanted`.
+  - `browse_catalog` and `list_discovery_candidates` name similar studios or genres when the filter finds nothing for the one you asked for. The list is still empty.
+  - Tools that take `actorName` say which actor they found, with the id.
+  - An id in a filter that doesn't exist is "Not found", as everywhere else, and no longer "Invalid arguments". The API still answers 400.
+  - When no movie has a code, the error points to `search_library`, which finds movies by title.
+  - Creating a tag with the name of an actor tag, or renaming one to it, says that it is an actor tag. So do the API and **Movies > Tags**.
+  - `get_download_history` no longer calls downloads finished that were removed early. The descriptions of `review_movie` and `set_movie_version` now say that `reviewed` can't be undone, and list every VR format.
 - **Saving closes the settings drawer and the `.nfo` editor.** **Save** now closes the drawers of javinizer-go, Prowlarr, Jellyfin, qBittorrent and the challenge solver in **Settings > Connections**, those of r18.dev, minnano-av.com and the studio sources in **Settings > Metadata**, and **Edit .nfo** on a movie's page, as it already did in other dialogs. If the save fails, they stay open and say why. **Test connection**, **Import now** and **Enrich all actors now** keep the drawer open for their result. The **Local Library** and **Path Mappings** drawers stay open too, because each part of them is saved by itself. (#848)
 
 ### Fixed

@@ -19,7 +19,7 @@ public static partial class ApiMappers
     public static readonly string VrTypeInvalid = $"vrType must be null (flat video) or one of: {string.Join(", ", VrFormat.All)}.";
 
     public static MovieBulkEditResponse ToMovieBulkEditResponse(MovieBulkEditOutcome outcome) =>
-        new([.. outcome.Results.Select(r => new MovieBulkEditItem(r.MovieId, r.Success, RedactPaths(r.ErrorMessage), r.Changed, r.AddedTagIds, r.RemovedTagIds))]);
+        new([.. outcome.Results.Select(r => new MovieBulkEditItem(r.MovieId, r.Success, RedactPaths(r.ErrorMessage), r.Changed, r.AddedTagIds, r.RemovedTagIds, r.Warning))]);
 
     public static MovieRescan ToMovieRescan(int movieId, MovieRescanResult result) => new(
         movieId,

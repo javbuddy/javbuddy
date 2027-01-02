@@ -25,6 +25,10 @@ public sealed record MovieBulkEditResult(int MovieId, bool Success, string? Erro
 
     /// <inheritdoc cref="MovieTagsEditResult.RemovedTagIds"/>
     public IReadOnlyList<int> RemovedTagIds { get; init; } = [];
+
+    /// <summary><see cref="MovieFlags.StatusWarning"/>, when the edit sets a status, also one the movie already had. Null for a
+    /// failed movie.</summary>
+    public string? Warning { get; init; }
 }
 
 /// <summary><see cref="ErrorMessage"/> is set when the edit itself was refused (an unknown tag, say), in which case
@@ -106,6 +110,7 @@ public sealed class MovieBulkEditService(
                 Changed = saved.Changed(id, nameof(Movie.Status), nameof(Movie.IsFavorite)) || tagEdit is { Changed: true },
                 AddedTagIds = tagEdit?.AddedTagIds ?? [],
                 RemovedTagIds = tagEdit?.RemovedTagIds ?? [],
+                Warning = edit.Status is not null && error is null ? MovieFlags.StatusWarning(movies[id]) : null,
             };
         }).ToList();
 

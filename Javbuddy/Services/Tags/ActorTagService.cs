@@ -132,9 +132,9 @@ public sealed class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, I
 
         using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        if (await TagService.FindNamedAsync(db, trimmed, exceptTagId: null, ct) is { } duplicateId)
+        if (await TagService.NameTakenAsync(db, trimmed, exceptTagId: null, forActorTag: true, ct) is { } taken)
         {
-            return TagOperationResult.Duplicate(duplicateId, $"A tag named \"{trimmed}\" already exists.");
+            return taken;
         }
 
         Tag? parent = null;
@@ -157,7 +157,7 @@ public sealed class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, I
         }
         catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
-            return await TagService.DuplicateNameAsync(db, trimmed, exceptTagId: null, ct);
+            return await TagService.DuplicateNameAsync(db, trimmed, exceptTagId: null, forActorTag: true, ct);
         }
         return TagOperationResult.Ok(tag) with { IgnoreLifted = ignoreLifted };
     }

@@ -73,6 +73,10 @@ public interface IR18DevReleaseBrowseService
     /// the catalog can't be queried.</summary>
     Task<R18DevCatalogOptions> GetFilterOptionsAsync(CancellationToken ct = default);
 
+    /// <summary>The names of the catalog's studios, which the studio filter takes. Empty when the catalog can't be
+    /// queried.</summary>
+    Task<IReadOnlyList<string>> GetStudiosAsync(CancellationToken ct = default);
+
     /// <summary>Up to <paramref name="limit"/> releases from <paramref name="code"/>'s series in the
     /// dump, newest first, without the movie itself; none when it has no series. Also returns the
     /// movie's series and label ids for Movie Detail's badges.</summary>
@@ -181,6 +185,12 @@ public sealed class R18DevReleaseBrowseService(IR18DevSettingsService settingsSe
         // year, and its top end means "no upper limit" anyway.
         var maxYear = years is { } y ? Math.Max(y.Min, Math.Min(y.Max, timeProvider.GetUtcNow().Year + 1)) : (int?)null;
         return new R18DevCatalogOptions(categories, years?.Min, maxYear);
+    }
+
+    public async Task<IReadOnlyList<string>> GetStudiosAsync(CancellationToken ct = default)
+    {
+        var (enabled, availability) = await GetAvailabilityAsync(ct);
+        return enabled && availability == R18DevCatalogAvailability.Ready ? await dumpStore.GetStudiosAsync(ct) : [];
     }
 
     public async Task<R18DevRelatedReleases> GetRelatedAsync(string code, int limit, CancellationToken ct = default)

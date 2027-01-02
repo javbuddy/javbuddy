@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
@@ -53,7 +54,19 @@ public sealed class McpDownloadTools(
         var (search, total) = outcome.Value;
         return McpToolResults.Ok(
             new McpReleaseSearch(search.MovieId, search.Code, search.MovieStatus, search.ActiveDownloadIds, total, search.ExpiresAt, search.Releases, search.DisabledIndexers),
-            $"{search.Releases.Count} of {McpSummary.Count(total, "release")} for {McpSummary.Name(search.Code)} (movie id {search.MovieId}){(search.DisabledIndexers.Count > 0 ? $"; Prowlarr skipped {McpSummary.Count(search.DisabledIndexers.Count, "indexer")}" : "")}.{SummarizeState(search)}");
+            $"{search.Releases.Count} of {McpSummary.Count(total, "release")} for {McpSummary.Name(search.Code)} (movie id {search.MovieId}){SummarizeMatches(search.Releases)}{(search.DisabledIndexers.Count > 0 ? $"; Prowlarr skipped {McpSummary.Count(search.DisabledIndexers.Count, "indexer")}" : "")}.{SummarizeState(search)}");
+    }
+
+    /// <summary>How many of the releases listed, which may not be all that were found, name the movie.</summary>
+    private static string SummarizeMatches(IReadOnlyList<ReleaseItem> releases)
+    {
+        var naming = releases.Count(r => r.MatchesMovie == true);
+        return releases.Count switch
+        {
+            0 => "",
+            1 => naming == 1 ? ", naming it" : ", not naming it",
+            _ => $", {(naming == 0 ? "none" : naming == releases.Count ? "all" : naming.ToString(CultureInfo.InvariantCulture))} of these naming it",
+        };
     }
 
     private static string SummarizeState(ReleaseSearch search)
@@ -92,7 +105,7 @@ public sealed class McpDownloadTools(
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        await McpPaging.PageAsync(take, t => ApiDownloadOperations.GetHistoryAsync(since, skip, t, history, ct), "finished download");
+        await McpPaging.PageAsync(take, t => ApiDownloadOperations.GetHistoryAsync(since, skip, t, history, ct), "past download");
 
     [McpServerTool(Name = "get_deleted_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<DeletedMovieItem>))]

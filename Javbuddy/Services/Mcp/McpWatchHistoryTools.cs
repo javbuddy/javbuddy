@@ -33,7 +33,7 @@ public sealed class McpWatchHistoryTools(
     {
         if (McpWatchHistory.Refusal(configuration) is { } refusal) return McpToolResults.Error(refusal);
 
-        return await McpPaging.PageAsync(take, t => ListAsync(from, to, movieId, actorId, skip, t, ct), "play", await McpWatchHistory.RecordingNoteAsync(settings, ct));
+        return await McpPaging.WatchPageAsync(take, async t => McpResolvers.UnknownIdIsNotFound(await ListAsync(from, to, movieId, actorId, skip, t, ct)), "play", await McpWatchHistory.RecordingNoteAsync(settings, ct));
     }
 
     private async Task<ApiOutcome<Page<McpPlay>>> ListAsync(string? from, string? to, int? movieId, int? actorId, int? skip, int take, CancellationToken ct)

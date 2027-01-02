@@ -1,6 +1,7 @@
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Tags;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -46,6 +47,7 @@ public static class McpErrorWording
     public static readonly IReadOnlyDictionary<string, string> Endings = new Dictionary<string, string>
     {
         [ActorAliasClashes.UseMergeTool] = "If these are the same person, use merge_actors instead (offered only with Mcp__AllowDestructive=true).",
+        [TagService.ActorTagHasName] = "list_actor_tags has it. No other tag can have the same name, so use another one.",
     };
 
     /// <summary>A successful rescan's message in the tools' terms: it can name a button of the web UI.</summary>

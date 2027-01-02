@@ -19,18 +19,25 @@ public static class McpPaging
         { } value => ApiOutcome.Ok(value),
     };
 
-    /// <summary>A page listed with the resolved take, as <see cref="McpToolResults.FromPage{T}(ApiOutcome{Page{T}}, string)"/>,
+    /// <summary>A page listed with the resolved take, as <see cref="McpToolResults.FromPage{T}"/>,
     /// or the take's error.</summary>
     public static Task<CallToolResult> PageAsync<T>(int? take, Func<int, Task<ApiOutcome<Page<T>>>> list, string what) =>
-        PageAsync(take, list, page => McpToolResults.FromPage(page, what));
+        PageAsync(take, list, what, _ => Task.FromResult<string?>(null));
 
-    /// <summary>The same as an <see cref="McpPage{T}"/>, which can have a note about the watch history.</summary>
-    public static Task<CallToolResult> PageAsync<T>(int? take, Func<int, Task<ApiOutcome<Page<T>>>> list, string what, string? watchHistoryNote) =>
-        PageAsync(take, list, page => McpToolResults.FromPage(page, what, watchHistoryNote));
+    /// <summary>The same with a sentence at the end of the summary, if <paramref name="note"/> has one for the page.</summary>
+    public static async Task<CallToolResult> PageAsync<T>(int? take, Func<int, Task<ApiOutcome<Page<T>>>> list, string what, Func<Page<T>, Task<string?>> note)
+    {
+        var page = await ListAsync(take, list);
+        return McpToolResults.FromPage(page, what, page.IsSuccess ? await note(page.Value) : null);
+    }
 
-    private static async Task<CallToolResult> PageAsync<T>(int? take, Func<int, Task<ApiOutcome<Page<T>>>> list, Func<ApiOutcome<Page<T>>, CallToolResult> toResult)
+    /// <summary>The same as an <see cref="McpPage{T}"/>, which can also have a note about the watch history.</summary>
+    public static async Task<CallToolResult> WatchPageAsync<T>(int? take, Func<int, Task<ApiOutcome<Page<T>>>> list, string what, string? watchHistoryNote, string? note = null) =>
+        McpToolResults.FromWatchPage(await ListAsync(take, list), what, watchHistoryNote, note);
+
+    private static async Task<ApiOutcome<Page<T>>> ListAsync<T>(int? take, Func<int, Task<ApiOutcome<Page<T>>>> list)
     {
         var resolved = ResolveTake(take);
-        return !resolved.IsSuccess ? McpToolResults.Error(resolved.Error) : toResult(await list(resolved.Value));
+        return resolved.IsSuccess ? await list(resolved.Value) : resolved.Error;
     }
 }

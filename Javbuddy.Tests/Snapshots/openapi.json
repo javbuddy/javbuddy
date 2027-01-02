@@ -2679,6 +2679,12 @@
           },
           "success": {
             "type": "boolean"
+          },
+          "warning": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [

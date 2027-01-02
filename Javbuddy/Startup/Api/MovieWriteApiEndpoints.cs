@@ -44,7 +44,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPut("/{id:int}/status", SetStatusAsync)
             .WithSummary("Set the movie's status: wanted or got")
-            .WithDescription("A 409 means the movie kept being changed elsewhere: read it again, then retry.")
+            .WithDescription("A library rescan goes by the files: it can set a movie without files back to wanted, and sets one with files back to got. POST /movies/bulk returns a warning when it would. A 409 means the movie kept being changed elsewhere: read it again, then retry.")
             .Produces<MovieDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)

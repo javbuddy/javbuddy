@@ -133,6 +133,43 @@ public sealed class MovieBulkEditServiceTests : IDisposable
         Assert.All(await ReadMoviesAsync(), m => Assert.Equal(MovieStatus.Got, m.Status));
     }
 
+    [Fact]
+    public async Task ApplyAsync_WarnsAboutAStatusTheFilesWillSetBack_AlsoOneItAlreadyHad()
+    {
+        static Movie Of(int number, MovieStatus status, bool hasFile) =>
+            new() { Code = $"ABC-{number}", Status = status, LocalFileSizeBytes = hasFile ? 1 : null, MediaVideoFileName = hasFile ? "a.mp4" : null };
+        Movie[] movies =
+        [
+            Of(1, MovieStatus.Missing, hasFile: false), Of(2, MovieStatus.Missing, hasFile: true),
+            Of(3, MovieStatus.Got, hasFile: false), Of(4, MovieStatus.Got, hasFile: true),
+        ];
+        await factory.AddRangeAsync(movies);
+        int[] ids = [.. movies.Select(m => m.Id)];
+        var service = Service();
+        async Task<IEnumerable<string?>> WarningsAsync(MovieBulkEdit edit) => (await service.ApplyAsync([.. ids, 999], edit)).Results.Select(r => r.Warning);
+
+        // The third was got without a file already.
+        Assert.Equal([MovieFlags.GotWithoutFiles, null, MovieFlags.GotWithoutFiles, null, null], await WarningsAsync(new MovieBulkEdit(Status: MovieStatus.Got)));
+        Assert.Equal([null, null, null, null, null], await WarningsAsync(new MovieBulkEdit(IsFavorite: true)));
+        Assert.Equal([null, MovieFlags.WantedWithFiles, null, MovieFlags.WantedWithFiles, null], await WarningsAsync(new MovieBulkEdit(Status: MovieStatus.Missing)));
+        Assert.Equal([null, MovieFlags.WantedWithFiles, null, MovieFlags.WantedWithFiles, null], await WarningsAsync(new MovieBulkEdit(Status: MovieStatus.Missing, IsFavorite: false)));
+    }
+
+    [Fact]
+    public async Task ApplyAsync_AStatusOf200Movies_TakesAsManyReadsAsOfOne()
+    {
+        await SeedMoviesAsync(200);
+        var ids = (await ReadMoviesAsync()).Select(m => m.Id).ToList();
+        async Task<int> ReadsAsync(List<int> movieIds, MovieStatus status)
+        {
+            selects.Reset();
+            await Service().ApplyAsync(movieIds, new MovieBulkEdit(Status: status));
+            return selects.Count;
+        }
+
+        Assert.Equal(await ReadsAsync([ids[0]], MovieStatus.Got), await ReadsAsync(ids, MovieStatus.Got));
+    }
+
     /// <summary>A tag a movie only has through its clips, one it has itself, one it had taken off before, a subtag next to its
     /// parent: adding and then removing what was added, or the other way round, leaves each movie as it was.</summary>
     [Theory]
@@ -308,15 +345,21 @@ public sealed class MovieBulkEditServiceTests : IDisposable
     {
         var drama = await SeedAsync(new Tag { Name = "Drama" });
         var ids = await SeedMoviesAsync(3);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.Movies.ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, MovieStatus.Got));
+        }
         busy.Run = async () =>
         {
             await using var db = await factory.CreateDbContextAsync();
             await db.Movies.Where(m => m.Id == ids[1]).ExecuteUpdateAsync(s => s.SetProperty(m => m.Version, m => m.Version + 1));
         };
 
-        var outcome = await Service().ApplyAsync(ids, new MovieBulkEdit(AddTagIds: [drama.Id]));
+        var outcome = await Service().ApplyAsync(ids, new MovieBulkEdit(Status: MovieStatus.Got, AddTagIds: [drama.Id]));
 
         AssertTagged(ids, drama.Id, OperationResult.ChangedElsewhereMessage, outcome.Results);
+        // None for the one that failed.
+        Assert.Equal([MovieFlags.GotWithoutFiles, null, MovieFlags.GotWithoutFiles], outcome.Results.Select(r => r.Warning));
         Assert.Equal(["Drama", null, "Drama"], (await ReadMoviesAsync()).Select(m => m.MetaGenres));
     }
 

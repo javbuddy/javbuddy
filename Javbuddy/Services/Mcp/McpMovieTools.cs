@@ -98,20 +98,21 @@ public sealed class McpMovieTools(
         if (watched is not null && McpWatchHistory.Refusal(configuration) is { } refusal) return McpToolResults.Error(refusal);
         var filter = await McpResolvers.ResolveFilterAsync(actorId, actorName, tagId, tagName, actors, tags, ct);
         if (!filter.IsSuccess) return McpToolResults.Error(filter.Error);
-        return await McpPaging.PageAsync(
+        return await McpPaging.WatchPageAsync(
             take,
             async t =>
             {
-                var page = await ApiMovieOperations.ListAsync(
+                var page = McpResolvers.UnknownIdIsNotFound(await ApiMovieOperations.ListAsync(
                     new MovieListQuery(
                         McpResolvers.Name(status), query, studio, genre, filter.Value.ActorId, filter.Value.TagId, favorite, McpResolvers.Name(sort), desc, skip, t,
                         releasedFrom, releasedTo, McpMappers.ToApiNfoDrifts(nfoDrift), watched),
-                    grid, actors, tags, ct);
+                    grid, actors, tags, ct));
                 // A studio or genre no movie has finds none, so there is nothing to look up for a page with movies.
                 return page is { IsSuccess: true, Value.Total: 0 } && await McpResolvers.CheckFilterNamesAsync(studio, genre, grid, ct) is { } unknown ? unknown : page;
             },
             "movie",
-            watched is null ? null : await McpWatchHistory.RecordingNoteAsync(watchHistory, ct));
+            watched is null ? null : await McpWatchHistory.RecordingNoteAsync(watchHistory, ct),
+            filter.Value.ActorNote);
     }
 
     [McpServerTool(Name = "list_filter_options", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -142,10 +143,13 @@ public sealed class McpMovieTools(
         var filter = await McpResolvers.ResolveFilterAsync(actorId, actorName, tagId: null, tagName: null, actors, tags, ct);
         if (!filter.IsSuccess) return McpToolResults.Error(filter.Error);
         return McpToolResults.From(
-            await ApiMovieOperations.GetCleanupQueueAsync(McpResolvers.Name(order), filter.Value.ActorId, unreviewedOnly, skip, resolvedTake.Value, cleanup, actors, ct),
-            q => $"{q.Items.Count} of {McpSummary.Count(q.Total, "movie")} in the Cleanup queue (from {q.Skip}). The whole queue is {McpSummary.Size(q.TotalSizeBytes)}"
-                + (q.Items.Count > 0 ? $", and {McpSummary.Size(q.Items[^1].CumulativeSizeBytes)} up to the last movie here." : ".")
-                + FavoritesNote(q.Items.Count(m => m.IsFavorite)));
+            McpResolvers.UnknownIdIsNotFound(
+                await ApiMovieOperations.GetCleanupQueueAsync(McpResolvers.Name(order), filter.Value.ActorId, unreviewedOnly, skip, resolvedTake.Value, cleanup, actors, ct)),
+            q => McpSummary.WithNote(
+                $"{q.Items.Count} of {McpSummary.Count(q.Total, "movie")} in the Cleanup queue (from {q.Skip}). The whole queue is {McpSummary.Size(q.TotalSizeBytes)}"
+                    + (q.Items.Count > 0 ? $", and {McpSummary.Size(q.Items[^1].CumulativeSizeBytes)} up to the last movie here." : ".")
+                    + FavoritesNote(q.Items.Count(m => m.IsFavorite)),
+                filter.Value.ActorNote));
 
         static string FavoritesNote(int count) => count == 0 ? "" : $" {count} of these {(count == 1 ? "is a favorite" : "are favorites")}.";
     }
@@ -216,8 +220,10 @@ public sealed class McpMovieTools(
         if (!filter.IsSuccess) return McpToolResults.Error(filter.Error);
         return await McpPaging.PageAsync(
             take,
-            t => ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), filter.Value.ActorId, filter.Value.TagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, details, actors, tags, ct),
-            "clip");
+            async t => McpResolvers.UnknownIdIsNotFound(
+                await ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), filter.Value.ActorId, filter.Value.TagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, details, actors, tags, ct)),
+            "clip",
+            _ => Task.FromResult(filter.Value.ActorNote));
     }
 
     private static string MovieSummaryLine(MovieDetail movie) =>

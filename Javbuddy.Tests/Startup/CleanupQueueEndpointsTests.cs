@@ -119,8 +119,11 @@ public sealed class CleanupQueueEndpointsTests : IDisposable
         Assert.Equal("2 of 7 movies in the Cleanup queue (from 1). The whole queue is 24 GB, and 19 GB up to the last movie here. 1 of these is a favorite.", Text(all));
         Assert.Equal(["CLN-07", "CLN-13"], Codes(Structured(named)));
         Assert.Equal(Structured(byId).GetRawText(), Structured(named).GetRawText());
+        // Only the one found by name is named.
+        Assert.StartsWith($"{Text(byId)} The actor is ", Text(named));
+        Assert.EndsWith($" (id {library.FavoriteActorId}).", Text(named));
         Assert.Equal("Not found: No actor matches \"Nobody\".", Text(nobody));
-        Assert.Equal("Invalid arguments: No actor has the id 987654. (arguments: actorId)", Text(unknown));
+        Assert.Equal("Not found: No actor has the id 987654.", Text(unknown));
         Assert.Equal("Invalid arguments: Send either actorId or actorName, not both.", Text(both));
         Assert.Contains("order must be one of largest, oldest.", Text(random));
         Assert.Equal("Invalid arguments: take must be between 1 and 100. (arguments: take)", Text(tooMany));

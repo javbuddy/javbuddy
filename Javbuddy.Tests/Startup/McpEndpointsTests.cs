@@ -265,7 +265,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("find_clips", "actorId", "No actor has the id 987654.")]
     [InlineData("find_clips", "tagId", "No tag has the id 987654.")]
     [InlineData("find_clips", "movieId", "No movie has the id 987654.")]
-    public async Task ListTools_UnknownFilterId_IsAToolError(string tool, string argument, string message)
+    public async Task ListTools_UnknownFilterId_IsNotFound(string tool, string argument, string message)
     {
         await using var client = await ConnectAsync(factory);
         var args = new Dictionary<string, object?> { [argument] = 987654 };
@@ -274,7 +274,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var result = await CallAsync(client, tool, args);
 
         Assert.True(result.IsError);
-        Assert.Contains(message, Text(result));
+        Assert.Equal($"Not found: {message}", Text(result));
     }
 
     [Fact]
@@ -694,19 +694,22 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     [Fact]
-    public async Task SetMovieStatus_WarnsAboutGotWithoutFiles_Only()
+    public async Task SetMovieStatus_WarnsWhenTheFilesSayOtherwise_Only()
     {
         var bare = await SeedAsync(new Movie { Code = "MCPSTATUS-1" });
-        var withFile = await SeedAsync(new Movie { Code = "MCPSTATUS-2", MovieFiles = { new MovieFile { FileName = "MCPSTATUS-2.mp4", IsPrimary = true } } });
+        var withFile = await SeedAsync(new Movie { Code = "MCPSTATUS-2", LocalFileSizeBytes = 1, MediaVideoFileName = "MCPSTATUS-2.mp4", MovieFiles = { new MovieFile { FileName = "MCPSTATUS-2.mp4", IsPrimary = true } } });
         await using var client = await ConnectAsync(factory);
         Task<CallToolResult> SetAsync(int id, string status) => CallAsync(client, "set_movie_status", new() { ["movieId"] = id, ["status"] = status });
 
         var warned = await SetAsync(bare.Id, "got");
         var wanted = await SetAsync(bare.Id, "wanted");
+        var wantedWithFile = await SetAsync(withFile.Id, "wanted");
         var got = await SetAsync(withFile.Id, "got");
 
-        Assert.Equal(McpMovieWriteTools.GotWithoutFiles, Structured(warned).GetProperty("warning").GetString());
-        Assert.Equal($"MCPSTATUS-1 (id {bare.Id}) is got. {McpMovieWriteTools.GotWithoutFiles}", Text(warned));
+        Assert.Equal(MovieFlags.GotWithoutFiles, Structured(warned).GetProperty("warning").GetString());
+        Assert.Equal($"MCPSTATUS-1 (id {bare.Id}) is got. {MovieFlags.GotWithoutFiles}", Text(warned));
+        Assert.Equal(MovieFlags.WantedWithFiles, Structured(wantedWithFile).GetProperty("warning").GetString());
+        Assert.Equal($"MCPSTATUS-2 (id {withFile.Id}) is wanted. {MovieFlags.WantedWithFiles}", Text(wantedWithFile));
         Assert.False(Structured(wanted).TryGetProperty("warning", out _));
         Assert.Equal($"MCPSTATUS-1 (id {bare.Id}) is wanted.", Text(wanted));
         Assert.False(Structured(got).TryGetProperty("warning", out _));
@@ -1044,6 +1047,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             MetaTitle = "Big Movie",
             MetaDescription = new string('x', 4000),
             MetaStudio = "Studio",
+            LocalFileSizeBytes = 100,
+            MediaVideoFileName = $"{code}.mp4",
         };
         movie.MovieFiles.Add(new MovieFile { FileName = $"{code}.mp4", VersionTag = "Original", IsPrimary = true, FileSizeBytes = 100 });
         for (var i = 0; i < 30; i++)
@@ -2162,7 +2167,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         Assert.Equal(WithoutIds(rest), WithoutIds(search, "total"));
         Assert.Equal(WithoutIds(restGrab, "downloadId"), WithoutIds(grab, "downloadId"));
         Assert.Equal(["MCPCHK-102", "MCPCHK-101", null], search.GetProperty("releases").EnumerateArray().Select(r => r.GetProperty("parsedCode").GetString()));
-        Assert.Equal($"3 of 3 releases for MCPCHK-101 (movie id {movie.Id}). The movie is already owned and has 1 active download (id {active.Id}).", Text(searched));
+        Assert.Equal($"3 of 3 releases for MCPCHK-101 (movie id {movie.Id}), 1 of these naming it. The movie is already owned and has 1 active download (id {active.Id}).", Text(searched));
         var warning = $"The release's title names MCPCHK-102, not MCPCHK-101. MCPCHK-101 was already owned and already had an active download (id {active.Id}).";
         Assert.Equal(warning, grab.GetProperty("warning").GetString());
         Assert.Equal($"Sent \"MCPCHK-102 UHD\" to qBittorrent for MCPCHK-101 (movie id {movie.Id}); it's download {grab.GetProperty("downloadId").GetInt32()} in the queue. Warning: {warning}", Text(grabbed));
@@ -2264,7 +2269,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         Assert.Equal(60, search.GetProperty("total").GetInt32());
         Assert.Equal(50, releases.Count);
         Assert.Equal(Enumerable.Range(11, 50).Reverse(), releases.Select(r => r.GetProperty("seeders").GetInt32()));
-        Assert.StartsWith("50 of 60 releases for MCPTOP-1", Text(result));
+        Assert.Equal($"50 of 60 releases for MCPTOP-1 (movie id {search.GetProperty("movieId").GetInt32()}), all of these naming it.", Text(result));
     }
 
     [Fact]
