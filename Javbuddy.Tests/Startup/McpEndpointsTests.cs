@@ -1656,7 +1656,6 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         (Dictionary<string, object?> Arguments, string Note)[] neither =
         [
             ([], ""),
-            (new() { ["album_id"] = otherAlbumId }, " Ignored unknown arguments: album_id (did you mean albumId?)."),
             (new() { ["targetAlbumId"] = otherAlbumId, ["toolCallId"] = "call_1" }, " Ignored unknown arguments: targetAlbumId."),
             (new() { ["albumId"] = null }, ""),
             (new() { ["removeFromAlbum"] = false }, ""),
@@ -1669,6 +1668,11 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             Assert.Equal($"Invalid arguments: move_actor_photo needs albumId or removeFromAlbum: true. {Rest}{note}", Text(result));
             Assert.Equal(albumId, await AlbumNowAsync());
         }
+
+        var misspelled = await MoveAsync(new() { ["album_id"] = otherAlbumId });
+        Assert.True(misspelled.IsError);
+        Assert.Equal("Invalid arguments: move_actor_photo has no album_id; did you mean albumId? If not, leave it out. (arguments: albumId)", Text(misspelled));
+        Assert.Equal(albumId, await AlbumNowAsync());
 
         var both = await MoveAsync(new() { ["albumId"] = otherAlbumId, ["removeFromAlbum"] = true });
         Assert.True(both.IsError);
@@ -2335,14 +2339,16 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
     }
 
     [Theory]
-    [InlineData("delete_movie", "id", "delete_movie requires movieId; it takes movieId. (arguments: movieId)")]
-    [InlineData("delete_actor", "id", "delete_actor requires actorId; it takes actorId. (arguments: actorId)")]
-    [InlineData("delete_tag", "id", "delete_tag requires tagId; it takes tagId. (arguments: tagId)")]
-    [InlineData("update_tag", "id", "update_tag requires tagId; it takes tagId, name, parentTagId, topLevel. (arguments: tagId)")]
-    [InlineData("dismiss_discovery_candidate", "id", "dismiss_discovery_candidate requires candidateId; it takes candidateId. (arguments: candidateId)")]
-    [InlineData("merge_actors", "sourceId", "merge_actors requires sourceActorId, targetActorId; it takes sourceActorId, targetActorId. (arguments: sourceActorId, targetActorId)")]
-    [InlineData("get_movie", "id", "Send movieId or code.")]
-    [InlineData("get_actor", "id", "Send actorId or name.")]
+    [InlineData("delete_movie", "id", "delete_movie has no id; did you mean movieId? If not, leave it out. (arguments: movieId)")]
+    [InlineData("delete_actor", "id", "delete_actor has no id; did you mean actorId? If not, leave it out. (arguments: actorId)")]
+    [InlineData("delete_tag", "id", "delete_tag has no id; did you mean tagId? If not, leave it out. (arguments: tagId)")]
+    [InlineData("update_tag", "id", "update_tag has no id; did you mean tagId? If not, leave it out. (arguments: tagId)")]
+    [InlineData("dismiss_discovery_candidate", "id", "dismiss_discovery_candidate has no id; did you mean candidateId? If not, leave it out. (arguments: candidateId)")]
+    [InlineData("merge_actors", "sourceId", "merge_actors requires targetActorId; it takes sourceActorId, targetActorId. merge_actors has no sourceId; did you mean sourceActorId? If not, leave it out. (arguments: targetActorId, sourceActorId)")]
+    [InlineData("merge_actors", "actorId", "merge_actors requires sourceActorId, targetActorId; it takes sourceActorId, targetActorId. merge_actors has no actorId; did you mean sourceActorId or targetActorId? If not, leave it out. (arguments: sourceActorId, targetActorId)")]
+    // A tool that only reads ignores it.
+    [InlineData("get_movie", "id", "Send movieId or code. Ignored unknown arguments: id (did you mean movieId?).")]
+    [InlineData("get_actor", "id", "Send actorId or name. Ignored unknown arguments: id (did you mean actorId?).")]
     public async Task AnOldArgumentName_IsAToolErrorNamingTheRightOnes(string tool, string old, string error)
     {
         await using var client = await ConnectAsync();
@@ -2350,7 +2356,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var result = await CallAsync(client, tool, new() { [old] = 1 });
 
         Assert.True(result.IsError);
-        Assert.Equal($"Invalid arguments: {error} Ignored unknown arguments: {old}.", Text(result));
+        Assert.Equal($"Invalid arguments: {error}", Text(result));
     }
 
     [Fact]
@@ -2360,7 +2366,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         await using var client = await ConnectAsync();
 
         // What n8n's AI Agent sends along with the tool's own arguments.
-        var added = McpUnknownArgumentFilter.AddedByN8n.ToDictionary(name => name, _ => (object?)"x");
+        var added = McpUnknownArguments.AddedByN8n.ToDictionary(name => name, _ => (object?)"x");
         var status = await CallAsync(client, "get_queue_status", added);
         var detail = await CallAsync(client, "get_movie", new(added) { ["movieId"] = movie.Id });
         var error = await CallAsync(client, "get_movie", added);
@@ -2501,7 +2507,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var empty = await CallAsync(client, "remove_download", new() { ["downloadIds"] = Array.Empty<int>() });
 
         const string Required = "Invalid arguments: remove_download requires downloadIds; it takes downloadIds. (arguments: downloadIds)";
-        Assert.Equal($"{Required} Ignored unknown arguments: ids.", Text(old));
+        Assert.Equal("Invalid arguments: remove_download has no ids; did you mean downloadIds? If not, leave it out. (arguments: downloadIds)", Text(old));
         Assert.All([none, nothing], r => Assert.Equal(Required, Text(r)));
         Assert.Equal("Invalid arguments: downloadIds must hold between 1 and 200 queue ids. (arguments: downloadIds)", Text(empty));
         Assert.All([old, none, nothing, empty], r => Assert.True(r.IsError));

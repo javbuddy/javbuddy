@@ -103,11 +103,12 @@ public static class McpEndpoints
             // Stateless: every request stands alone, so nothing is kept between calls and any instance can answer.
             .WithHttpTransport(options => options.Stateless = true)
             .AddAuthorizationFilters()
-            // The first one added is the outermost. Arguments the tool doesn't have are named at the end of the answer,
+            // The first one added is the outermost. Arguments the tool doesn't have and ignores are named at the end of the answer,
             // whichever filter or tool gives it (McpUnknownArgumentFilter).
             // Errors name the arguments of the tool that was called (McpErrorWording).
             // A save refused because database maintenance is running says so (McpMaintenanceFilter).
-            // Missing and wrong arguments are refused by name, all at once, before the tool runs (McpArgumentFilter), and
+            // Missing and wrong arguments, and for a tool that changes something names that are almost right, are refused, all at
+            // once, before the tool runs (McpArgumentFilter), and
             // those of a prompt as well (McpPromptArgumentFilter).
             .WithRequestFilters(filters => filters
                 .AddCallToolFilter(McpUnknownArgumentFilter.Apply)

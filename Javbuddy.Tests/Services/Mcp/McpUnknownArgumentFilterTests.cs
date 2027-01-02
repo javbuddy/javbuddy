@@ -16,6 +16,7 @@ public sealed class McpUnknownArgumentFilterTests
               "properties": { "status": {}, "movieId": {}, "tagId": {}, "tagName": {}, "yearFrom": {}, "yearTo": {}, "action": {}, "vr": {}, "sourceId": {}, "sourceIds": {} }
             }
             """).RootElement,
+        Annotations = new() { ReadOnlyHint = true },
     };
 
     private static readonly Tool NoArguments = new() { Name = "status", InputSchema = JsonDocument.Parse("""{"type": "object"}""").RootElement };
@@ -39,14 +40,14 @@ public sealed class McpUnknownArgumentFilterTests
     [InlineData("Status", "Status (did you mean status?)")]
     [InlineData("movie_id", "movie_id (did you mean movieId?)")]
     [InlineData("yearFrm", "yearFrm (did you mean yearFrom?)")]
+    // All of them when several are as close.
+    [InlineData("id", "id (did you mean movieId, tagId or sourceId?)")]
+    [InlineData("tag", "tag (did you mean tagId or tagName?)")]
+    [InlineData("sourceIdz", "sourceIdz (did you mean sourceId or sourceIds?)")]
     // Nothing is close.
-    [InlineData("id", "id")]
     [InlineData("limit", "limit")]
-    [InlineData("tag", "tag")]
     [InlineData("vx", "vx")]
-    // Two are.
-    [InlineData("sourceIdz", "sourceIdz")]
-    public void AnUnknownArgument_IsNamed_WithTheOneArgumentThatIsClose(string name, string shown) =>
+    public void AnUnknownArgument_IsNamed_WithTheArgumentsThatAreClosest(string name, string shown) =>
         Assert.Equal($"Ignored unknown arguments: {shown}.", Note($$"""{"{{name}}": 1}"""));
 
     [Fact]
@@ -54,6 +55,16 @@ public sealed class McpUnknownArgumentFilterTests
     {
         Assert.Equal("Ignored unknown arguments: statuss.", Note("""{"statuss": 1, "status": "got"}"""));
         Assert.Equal("Ignored unknown arguments: statuss (did you mean status?).", Note("""{"statuss": 1, "status": null}"""));
+    }
+
+    [Fact]
+    public void AToolThatChangesSomething_LeavesOutWhatItRefuses()
+    {
+        var edit = new Tool { Name = "edit", InputSchema = List.InputSchema };
+
+        Assert.Equal("Ignored unknown arguments: page, movie (did you mean movieId?).",
+            McpUnknownArgumentFilter.Note(edit, McpToolCall.Arguments("""{"statuss": 1, "page": 2, "movie": null}""")));
+        Assert.Null(McpUnknownArgumentFilter.Note(edit, McpToolCall.Arguments("""{"statuss": 1}""")));
     }
 
     [Fact]
