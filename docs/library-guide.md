@@ -123,7 +123,7 @@ The `Path` is the folder **as javinizer-go sees it**, and it should be one of th
 - there is enough disk space
 - if you have a seeding goal for a tracker, qBittorrent says which tracker the torrent uses
 
-A download that passes is listed under **Ready to sort**. **Quick sort** adds it to the sort queue with the destination it was looked up for; **Sort selected** adds every ticked one that is ready. Anything else is under **Needs you** with the reason. If the only question is whether two names are the same actor, **Same person** answers it there; for the rest press **Review**.
+A download that passes is listed under **Ready to sort**. **Quick sort** adds it to the sort queue with the destination it was looked up for; **Sort selected** adds every ticked one that is ready. Anything else is under **Needs you** with the reason. If the only question is whether two names are the same actor, **Same person** answers it there. Giving the actor the other name as an alias answers it too, and Javbuddy then checks the download again by itself. For the rest press **Review**.
 
 Downloads are sorted one at a time, and the ones that wait are listed in their order. To change it, drag a download by the handle on its left, or select the handle and press the up and down arrow keys; **Move to top** makes it the next one. Click a heading to fold its group. Your browser remembers which groups are folded, and your place on the page while its tab is open.
 

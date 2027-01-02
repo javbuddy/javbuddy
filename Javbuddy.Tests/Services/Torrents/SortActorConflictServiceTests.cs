@@ -82,6 +82,28 @@ public sealed class SortActorConflictServiceTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("Nobody One", "Sample A", SamePersonAnswer.Alias)]
+    [InlineData("Sample B", "Sample A", SamePersonAnswer.Merge)]
+    [InlineData("Nobody One", "Nobody Two", SamePersonAnswer.InWebUi)]
+    [InlineData("Nobody One", "Sample Shared", SamePersonAnswer.InWebUi)]  // several actors have the name
+    [InlineData("Sample Shared", "Sample A", SamePersonAnswer.InWebUi)]
+    [InlineData("Nobody One", "Sample A", SamePersonAnswer.InWebUi, JavinizerConflictResolution.UseScraped)]
+    public async Task Name_LeftOpen_SaysWhatWouldSettleIt(string scraped, string known, SamePersonAnswer expected, string allowed = JavinizerConflictResolution.AddAlias)
+    {
+        await factory.AddRangeAsync(
+            new Actor { FirstName = "Sample A" },
+            new Actor { FirstName = "Sample B" },
+            new Actor { FirstName = "Sample C", Aliases = { new ActorAlias { Name = "Sample Shared" } } },
+            new Actor { FirstName = "Sample D", Aliases = { new ActorAlias { Name = "Sample Shared" } } });
+        var conflict = Conflict(JavinizerConflictField.Name, scraped, known);
+        conflict.AllowedResolutions = [allowed];
+        open.Add(conflict);
+
+        Assert.Equal(expected, Assert.Single(await SettleAsync()).Answer);
+        Assert.Empty(resolved);
+    }
+
     [Fact]
     public async Task Name_AliasRefused_KeepsTheKnownNameInstead()
     {

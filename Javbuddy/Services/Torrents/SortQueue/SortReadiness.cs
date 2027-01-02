@@ -25,6 +25,9 @@ public sealed record SortReadiness(string? JobId, SortReadinessState State, IRea
     /// <summary>The cast member to decide on, when that is the only thing left.</summary>
     public SortActorConflict? ActorConflict { get; init; }
 
+    /// <summary>Every cast member still to be decided on, whatever else is open. An actor's alias can settle one.</summary>
+    public IReadOnlyList<SortActorConflict> ActorConflicts { get; init; } = [];
+
     public string Destination { get; init; } = "";
 
     /// <summary>The merges the sort starts with.</summary>

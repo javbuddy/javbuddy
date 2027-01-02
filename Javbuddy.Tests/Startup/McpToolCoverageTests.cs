@@ -218,6 +218,15 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
             case "grab_release":
                 var search = Structured(await CallAsync(client, "search_releases", new() { ["movieId"] = l.MovieId }));
                 return new(Movie("releaseId", search.GetProperty("releases")[0].GetProperty("releaseId").GetString()), Movie("releaseId", "0123456789abcdef"), "Expired:");
+            case "look_up_download":
+                var path = $"/nowhere/downloads/{l.DownloadId}";
+                await ReadAsync(async db =>
+                {
+                    (await db.TorrentDownloads.SingleAsync(d => d.Id == l.DownloadId)).SavePath = path;
+                    return await db.SaveChangesAsync();
+                });
+                factory.Javinizer.StartsLookup(path, $"job-{l.DownloadId}", l.Code);
+                return new(new() { ["downloadId"] = l.DownloadId }, new() { ["downloadId"] = Unknown });
             case "sort_download":
                 var jobId = $"job-{l.DownloadId}";
                 var downloaded = await ReadAsync(async db =>

@@ -5,12 +5,14 @@ using Javbuddy.Services.Torrents.SortQueue;
 
 namespace Javbuddy.Services.Api;
 
-/// <summary>Sorting a finished download into the library, as Quick sort on Activity &gt; Queue does. Only the MCP tool
-/// <c>sort_download</c> uses it: the JSON API has no route that sorts. Where the files go, what keeps seeding and whether the
-/// download is deleted is up to the user's settings.</summary>
+/// <summary>Looking up a finished download's movie and sorting the download into the library, as Look up and Quick sort on
+/// Activity &gt; Queue do. Only the MCP tools <c>look_up_download</c> and <c>sort_download</c> use it, which are offered together
+/// (<c>Mcp__AllowDestructive=true</c>), so the errors of one can name the other: the JSON API has no route for either. Where the
+/// files go, what keeps seeding and whether the download is deleted is up to the user's settings.</summary>
 public static class ApiSortOperations
 {
     private const string NothingDone = "Nothing was moved or queued.";
+    private const string NothingStarted = "No lookup was started.";
 
     /// <summary>The most codes of a pack's movies a warning names.</summary>
     private const int MaxOwnedCodes = 10;
@@ -78,26 +80,116 @@ public static class ApiSortOperations
         var questions = Sentences(readiness?.Questions ?? [], download, readiness?.Destination);
         return readiness?.State switch
         {
-            SortReadinessState.NotLookedUp => NotLookedUp("isn't looked up, so Javbuddy can't check whether it can be sorted."),
-            // The lookup never started, so there is nothing to check later either.
-            SortReadinessState.Unavailable when readiness.JobId is null => NotLookedUp($"isn't looked up: the last try failed. {questions}"),
+            SortReadinessState.NotLookedUp => ApiError.Conflict($"The movie of {Lowered(name)} isn't looked up, so Javbuddy can't check whether it can be sorted. look_up_download looks it up. {NothingDone}"),
+            // The lookup never started, so there is nothing to check later either. look_up_download leaves such a download to the
+            // user.
+            SortReadinessState.Unavailable when readiness.JobId is null => ApiError.Conflict(
+                $"The movie of {Lowered(name)} isn't looked up: the last try failed. {questions} \"Get finished downloads ready\" in Settings > Automatic sorting looks finished downloads up"
+                + $"{(download.AddedOutsideJavbuddy ? ", but not a torrent the user added to qBittorrent, like this one. For it, press Look up in Activity > Queue." : "; the user can also press Look up in Activity > Queue.")} {NothingDone}"),
             SortReadinessState.LookingUp => ApiError.Conflict($"{name} is still being looked up in javinizer-go. Try again in a minute. {NothingDone}"),
-            SortReadinessState.NeedsYou => ApiError.Unprocessable($"{name} needs the user: {questions}{(readiness.Questions is [SortReadinessService.NoDestination] ? "" : " The user can review it in the web UI, under Activity > Queue.")} {NothingDone}"),
+            SortReadinessState.NeedsYou => ApiError.Unprocessable($"{name} needs the user: {questions}{HowToSettle(readiness, download)} {NothingDone}"),
             SortReadinessState.Unavailable => ApiError.BadGateway($"{name} couldn't be checked, so it wasn't sorted. {questions} Try again later, or look at it in the web UI, under Activity > Queue. {NothingDone}"),
             // It passed, but changed before it was queued.
             _ => ApiError.Conflict($"{name} wasn't sorted: {Sentences([refusal ?? "It changed in the meantime."], download, readiness?.Destination)} {NothingDone}"),
         };
-
-        ApiError NotLookedUp(string why) => ApiError.Conflict(
-            $"The movie of {char.ToLowerInvariant(name[0])}{name[1..]} {why} \"Get finished downloads ready\" in Settings > Automatic sorting looks finished downloads up"
-            + $"{(download.AddedOutsideJavbuddy ? ", but not a torrent the user added to qBittorrent, like this one. For it, press Look up in Activity > Queue." : "; the user can also press Look up in Activity > Queue.")} {NothingDone}");
     }
 
-    /// <summary>Another program's message may have no full stop.</summary>
+    /// <summary>Starts looking up the movie of a finished download nobody has looked up yet, and returns once the lookup runs. Any
+    /// other download is left as it is, because looking it up again would undo what the user chose on its sort page. The error
+    /// then says what state it is in.</summary>
+    public static async Task<ApiOutcome<DownloadLookup>> LookUpAsync(
+        int id,
+        ITorrentQueueService queue,
+        ISortQueueService sorts,
+        ISortReadinessService readiness,
+        SortReadinessTracker tracker,
+        CancellationToken ct)
+    {
+        var (download, error) = await FindNotLookedUpAsync(id, queue, sorts, tracker, tried: false, ct);
+        if (download is null) return error!;
+
+        // To the end, also when the caller is gone: otherwise javinizer-go could be looking it up without Javbuddy knowing.
+        var started = await readiness.PrepareIfNotLookedUpAsync(id, CancellationToken.None);
+        if (started?.State == SortReadinessState.LookingUp) return ApiOutcome.Ok(new DownloadLookup(id, download.MovieCode));
+
+        // It couldn't be started, which is the download's state from now on, or another call or the web UI was faster.
+        (download, error) = await FindNotLookedUpAsync(id, queue, sorts, tracker, tried: started is not null, CancellationToken.None);
+        return error ?? ApiError.Conflict($"{NameOf(download!)} changed in the meantime. {NothingStarted}");
+    }
+
+    /// <summary>The download if its <c>sortState</c> is <c>notLookedUp</c>, else why it isn't looked up.</summary>
+    /// <param name="tried">Its lookup was to be started just now.</param>
+    private static async Task<(TorrentDownload? Download, ApiError? Error)> FindNotLookedUpAsync(
+        int id, ITorrentQueueService queue, ISortQueueService sorts, SortReadinessTracker tracker, bool tried, CancellationToken ct)
+    {
+        if (await queue.FindAsync(id, ct) is not { } download) return (null, ApiError.NotFound($"No download has the id {id}."));
+
+        var name = NameOf(download);
+        if (download.SortedAt is not null) return (null, ApiError.Conflict($"{name} was already sorted and is in the download history. {NothingStarted}"));
+        if (download.RemovedFromClientAt is not null) return (null, ApiError.Conflict($"{name} was removed from the queue. {NothingStarted}"));
+
+        var readiness = tracker.Get(id, download.JavinizerBatchJobId);
+        var sort = await sorts.FindAsync(id, ct);
+        if (ApiMappers.ToSortState(download, sort, readiness) is not (var state, var questions))
+        {
+            return (null, download.Status == TorrentDownloadStatus.Error
+                ? ApiError.Unprocessable($"{name} has an error, so its movie can't be looked up: {Sentences([download.ErrorMessage ?? "qBittorrent doesn't say which."], download, null)} {NothingStarted}")
+                : ApiError.Conflict($"{name} hasn't finished downloading, so its movie can't be looked up yet. {NothingStarted}"));
+        }
+
+        var inState = $"(sortState {ApiEnum.Name(state)})";
+        return state switch
+        {
+            DownloadSortState.NotLookedUp => (download, null),
+            DownloadSortState.LookingUp => (null, ApiError.Conflict($"{name} is being looked up already {inState}. Follow it with get_download_queue. No other lookup was started.")),
+            DownloadSortState.Ready => (null, ApiError.Conflict($"{name} is looked up already and ready to be sorted {inState}. {NothingStarted}")),
+            DownloadSortState.NeedsYou => (null, ApiError.Unprocessable($"{name} needs the user {inState}: {Join(questions)}{HowToSettle(sort?.Stage == SortStage.Failed ? null : readiness, download)} {NothingStarted}")),
+            DownloadSortState.Queued => (null, ApiError.Conflict($"{name} is in the sort queue, waiting for its turn {inState}. {NothingStarted}")),
+            DownloadSortState.Sorting => (null, ApiError.Conflict($"{name} is being sorted right now {inState}. {NothingStarted}")),
+            DownloadSortState.Unavailable when tried => (null, ApiError.BadGateway($"{name} couldn't be looked up {inState}. {Join(questions)} {NothingStarted}")),
+            DownloadSortState.Unavailable when readiness is { JobId: null } => (null, ApiError.Conflict($"The last try to look up {Lowered(name)} failed {inState}. {Join(questions)} {NothingStarted}")),
+            _ => (null, ApiError.Conflict($"{name} was looked up before, but it isn't known whether it can be sorted {inState}. {Join(questions)} sort_download checks it again, and sorts it if it is ready. {NothingStarted}")),
+        };
+    }
+
+    /// <summary>Who settles the open questions, and where.</summary>
+    private static string HowToSettle(SortReadiness? readiness, TorrentDownload download)
+    {
+        // The same ones as in the questions.
+        var samePerson = (readiness?.ActorConflicts ?? []).DistinctBy(c => c.ScrapedName).Where(c => !c.IsIdentity).ToLookup(c => c.Answer);
+        string Name(string name) => ApiMappers.ToSortQuestions([name], download, readiness?.Destination)[0];
+        string Names(SamePersonAnswer answer) => string.Join(", or ", samePerson[answer].Select(c => $"{Name(c.ScrapedName)} and {Name(c.KnownName)}"));
+
+        var advice = "";
+        if (samePerson.Contains(SamePersonAnswer.Alias))
+        {
+            advice += $" Ask the user whether {Names(SamePersonAnswer.Alias)} are the same person. Only once they have confirmed it, add_actor_alias settles that: "
+                + "give the actor with one of the names the other as an alias.";
+        }
+        if (samePerson.Contains(SamePersonAnswer.Merge))
+        {
+            advice += $" Ask the user whether the actors {Names(SamePersonAnswer.Merge)} are the same person. Only once they have confirmed it, merge_actors settles that, "
+                + "or Same person in the web UI.";
+        }
+        if (samePerson.Contains(SamePersonAnswer.InWebUi))
+        {
+            advice += $" Only the user can answer whether {Names(SamePersonAnswer.InWebUi)} are the same person.";
+        }
+
+        return advice + (readiness?.Questions is [SortReadinessService.NoDestination] ? "" : " The user can review it in the web UI, under Activity > Queue.");
+    }
+
     private static string Sentences(IReadOnlyList<string> questions, TorrentDownload download, string? destination) =>
-        string.Join(" ", ApiMappers.ToSortQuestions(questions, download, destination).Select(q => q.TrimEnd() is { Length: > 0 } text && !".?!…".Contains(text[^1]) ? $"{text}." : q.TrimEnd()));
+        Join(ApiMappers.ToSortQuestions(questions, download, destination));
+
+    /// <summary>Another program's message may have no full stop.</summary>
+    private static string Join(IReadOnlyList<string> questions) =>
+        string.Join(" ", questions.Select(q => q.TrimEnd() is { Length: > 0 } text && !".?!…".Contains(text[^1]) ? $"{text}." : q.TrimEnd()));
 
     private static string NameOf(TorrentDownload download) => $"Download {download.Id} ({download.MovieCode})";
+
+    /// <summary>A <see cref="NameOf"/> within a sentence.</summary>
+    private static string Lowered(string name) => $"{char.ToLowerInvariant(name[0])}{name[1..]}";
 
     /// <summary>What the user calls the destination. Its path is the server's and stays out.</summary>
     private static string DestinationName(string destination, IReadOnlyList<DestinationAlias> aliases)

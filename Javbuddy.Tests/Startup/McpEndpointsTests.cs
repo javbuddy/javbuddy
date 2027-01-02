@@ -111,11 +111,13 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["take_over_torrent"] = (false, false, true, true),
         };
 
-    /// <summary>The tools <c>Mcp__AllowDestructive=true</c> adds, with the same hints.</summary>
+    /// <summary>The tools <c>Mcp__AllowDestructive=true</c> adds, with the same hints. look_up_download isn't destructive: it is
+    /// only of use together with sort_download.</summary>
     public static readonly IReadOnlyDictionary<string, (bool ReadOnly, bool Destructive, bool Idempotent, bool OpenWorld)> ExpectedDestructiveTools =
         new Dictionary<string, (bool, bool, bool, bool)>
         {
             ["grab_release"] = (false, true, false, true),
+            ["look_up_download"] = (false, false, false, true),
             ["sort_download"] = (false, true, false, true),
             ["remove_download"] = (false, true, true, true),
             ["delete_movie"] = (false, true, true, false),
@@ -2092,7 +2094,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         McpEndpointsTests.AssertTools(expected, tools);
         // The tools in DefaultDestructiveHinted are destructive-hinted but always on, so they aren't among the added tools.
         Assert.Equal(
-            McpEndpointsTests.ExpectedDestructiveTools.Keys.Concat(McpEndpointsTests.DefaultDestructiveHinted).Order(),
+            McpEndpointsTests.ExpectedDestructiveTools.Keys.Except(["look_up_download"]).Concat(McpEndpointsTests.DefaultDestructiveHinted).Order(),
             tools.Where(t => t.ProtocolTool.Annotations?.DestructiveHint == true).Select(t => t.Name).Order());
         McpEndpointsTests.AssertNoFileDeletionArgument(tools);
     }

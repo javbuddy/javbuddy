@@ -1,3 +1,5 @@
+using System.Net;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using NSubstitute;
 
@@ -33,5 +35,40 @@ public static class JavinizerJobFakes
         javinizer.GetActressConflictsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new JavinizerActressConflictsResult(true, [], null));
         javinizer.PreviewOrganizeAsync(jobId, Arg.Any<string>(), Arg.Any<OrganizePreviewRequestDto>(), Arg.Any<CancellationToken>()).Returns(
             new JavinizerOrganizePreviewResult(true, new OrganizePreviewResponseDto { FolderName = movies.FirstOrDefault()?.Id }, null));
+    }
+
+    /// <summary>The folder <paramref name="path"/> has one video, of <paramref name="code"/>, and looking it up starts the job
+    /// <paramref name="jobId"/>, which goes on running.</summary>
+    public static void StartsLookup(this IJavinizerClient javinizer, string path, string jobId, string code)
+    {
+        javinizer.HasLookup(jobId, JavinizerJobStatus.Running);
+        javinizer.ScanAsync(path, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new JavinizerScanResult(true,
+            new ScanResponseDto { Files = [new() { Name = $"{code}.mp4", Path = $"{path}/{code}.mp4", Size = 2_900_000_000, Matched = true, MovieId = code }] }, null));
+        javinizer.GetProfileAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new JavinizerProfileResult(false, null, null, HttpStatusCode.NotFound));
+        javinizer.BatchScrapeAsync(Arg.Is<BatchScrapeRequestDto>(r => r != null && r.Files.Contains($"{path}/{code}.mp4")), Arg.Any<CancellationToken>()).Returns(
+            new JavinizerBatchScrapeResult(true, new BatchScrapeResponseDto { JobId = jobId }, null));
+    }
+
+    /// <summary>javinizer-go asks who <paramref name="scraped"/> is in the movie <paramref name="code"/>, whom it knows as
+    /// <paramref name="known"/>, until the conflict is settled.</summary>
+    /// <returns>How it was settled; empty until then.</returns>
+    public static IReadOnlyList<string> HasNameConflict(this IJavinizerClient javinizer, string code, long conflictId, string scraped, string known)
+    {
+        List<string> resolved = [];
+        var conflict = new ActressConflictDto
+        {
+            Id = conflictId,
+            Field = JavinizerConflictField.Name,
+            ReportedValue = scraped,
+            CanonicalValue = known,
+            AllowedResolutions = [JavinizerConflictResolution.AddAlias, JavinizerConflictResolution.KeepKnown, JavinizerConflictResolution.UseScraped],
+        };
+        javinizer.GetActressConflictsAsync(code, Arg.Any<CancellationToken>()).Returns(_ => new JavinizerActressConflictsResult(true, resolved.Count == 0 ? [conflict] : [], null));
+        javinizer.ResolveActressConflictAsync(conflictId, Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            resolved.Add(call.ArgAt<string>(1));
+            return OperationResult.Ok();
+        });
+        return resolved;
     }
 }

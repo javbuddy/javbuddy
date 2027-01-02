@@ -15,7 +15,7 @@ Ask in your own words; the assistant picks the tools. For example:
 - **"Fetch the metadata of ABCD-123 and show me what differs. Then take only the release date and the cast."** Fetching changes nothing. Only the fields you choose are applied.
 - **"Do I have ABCD-123, ABCD-124 or ABCD-125?"** It can check up to 500 codes at once.
 - **"What is downloading, and how long will it take?"**
-- **"Which finished downloads can be sorted, and what do the others need from me?"** It sees the same checks as **Activity > Queue**. With [`Mcp__AllowDestructive=true`](configuration.md#mcp-server) it can also sort the ones that are ready.
+- **"Which finished downloads can be sorted, and what do the others need from me?"** It sees the same checks as **Activity > Queue**. With [`Mcp__AllowDestructive=true`](configuration.md#mcp-server) it can also have the movie of a finished download looked up, and sort the ones that are ready.
 - **"Which new tags are waiting for my review?"**
 - **"Why does no import add the tag Rooftop any more? Let it through again."** It lists the names metadata may not add as tags and the ones replaced with another tag, and can remove such a rule.
 - **"Rescan my library and tell me when it's done."** It starts the task and then looks at that task alone until the run has ended.
@@ -25,8 +25,8 @@ Ask in your own words; the assistant picks the tools. For example:
 
 Some things have no tool, so you do them in the web UI:
 
-- settling what keeps a finished download from being sorted: choosing its files, merging VR parts, editing its metadata, or telling two actors apart;
-- looking up the movie of a finished download, trying a failed sort again, and taking a sort out of the queue;
+- settling what keeps a finished download from being sorted: choosing its files, merging VR parts, editing its metadata, or telling two actors apart (whether two names are the same person can be settled with an alias, see below);
+- trying a failed lookup or a failed sort again, and taking a sort out of the queue;
 - adding and editing scenes, highlights and apexes;
 - creating, editing and assigning actor tags (the tools can only list them and filter movies and clips by them);
 - uploading files from your computer (the [JSON API](configuration.md#public-api) can upload an actor's photos and portrait, but no pictures of a movie; for a folder of photos, there is a [prompt](#the-prompt-for-uploading-photos));
@@ -41,12 +41,20 @@ Some things have no tool, so you do them in the web UI:
   - It says once whether the movie is already owned (`movieStatus`) and which downloads of it are active (`activeDownloadIds`, the ids in `get_download_queue`, newest first). A download counts as active when it is in the queue without an error.
   - Each release has the code found in its title (`parsedCode`), whether that is this movie's (`matchesMovie`) and its `resolution`: `2160p` (also for 4K and UHD), `1080p` (also for FHD), `720p` or `480p`. Each is empty (`null`) when the title doesn't say. When a title has several codes, the first one counts.
 - `get_download_queue` says for each finished download whether it can be sorted into the library (`sortState`), with or without `Mcp__AllowDestructive=true`. It shows what Javbuddy found at its last check and starts none:
-  - `notLookedUp`: nobody has looked up its movie. **Get finished downloads ready** in **Settings > Automatic sorting** does that by itself, except for torrents you added to qBittorrent. For those, press **Look up** in **Activity > Queue**.
+  - `notLookedUp`: nobody has looked up its movie. **Get finished downloads ready** in **Settings > Automatic sorting** does that by itself, except for torrents you added to qBittorrent. For those, press **Look up** in **Activity > Queue**, or have the assistant use `look_up_download`.
   - `lookingUp`: javinizer-go is looking it up.
   - `ready`: every check passes.
-  - `needsYou`: `sortQuestions` lists everything you have to settle first, most of it in **Activity > Queue**, or says why the sort failed.
+  - `needsYou`: `sortQuestions` lists everything you have to settle first, most of it in **Activity > Queue**, or says why the sort failed. If it asks whether two names are the same person and they are, what settles it depends on your actors. The assistant is told to ask you first.
+    - One of the names is an actor and the other isn't: `add_actor_alias` gives that actor the other name.
+    - Both are actors: `merge_actors`, which needs `Mcp__AllowDestructive=true`, or **Same person** in the web UI.
+    - Neither is: answer it yourself in **Activity > Queue**.
+
+    Javbuddy checks the download again in the background a few seconds after an alias is added or removed, also in the web UI. If it is ready then and **Sort them when every check passes** is on in **Settings > Automatic sorting**, Javbuddy sorts it by itself, even without `Mcp__AllowDestructive=true`, and deletes the download afterwards if **Delete downloads after sorting** is on.
   - `unavailable`: it couldn't be checked, for example because javinizer-go can't be reached, or hasn't been since Javbuddy started. Opening **Activity > Queue** has it checked. If `sortQuestions` says that its movie isn't looked up, the lookup itself couldn't start, and there is nothing to check yet: press **Look up** there.
   - `queued` or `sorting`: it is in the sort queue.
+- `look_up_download` has the movie of a finished download looked up, as **Look up** in **Activity > Queue** does, so that it can be sorted. A torrent you just took over needs this. It needs `Mcp__AllowDestructive=true`, like `sort_download`, because it is only of use with it.
+  - It only works while `sortState` is `notLookedUp`. Any other download is left as it is, so nothing you chose on its sort page is lost, and the error says its state. That includes `unavailable` after a lookup that couldn't start: press **Look up** yourself to try again.
+  - It moves no files and answers as soon as the lookup has started; `get_download_queue` shows how it ends. If you have automatic sorting on, Javbuddy may then sort the download by itself, as it does after **Look up**.
 - `sort_download` sorts one download, as **Quick sort** in **Activity > Queue** does. It needs `Mcp__AllowDestructive=true`.
   - It checks the download again first. If it isn't ready, nothing is moved or queued, and the error lists everything that is open. It never starts a lookup, except when part of a pack was sorted in javinizer-go itself: Javbuddy then has the rest looked up as soon as it notices.
   - Your settings decide how it is sorted, and the answer says what they came to: `destination` is the name of the library folder, `keepsSeeding` means that the library gets copies because the torrent has a seeding goal, and `deletesDownload` means that **the torrent and its downloaded files are deleted afterwards**.
@@ -218,13 +226,14 @@ In Claude Code, the prompt is `/mcp__javbuddy__upload_actor_photos`, if you name
 | `get_download_history` | Downloads that left the queue (sorted or removed), newest grab first, one page at a time. | read |
 | `get_deleted_movies` | Movies removed from the library, newest first, with the status each had. | read |
 | `list_client_torrents` | Every torrent in qBittorrent, whoever added it, newest first, each with the download following it (if any, in the queue or already sorted) and the code its name suggests. | read |
-| `take_over_torrent` | Take a finished qBittorrent torrent over for a movie, so it shows in the queue and can be sorted. | write |
+| `take_over_torrent` | Take a finished qBittorrent torrent over for a movie, so it shows in the queue. | write |
 
 ### Grabbing, sorting and removing downloads
 
 | Tool | What it does | Access |
 |---|---|---|
 | `grab_release` | Send a release from search_releases to qBittorrent: starts a real download. | needs `Mcp__AllowDestructive` |
+| `look_up_download` | Have the movie of a finished download looked up, as Look up on the Queue page does, which it needs before it can be sorted. | needs `Mcp__AllowDestructive` |
 | `sort_download` | Sort a finished download into the library: its files are moved there and get new names, metadata and an .nfo, as Quick sort on the Queue page does. | needs `Mcp__AllowDestructive` |
 | `remove_download` | Take downloads out of the queue and their torrents out of qBittorrent. | needs `Mcp__AllowDestructive` |
 

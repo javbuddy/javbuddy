@@ -15,8 +15,22 @@ public interface ISortReadinessService
     /// the <see cref="SortReadinessTracker"/>.</summary>
     Task<SortReadiness> CheckAsync(int torrentDownloadId, CancellationToken ct = default);
 
-    /// <summary>Finds the download's movie and has javinizer-go look it up, unless it isn't clear which files belong to it.</summary>
+    /// <summary><see cref="CheckAsync"/> after an actor's aliases changed. If the download can't be checked now, for example
+    /// because javinizer-go is down, its last result stays with its question about a name, so the next change has it checked
+    /// again.</summary>
+    Task<SortReadiness> CheckNamesAsync(int torrentDownloadId, CancellationToken ct = default);
+
+    /// <summary>Finds the download's movie and has javinizer-go look it up, unless it isn't clear which files belong to it.
+    /// Returns once the lookup has started. If another call starts one meanwhile, that one counts.</summary>
     Task<SortReadiness> PrepareAsync(int torrentDownloadId, CancellationToken ct = default);
+
+    /// <summary><see cref="PrepareAsync"/> for a download that is <see cref="SortReadinessState.NotLookedUp"/> as far as
+    /// Javbuddy knows. Null for any other, which is left as it is.</summary>
+    Task<SortReadiness?> PrepareIfNotLookedUpAsync(int torrentDownloadId, CancellationToken ct = default);
+
+    /// <summary>Has the finished downloads checked again that wait for an answer about who an actor is, after an actor's aliases
+    /// changed. The checks run in the background.</summary>
+    Task RequestNameChecksAsync(CancellationToken ct = default);
 
     /// <summary>Checks the download again and adds it to the sort queue if it is ready. The settings say whether it is deleted
     /// afterwards. The result is a <see cref="SortAttempt"/>.</summary>
@@ -37,8 +51,22 @@ public sealed class SortReadinessService(
     TorrentChangeNotifier changeNotifier,
     IAutomaticSortSettingsService settings) : ISortReadinessService
 {
-    public async Task<SortReadiness> CheckAsync(int torrentDownloadId, CancellationToken ct = default) =>
-        Publish(torrentDownloadId, await EvaluateAsync(torrentDownloadId, ct));
+    public Task<SortReadiness> CheckAsync(int torrentDownloadId, CancellationToken ct = default) => CheckAsync(torrentDownloadId, forNames: false, ct);
+
+    public Task<SortReadiness> CheckNamesAsync(int torrentDownloadId, CancellationToken ct = default) => CheckAsync(torrentDownloadId, forNames: true, ct);
+
+    private async Task<SortReadiness> CheckAsync(int torrentDownloadId, bool forNames, CancellationToken ct)
+    {
+        var aliases = tracker.AliasVersion;
+        var result = await EvaluateAsync(torrentDownloadId, ct);
+        if (forNames && result.State == SortReadinessState.Unavailable
+            && tracker.Get(torrentDownloadId, result.JobId) is { ActorConflicts.Count: > 0 } asking) return asking;
+
+        Publish(torrentDownloadId, result);
+        // The question may be from before the alias, and wasn't there yet to be found by RequestNameChecksAsync.
+        if (result.ActorConflicts.Count > 0 && tracker.AliasVersion != aliases) tracker.RequestNameChecks();
+        return result;
+    }
 
     private SortReadiness Publish(int torrentDownloadId, SortReadiness result)
     {
@@ -116,6 +144,7 @@ public sealed class SortReadinessService(
         return new SortReadiness(jobId, questions.Count == 0 ? SortReadinessState.Ready : SortReadinessState.NeedsYou, questions)
         {
             ActorConflict = onlyConflict,
+            ActorConflicts = conflicts,
             Destination = destination,
             Merges = merges,
             Movies = [.. matches.Select(m => m.ToRequest())],
@@ -210,16 +239,36 @@ public sealed class SortReadinessService(
 
     public async Task<SortReadiness> PrepareAsync(int torrentDownloadId, CancellationToken ct = default)
     {
-        var result = Publish(torrentDownloadId, await LookUpAsync(torrentDownloadId, ct));
+        // Read before waiting for the turn: a job that is there afterwards is the other call's.
+        var jobId = (await FindAsync(torrentDownloadId, ct))?.JavinizerBatchJobId;
+        using var turn = await tracker.LockLookupAsync(torrentDownloadId, ct);
+        return await StartLookupAsync(torrentDownloadId, jobId, ct);
+    }
+
+    public async Task<SortReadiness?> PrepareIfNotLookedUpAsync(int torrentDownloadId, CancellationToken ct = default)
+    {
+        using var turn = await tracker.LockLookupAsync(torrentDownloadId, ct);
+        if (await FindAsync(torrentDownloadId, ct) is not { } download) return null;
+
+        var known = tracker.Get(download.Id, download.JavinizerBatchJobId);
+        var notLookedUp = known is null ? string.IsNullOrEmpty(download.JavinizerBatchJobId) : known.State == SortReadinessState.NotLookedUp;
+        return notLookedUp ? await StartLookupAsync(torrentDownloadId, download.JavinizerBatchJobId, ct) : null;
+    }
+
+    /// <param name="replaces">The job the download had when this was asked for.</param>
+    private async Task<SortReadiness> StartLookupAsync(int torrentDownloadId, string? replaces, CancellationToken ct)
+    {
+        var result = Publish(torrentDownloadId, await LookUpAsync(torrentDownloadId, replaces, ct));
         // The download has a new job, without which an open page takes the result for outdated.
         if (result.State == SortReadinessState.LookingUp) changeNotifier.NotifyChanged();
         return result;
     }
 
-    private async Task<SortReadiness> LookUpAsync(int id, CancellationToken ct)
+    private async Task<SortReadiness> LookUpAsync(int id, string? replaces, CancellationToken ct)
     {
         var download = await FindAsync(id, ct);
         var jobId = download?.JavinizerBatchJobId;
+        if (jobId != replaces) return StartedElsewhere(id, jobId);
         var path = download is null ? "" : await pathMapping.TranslateAsync(TorrentSourcePath.Resolve(download.ContentPath, download.SavePath), ct);
         if (path.Length == 0) return SortReadiness.NeedsYou(jobId, "Javbuddy doesn't know where this download's files are.");
 
@@ -241,11 +290,42 @@ public sealed class SortReadinessService(
         if (selection.LibraryWarning is { } warning) return SortReadiness.NeedsYou(jobId, warning);
         if (!selection.IsClear) return SortReadiness.NeedsYou(jobId, "It isn't clear which files belong to the movie.");
 
+        // The scan can take a while, in which the user may have started a lookup on the sort page, with the files they chose.
+        var current = (await FindAsync(id, ct))?.JavinizerBatchJobId;
+        if (current != jobId) return StartedElsewhere(id, current);
+
         var started = await planService.LookUpAsync(id, selection.ToPlan(), destination, ct);
         if (!started.Success) return SortReadiness.NeedsYou(jobId, started.ErrorMessage ?? "Could not start looking up the movie.");
 
         tracker.Request(id);
         return new SortReadiness((await FindAsync(id, ct))?.JavinizerBatchJobId, SortReadinessState.LookingUp, []);
+    }
+
+    /// <summary>What is known about a lookup somebody else started, which is then followed to its end.</summary>
+    private SortReadiness StartedElsewhere(int id, string? jobId)
+    {
+        if (tracker.Get(id, jobId) is { } known) return known;
+        tracker.Request(id);
+        return new SortReadiness(jobId, SortReadinessState.LookingUp, []);
+    }
+
+    public async Task RequestNameChecksAsync(CancellationToken ct = default)
+    {
+        var ids = tracker.WaitingOnNames;
+        if (ids.Count == 0) return;
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var downloads = await TorrentQueueService.Active(db.TorrentDownloads)
+            .Where(d => ids.Contains(d.Id) && (d.Status == TorrentDownloadStatus.Completed || d.Status == TorrentDownloadStatus.Seeding)
+                && !db.QueuedSorts.Any(s => s.TorrentDownloadId == d.Id && s.Stage != SortStage.Sorted))
+            .OrderBy(d => d.Id)
+            .Select(d => new { d.Id, d.JavinizerBatchJobId })
+            .ToListAsync(ct);
+        // The question of one looked up again since is outdated anyway.
+        foreach (var download in downloads.Where(d => tracker.Get(d.Id, d.JavinizerBatchJobId) is { ActorConflicts.Count: > 0 }))
+        {
+            tracker.RequestNameCheck(download.Id);
+        }
     }
 
     public async Task<OperationResult> SortAsync(int torrentDownloadId, CancellationToken ct = default)
