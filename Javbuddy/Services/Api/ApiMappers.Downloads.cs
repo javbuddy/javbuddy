@@ -114,7 +114,7 @@ public static partial class ApiMappers
         RedactPaths(row.ErrorMessage),
         MovieWebUrl(row.MovieCode));
 
-    public static TorrentTakeover ToTorrentTakeover(TorrentDownload row, bool added, string? warning) => new(
+    public static TorrentTakeover ToTorrentTakeover(TorrentDownload row, bool added, DateTime? deletedAt, string? warning) => new(
         row.Id,
         row.MovieId,
         row.MovieCode,
@@ -133,6 +133,7 @@ public static partial class ApiMappers
         RedactPaths(row.ErrorMessage),
         MovieWebUrl(row.MovieCode),
         added,
+        Utc(deletedAt),
         warning);
 
     public static HistoryItem ToHistoryItem(TorrentDownload row) => new(

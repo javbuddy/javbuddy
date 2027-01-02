@@ -64,7 +64,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "add_movie", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieAdd))]
-    [Description("Add a movie to the library by release code and look up its metadata. It is added as wanted, or as got when its library folder already has a video of it. The metadata lookup asks the local library, then javinizer-go, but not the r18.dev dump, which lookup_movie asks first, so the two can differ. metadataFound, metadataSource and metadataError say what it found. A code the library already tracks (matched ignoring case, hyphens, zero-padding and distributor prefixes) isn't added again: the existing movie comes back with added false, and metadataFound false because nothing was looked up. If another call is just adding it, this one waits for that lookup, and after 30 seconds answers with a warning. A new movie gets the code in its standard form (hrbp511 becomes HRBP-511).")]
+    [Description("Add a movie to the library by release code and look up its metadata. It is added as wanted, or as got when its library folder already has a video of it. The metadata lookup asks the local library, then javinizer-go, but not the r18.dev dump, which lookup_movie asks first, so the two can differ. metadataFound, metadataSource and metadataError say what it found. A code the library already tracks (matched ignoring case, hyphens, zero-padding and distributor prefixes) isn't added again: the existing movie comes back with added false, and metadataFound false because nothing was looked up. If another call is just adding it, this one waits for that lookup, and after 30 seconds answers with a warning. A movie that had been deleted from the library is added all the same, and deletedAt says when that was. A new movie gets the code in its standard form (hrbp511 becomes HRBP-511).")]
     public async Task<CallToolResult> AddMovie(
         [Description("The release code, e.g. VLVO-135.")] string code,
         CancellationToken ct = default)
@@ -88,11 +88,12 @@ public sealed class McpMovieWriteTools(
         if (outcome.Added is not { } added)
         {
             return McpToolResults.Ok(
-                new McpMovieAdd(false, outcome.Existing!.Code, movie, MetadataFound: false, null, null, outcome.Warning),
+                new McpMovieAdd(false, outcome.Existing!.Code, movie, MetadataFound: false, null, null, null, outcome.Warning),
                 $"Already in the library: {NameOf(movie)}, {ApiEnum.Name(movie.Status)}.{McpSummary.Warning(outcome.Warning, movie.Code)}");
         }
 
         var metadata = ApiMappers.ToAddedMetadata(added);
+        var deletedAt = ApiMappers.Utc(added.DeletedAt);
         var found = metadata.Source switch
         {
             AddedMetadataSource.Library => "Its metadata came from its library folder.",
@@ -101,12 +102,16 @@ public sealed class McpMovieWriteTools(
             _ => $"No metadata was found (see metadataError).{(added.MetadataFound || withoutMetadata is null ? "" : $" {withoutMetadata}")}",
         };
         return McpToolResults.Ok(
-            new McpMovieAdd(true, null, movie, metadata.Found, metadata.Source, metadata.Error),
-            $"Added {NameOf(movie)} {AddedAs(movie.Status == ApiMovieStatus.Got)} {found}");
+            new McpMovieAdd(true, null, movie, metadata.Found, metadata.Source, metadata.Error, deletedAt),
+            $"Added {NameOf(movie)} {AddedAs(movie.Status == ApiMovieStatus.Got)}{DeletedBefore(deletedAt)} {found}");
     }
 
     /// <summary>The end of a sentence about a movie just added.</summary>
     internal static string AddedAs(bool got) => got ? "as got: its files are in the library." : "as wanted.";
+
+    /// <summary>The sentence after <see cref="AddedAs"/> about a movie that had been deleted from the library, or
+    /// nothing.</summary>
+    internal static string DeletedBefore(DateTime? deletedAt) => deletedAt is { } at ? $" It had been deleted on {McpSummary.Date(at)}." : "";
 
     public const string GotWithoutFiles = "Javbuddy has no file of this movie, so a library rescan sets it back to wanted, unless it finds the movie's folder or can't read the library.";
 

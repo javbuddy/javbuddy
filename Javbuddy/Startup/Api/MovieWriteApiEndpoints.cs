@@ -20,7 +20,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPost("", AddAsync)
             .WithSummary("Add a movie by code, looking up its metadata (local library, then javinizer-go)")
-            .WithDescription("The movie is added as wanted, or as got when its library folder already has a video of it. A code the library already tracks, matched as in /movies/status, is a 409 whose movieId and matchedCode name the movie. If another request is just adding that movie, the 409 comes once its lookup has ended, or after 30 seconds with a warning that it is still running. The movie gets the code in its standard form (hrbp511 becomes HRBP-511), so read it from the answer. Other text that isn't a release code is a 400. A movie added without metadata is still added; metadataFound, metadataSource and metadataError say what was found.")
+            .WithDescription("The movie is added as wanted, or as got when its library folder already has a video of it. A code the library already tracks, matched as in /movies/status, is a 409 whose movieId and matchedCode name the movie. If another request is just adding that movie, the 409 comes once its lookup has ended, or after 30 seconds with a warning that it is still running. The movie gets the code in its standard form (hrbp511 becomes HRBP-511), so read it from the answer. Other text that isn't a release code is a 400. A movie added without metadata is still added; metadataFound, metadataSource and metadataError say what was found. A movie that had been deleted from the library is added too: deletedAt then says when that was, and its entry leaves GET /history/deleted.")
             .Produces<MovieDetail>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -214,7 +214,7 @@ public static class MovieWriteApiEndpoints
         return await ApiMovieOperations.GetDetailAsync(id, details, ct)
             .ToResultAsync(movie => TypedResults.Created(
                 location,
-                movie with { MetadataFound = metadata.Found, MetadataSource = metadata.Source, MetadataError = metadata.Error }));
+                movie with { MetadataFound = metadata.Found, MetadataSource = metadata.Source, MetadataError = metadata.Error, DeletedAt = ApiMappers.Utc(outcome.Added.DeletedAt) }));
     }
 
     public static Task<IResult> BulkEditAsync(MovieBulkEditRequest? request, IMovieBulkEditService bulk, ITagService tags, CancellationToken ct) =>

@@ -2866,6 +2866,13 @@
           "contentType": {
             "$ref": "#/components/schemas/ApiContentType"
           },
+          "deletedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "description": {
             "type": [
               "null",
@@ -3197,6 +3204,9 @@
           "source": {
             "$ref": "#/components/schemas/LookupSource"
           },
+          "status": {
+            "$ref": "#/components/schemas/CodeLibraryStatus"
+          },
           "studio": {
             "type": [
               "null",
@@ -3237,6 +3247,7 @@
           "runtimeMinutes",
           "series",
           "source",
+          "status",
           "studio",
           "title",
           "tracked",
@@ -6767,6 +6778,13 @@
               "string"
             ]
           },
+          "deletedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "downloadSpeedBytesPerSec": {
             "format": "int64",
             "type": [
@@ -6858,6 +6876,7 @@
           "added",
           "addedOutsideJavbuddy",
           "completedAt",
+          "deletedAt",
           "downloadSpeedBytesPerSec",
           "error",
           "etaSeconds",

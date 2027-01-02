@@ -32,6 +32,9 @@ public static class McpSummary
         return string.Create(CultureInfo.InvariantCulture, $"{value:0.#} {SizeUnits[unit]}");
     }
 
+    /// <summary>The day of a time in UTC, as in the JSON: "2024-05-01".</summary>
+    public static string Date(DateTime utc) => utc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     /// <summary>A name on one line, cut to <see cref="MaxNameLength"/> characters. Only for a summary: the JSON keeps the whole
     /// value.</summary>
     public static string Name(string name) => TextCut.To(OneLine(name).Trim(), MaxNameLength);

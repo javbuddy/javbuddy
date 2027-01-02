@@ -103,12 +103,15 @@ public class MovieAddServiceTests
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            foreach (var code in new[] { "ABC-00123", "ABC-123", "XYZ-999" })
-                await DeletedMovieHistory.RecordAsync(db, new Movie { Code = code }, DateTime.UtcNow);
+            foreach (var (code, day) in new[] { ("ABC-00123", 2), ("ABC-0123", 5), ("ABC-123", 3), ("XYZ-999", 9) })
+                await DeletedMovieHistory.RecordAsync(db, new Movie { Code = code }, new DateTime(2026, 1, day, 0, 0, 0, DateTimeKind.Utc));
             await db.SaveChangesAsync();
         }
 
-        await CreateService(factory).AddIfNotTrackedAsync("abc123");
+        var added = (await CreateService(factory).AddIfNotTrackedAsync("abc123")).Added!;
+
+        // The last of the three.
+        Assert.Equal(new DateTime(2026, 1, 5), added.DeletedAt);
 
         await using var readDb = await factory.CreateDbContextAsync();
         Assert.Equal("XYZ-999", (await readDb.DeletedMovies.SingleAsync()).Code);
@@ -286,6 +289,8 @@ public class MovieAddServiceTests
 
         Assert.Null(added.Existing);
         Assert.Equal("ABC-123", added.Added?.Movie.Code);
+        Assert.Null(added.Added?.DeletedAt);
+        Assert.NotNull(readded.Added?.DeletedAt);
         Assert.Null(readded.Existing);
         Assert.Equal("XYZ-999", readded.Added?.Movie.Code);
         // The first add's notification dropped the matcher's snapshot, so adding again is caught.

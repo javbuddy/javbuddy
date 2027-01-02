@@ -16,8 +16,8 @@ public enum LibraryCodeState
     Deleted,
 }
 
-/// <summary>The one rule for a code's <see cref="LibraryCodeState"/>, shared by <see cref="LibraryCodeStatusService"/>
-/// and the API's catalog reads so the two can't disagree.</summary>
+/// <summary>The one rule for a code's <see cref="LibraryCodeState"/>, shared by <see cref="LibraryCodeStatusService"/>,
+/// <see cref="MovieLookupService"/> and the API's catalog reads so they can't disagree.</summary>
 public static class LibraryCodeStates
 {
     /// <summary>The state of a code that matched <paramref name="tracked"/>, or else a deleted movie

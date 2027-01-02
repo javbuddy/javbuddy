@@ -1453,6 +1453,13 @@
           "added": {
             "type": "boolean"
           },
+          "deletedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "matchedCode": {
             "type": [
               "null",
@@ -1621,6 +1628,7 @@
         },
         "required": [
           "added",
+          "deletedAt",
           "matchedCode",
           "metadataError",
           "metadataFound",
@@ -1654,6 +1662,13 @@
           "added": {
             "type": "boolean"
           },
+          "deletedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "matchedCode": {
             "type": [
               "null",
@@ -1822,6 +1837,7 @@
         },
         "required": [
           "added",
+          "deletedAt",
           "matchedCode",
           "metadataError",
           "metadataFound",
@@ -5390,6 +5406,14 @@
             ],
             "type": "string"
           },
+          "deletedAt": {
+            "default": null,
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "description": {
             "type": [
               "null",
@@ -7974,6 +7998,16 @@
             ],
             "type": "string"
           },
+          "status": {
+            "enum": [
+              "deleted",
+              "downloading",
+              "got",
+              "untracked",
+              "wanted"
+            ],
+            "type": "string"
+          },
           "studio": {
             "type": [
               "null",
@@ -8014,6 +8048,7 @@
           "runtimeMinutes",
           "series",
           "source",
+          "status",
           "studio",
           "title",
           "tracked",
@@ -10397,6 +10432,13 @@
               "string"
             ]
           },
+          "deletedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "downloadSpeedBytesPerSec": {
             "type": [
               "integer",
@@ -10491,6 +10533,7 @@
           "added",
           "addedOutsideJavbuddy",
           "completedAt",
+          "deletedAt",
           "downloadSpeedBytesPerSec",
           "error",
           "etaSeconds",
