@@ -41,7 +41,7 @@ public enum ApiErrorKind
 /// Server paths are replaced here, where text from an exception or a connected service becomes a message:
 /// <see cref="Unprocessable"/>, <see cref="Refused"/> and <see cref="BadGateway"/> always do it. The other factories take
 /// Javbuddy's own text and pass it on as it is, with the names and codes in it, so a caller that has outside text for one
-/// of them uses <see cref="ApiMappers.RedactPaths"/> first. Nothing later on does it for them.</summary>
+/// of them uses <see cref="ApiMappers.RedactPaths(string?)"/> first. Nothing later on does it for them.</summary>
 public sealed record ApiError(
     ApiErrorKind Kind,
     string Message,
