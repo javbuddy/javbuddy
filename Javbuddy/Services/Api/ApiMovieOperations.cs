@@ -109,6 +109,31 @@ public static class ApiMovieOperations
         return ApiOutcome.Ok(await PageAsync(grid, filter, sort, skip, take, ct));
     }
 
+    /// <summary>One page of the studios, genres or codecs movies have now whose value holds <paramref name="q"/>, most used
+    /// first and then by name. A studio or genre is a value <see cref="ListAsync"/> takes, a codec one
+    /// <see cref="QueryAsync"/> takes, and each finds as many movies there as its count says.</summary>
+    public static async Task<ApiOutcome<Page<FilterOption>>> ListFilterOptionsAsync(FilterOptionKind kind, string? q, int? skip, int? take, IMovieGridQueryService grid, CancellationToken ct)
+    {
+        if (!ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors))
+        {
+            return ApiError.Invalid(errors);
+        }
+        var text = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
+        var values = kind switch
+        {
+            // ListAsync trims the studio it is given, so it can't find one stored with a space at either end.
+            FilterOptionKind.Studio => [.. (await grid.GetStudioValuesAsync(text, ct)).Where(v => v.Value == v.Value.Trim())],
+            FilterOptionKind.Genre => await grid.GetGenreValuesAsync(text, ct),
+            FilterOptionKind.Codec => await grid.GetCodecValuesAsync(text, ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+        };
+        return ApiOutcome.Ok(new Page<FilterOption>(
+            [.. values.Skip(resolvedSkip).Take(resolvedTake).Select(v => new FilterOption(v.Value, v.MovieCount))],
+            values.Count,
+            resolvedSkip,
+            resolvedTake));
+    }
+
     /// <summary>The message for ids a filter names that nothing has.</summary>
     public static string UnknownIds(string kind, IReadOnlyList<int> ids) =>
         $"No {kind} has the {(ids.Count == 1 ? "id" : "ids")} {string.Join(", ", ids)}.";

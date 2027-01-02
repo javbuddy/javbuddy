@@ -278,6 +278,19 @@ public sealed record MovieCountBounds(Bounds? Scenes, Bounds? Highlights, Bounds
 
 public sealed record MovieRangeBounds(Bounds? ReleaseYear, Bounds? RuntimeMinutes, Bounds? BitrateMbps, Bounds? FileSizeGib, Bounds? CastSize);
 
+/// <summary>What list_filter_options lists (an MCP tool; no route answers it).</summary>
+[JsonConverter(typeof(ApiEnumConverter<FilterOptionKind>))]
+public enum FilterOptionKind
+{
+    [JsonStringEnumMemberName("studio")] Studio,
+    [JsonStringEnumMemberName("genre")] Genre,
+    [JsonStringEnumMemberName("codec")] Codec,
+}
+
+/// <summary>A value a movie filter takes, as <c>studios</c>, <c>genres</c> and <c>codecs</c> of /movies/options have it, and
+/// how many movies it finds when nothing else is filtered.</summary>
+public sealed record FilterOption(string Value, int MovieCount);
+
 // ---- POST /movies/query ----
 
 [JsonConverter(typeof(ApiEnumConverter<ResolutionFilter>))]

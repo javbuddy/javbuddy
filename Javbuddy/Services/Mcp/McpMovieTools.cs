@@ -70,12 +70,12 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "list_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<MovieSummary>))]
-    [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them). Wanted movies (tracked, not owned yet, downloading ones included) are status=wanted; for the oldest release first add sort=release and desc=false (undated ones come last).")]
+    [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them). Wanted movies (tracked, not owned yet, downloading ones included) are status=wanted; for the oldest release first add sort=release and desc=false (undated ones come last). list_filter_options has the studios and genres to filter by.")]
     public async Task<CallToolResult> ListMovies(
         [Description("wanted or got.")] ApiMovieStatus? status = null,
         [Description("Text in the code (hyphens and spaces ignored) or title.")] string? query = null,
-        [Description("An exact studio name.")] string? studio = null,
-        [Description("A genre: a tag name, or \"Parent##Name\" for a subtag; a parent also matches its subtags.")] string? genre = null,
+        [Description("An exact studio name (a value of list_filter_options).")] string? studio = null,
+        [Description("A genre (a value of list_filter_options): a tag name, or \"Parent##Name\" for a subtag; a parent also matches its subtags.")] string? genre = null,
         [Description("Only movies with this tracked actor in the cast, by id.")] int? actorId = null,
         [Description("Only movies with this tracked actor, by name (instead of actorId).")] string? actorName = null,
         [Description("Only movies with this tag, by id (id in list_tags or list_actor_tags; a parent tag also matches its subtags).")] int? tagId = null,
@@ -95,6 +95,17 @@ public sealed class McpMovieTools(
                 new MovieListQuery(McpResolvers.Name(status), query, studio, genre, filter.Value.ActorId, filter.Value.TagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, actors, tags, ct),
             "movie");
     }
+
+    [McpServerTool(Name = "list_filter_options", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(Page<FilterOption>))]
+    [Description("The studios, genres or video codecs of the library's movies, with how many movies have each, most used first, one page at a time. list_movies takes a studio or genre value as it is and, without another filter, finds movieCount movies (a parent genre counts its subtags' movies too). The codecs, of each movie's primary version, are only for information: no tool filters by codec. Actor tags are in list_actor_tags.")]
+    public async Task<CallToolResult> ListFilterOptions(
+        [Description("studio, genre or codec.")] FilterOptionKind kind,
+        [Description("Text in the value, ignoring case. A subtag's value is \"Parent##Name\", so its parent's name finds it too.")] string? query = null,
+        [Description("How many to skip (default 0).")] int? skip = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
+        CancellationToken ct = default) =>
+        await McpPaging.PageAsync(take, t => ApiMovieOperations.ListFilterOptionsAsync(kind, query, skip, t, grid, ct), ApiEnum.Name(kind));
 
     [McpServerTool(Name = "get_movie", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieDetail))]

@@ -7,6 +7,7 @@ What an AI assistant can do through Javbuddy's MCP server. How to turn the serve
 Ask in your own words; the assistant picks the tools. For example:
 
 - **"Which movies on my wanted list are already out?"** It lists your wanted movies by release date, so it can tell which dates have passed.
+- **"Which studios do I have the most movies from?"** It also works for genres and video codecs.
 - **"Show me my favorite scenes with the tag Rooftop."** The same works for highlights and apexes, for an actor, and for movies.
 - **"Fetch the metadata of ABCD-123 and show me what differs. Then take only the release date and the cast."** Fetching changes nothing. Only the fields you choose are applied.
 - **"Do I have ABCD-123, ABCD-124 or ABCD-125?"** It can check up to 500 codes at once.
@@ -25,6 +26,7 @@ Some things have no tool, so you do them in the web UI:
 
 - Each result starts with one line that says what was done or what now holds, followed by the JSON. In that line, names are shown on a single line and cut to 100 characters, and sizes are in decimal units (1 TB is 1,000,000,000,000 bytes), like the byte counts in the JSON. The JSON keeps the whole names.
 - The list tools return at most 100 items a call (25 unless `take` says otherwise), smaller pages than the JSON API's 500, so one result fits in the assistant's context. `get_actor_photos` pages an actor's photos the same way, and `search_releases` returns the 50 releases with the most seeders along with how many Prowlarr found.
+- `list_movies` takes a studio or genre as `list_filter_options` lists it: a studio's exact name, or a genre's, which is `Parent##Name` for a subtag. Each comes with the number of movies `list_movies` finds for it without another filter. `list_filter_options` lists the video codecs too, but no tool filters by them; in the JSON API, `codecs` in the filter of `POST /movies/query` takes them.
 - An argument with a fixed set of values (a movie's status, a sort, a clip kind, a content type, ...) lists them as an `enum` in the tool's input schema, spelled as in the JSON API (`wanted`, `got`, `mostUsed`). The server also takes them in another case.
 - A write says what it really changed:
   - `bulk_update_movies` gives `changed`, `addedTagIds` and `removedTagIds` for each movie. Sending the `addedTagIds` as `removeTagIds` undoes the adding. Tags taken off can only be added again once they are approved, and then no longer pass down to the movie's clips.
@@ -59,6 +61,7 @@ Some things have no tool, so you do them in the web UI:
 | `parse_release_title` | Find the release code in a release or file name (e.g. "\[Group] VLVO-135 1080p.mp4") and say whether the library has it, as check_codes would. | read |
 | `lookup_movie` | A release's metadata by code (title, studio, release date, cast, cover) without adding it: from the r18.dev dump, else javinizer-go. | read |
 | `list_movies` | The library's movies matching the filters, one page at a time (as the Movies page lists them). | read |
+| `list_filter_options` | The studios, genres or video codecs of the library's movies, with how many movies have each, most used first, one page at a time. | read |
 | `get_movie` | One movie with its metadata, tags, cast, versions (files) and flags, by movieId or by code. | read |
 | `get_movie_nfo_status` | The movie's .nfo file checked against Javbuddy's metadata (nfoDrift: which side changed; and conflicts), with the .nfo Javbuddy would write. | read |
 | `get_movie_clips` | A movie's scenes, highlights and apexes, with their time ranges, tags (own, inherited, rolled up), actors and media URLs. | read |

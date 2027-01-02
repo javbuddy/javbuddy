@@ -298,7 +298,7 @@ public sealed partial class ContractDefaultsTests(ContractDefaultsFixture fixtur
             (string, object?)[] required = [.. (tool!["inputSchema"]!["required"]?.AsArray() ?? []).Select(r => (string)r!).Select(argument => (argument, argument switch
             {
                 "actorId" => (object?)fixture.ActorId,
-                "kind" => "scene",
+                "kind" => name == "list_filter_options" ? "studio" : "scene",
                 "query" => "contract",
                 _ => throw new InvalidOperationException($"{name} needs a value for {argument} here."),
             }))];

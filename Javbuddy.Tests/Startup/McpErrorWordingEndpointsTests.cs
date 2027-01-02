@@ -135,7 +135,7 @@ public sealed partial class McpErrorWordingEndpointsTests : IClassFixture<McpAll
                 ["actorId"] = actor.Id,
                 ["tagId"] = tag.Id,
                 ["tagIds"] = new[] { tag.Id },
-                ["kind"] = "scene",
+                ["kind"] = tool.Name == "list_filter_options" ? "studio" : "scene",
                 ["status"] = "got",
                 ["isFavorite"] = true,
                 ["action"] = "snooze",
