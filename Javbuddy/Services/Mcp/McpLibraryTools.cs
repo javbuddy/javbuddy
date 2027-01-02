@@ -79,7 +79,7 @@ public sealed class McpLibraryTools(
 
     [McpServerTool(Name = "list_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<TagItem>))]
-    [Description("The library's tags (not actor tags, which list_actor_tags has) with how many movies and scenes carry each, and whether each is awaiting review, one page at a time. movieCount and sceneCount leave out what only has one of the tag's subtags; filtering list_movies or find_clips by a parent tag finds those too.")]
+    [Description("The library's tags (not actor tags, which list_actor_tags has) with how many movies and scenes carry each, and whether each is awaiting review, one page at a time. movieCount and sceneCount leave out what only has one of the tag's subtags; filtering list_movies or find_clips by a parent tag finds those too. sceneCount counts scenes with the tag itself; find_clips also finds scenes that have it passed down from the movie, or from a highlight or an apex.")]
     public async Task<CallToolResult> ListTags(
         [Description("Text in the tag's name or its parent's.")] string? query = null,
         [Description("true for the tags awaiting review only, false for the others; leave out for all tags.")] bool? needsReview = null,

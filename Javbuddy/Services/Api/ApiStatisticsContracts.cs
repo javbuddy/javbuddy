@@ -73,7 +73,7 @@ public sealed record StatisticsOverview(
     int SceneCount,
     int HighlightCount,
     int ApexCount,
-    int TagCount,
+    [property: Description("Actor tags included, which the list of tags leaves out.")] int TagCount,
     int TagsNeedingReview);
 
 // ---- storage ----

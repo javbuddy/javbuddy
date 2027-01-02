@@ -65,7 +65,7 @@ public sealed record McpTagDeleted(
     int Id,
     [property: Description("With its parent, if it had one: Parent › Name.")] string Name,
     [property: Description("Movies that had it, themselves or through a clip, as the tag lists count them.")] int MovieCount,
-    [property: Description("Scenes that had it.")] int SceneCount,
+    [property: Description("Scenes that had it themselves, as the tag lists count them.")] int SceneCount,
     [property: Description("Movies that had it themselves, not only through a clip (at most 200).")] IReadOnlyList<int> MovieIds);
 
 /// <summary>delete_movie, delete_actor, delete_actor_photo and delete_actor_album: what was deleted.

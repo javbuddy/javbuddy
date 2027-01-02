@@ -92,14 +92,14 @@ public sealed record TagBulkResult(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("From ignoring and merging: the tags that are gone.")] IReadOnlyList<TagTakenOffItem>? Tags = null);
 
 /// <summary>A tag that was ignored, deleted or merged away, and what it was on. <c>movieCount</c> and <c>sceneCount</c> count
-/// what GET /tags counts: the movies that had it, themselves or through a clip, and the scenes. For a merged tag that includes
+/// what GET /tags counts: the movies that had it, themselves or through a clip, and the scenes with the tag itself. For a merged tag that includes
 /// those that already had the target. <c>movieIds</c> are the movies that had the tag themselves, not only through a clip, at
 /// most 200 and the lowest ids first; a merge leaves it out, since its movies have the target now.</summary>
 public sealed record TagTakenOffItem(
     int Id,
     string Name,
     [property: Description("Movies that had it, themselves or through a clip, as the tag lists count them.")] int MovieCount,
-    [property: Description("Scenes that had it.")] int SceneCount,
+    [property: Description("Scenes that had it themselves, as the tag lists count them.")] int SceneCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Movies that had it themselves, not only through a clip (at most 200). Not from merging.")] IReadOnlyList<int>? MovieIds = null);
 
 /// <summary>A tag a bulk action left alone, and why.</summary>
