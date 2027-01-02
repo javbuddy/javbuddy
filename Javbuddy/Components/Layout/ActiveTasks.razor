@@ -124,13 +124,7 @@
         if (focusRowKey is not { } key) return;
         focusRowKey = null;
         if (!VisibleRows.Any(r => r.Key == key)) return;
-        try
-        {
-            await rowElements[key].FocusAsync(preventScroll: true);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await rowElements[key].TryFocusAsync(preventScroll: true);
     }
 
     private async Task LoadRunsAsync()

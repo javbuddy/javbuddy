@@ -100,20 +100,9 @@
         // a dialog or player around this box no longer hears its keys. Back to the input only for the keyboard: while a
         // field has the focus, the shortcuts of Review and the players (N, P, Space, …) are typed into it instead.
         // Not awaited first, so the add doesn't wait for the browser.
-        var focusing = FocusAsync(withKeyboard ? input : root);
+        var focusing = (withKeyboard ? input : root).TryFocusAsync(preventScroll: true);
         await OnAdd.InvokeAsync(candidate);
         await focusing;
-    }
-
-    private static async Task FocusAsync(ElementReference element)
-    {
-        try
-        {
-            await element.FocusAsync(preventScroll: true);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
     }
 
     private void Reset()

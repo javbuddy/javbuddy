@@ -56,12 +56,6 @@
     {
         if (!focusButton) return;
         focusButton = false;
-        try
-        {
-            await button.FocusAsync(preventScroll: true);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await button.TryFocusAsync(preventScroll: true);
     }
 }

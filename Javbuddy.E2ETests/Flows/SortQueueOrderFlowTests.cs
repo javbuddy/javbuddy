@@ -67,6 +67,10 @@ public sealed class SortQueueOrderFlowTests : IAsyncLifetime
         await Worker.StartAsync(CancellationToken.None);
     }
 
+    [Fact]
+    public async Task LeavingBeforeTheListIsBound_KeepsTheCircuitAlive() =>
+        await LeavingWhileAScriptStartsFlowTests.AssertCircuitSurvivesLeavingAsync(await fixture.NewPageAsync(), "/activity/queue", "bindWaitingSorts");
+
     private async Task ExpectOrderAsync(IPage page, params int[] first)
     {
         for (var i = 0; i < first.Length; i++) await Expect(page.Locator(".waiting-sort").Nth(i)).ToHaveAttributeAsync("aria-label", Code(first[i]));

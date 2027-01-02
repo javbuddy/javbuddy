@@ -28,6 +28,8 @@ async function copy(source) {
 }
 
 export function bind(button, source, status) {
+    // The page was left while this call was on its way.
+    if (!button) return { unbind() { } };
     const original = [...button.childNodes]; // "Copy" or an icon
     const hasIcon = button.querySelector('.copyable-text-icon') !== null;
     let timer;

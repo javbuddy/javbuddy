@@ -1,7 +1,7 @@
 // The app shell's scripts, served as one fingerprinted, cached file (App.razor, <head>, render-blocking).
 // Blocking on purpose: the theme, sidebar and backdrop attributes must be on <html> before first paint, and
 // the capture-phase backdrop guard must be registered before blazor.web.js attaches its delegated handlers.
-// The one thing that needs Blazor itself (the enhancedload listener) waits for DOMContentLoaded, by which
+// What needs Blazor itself (the enhancedload listener, the InputFile guard) waits for DOMContentLoaded, by which
 // time the blazor.web.js tag at the end of <body> has run.
 
 (function () {
@@ -574,6 +574,18 @@
                 window.lsPhotoGrid.loadOnScreen(); // Scripts in a page that enhanced navigation brings in don't run.
             });
         }
+    });
+
+    // Blazor's <InputFile> sets itself up with a call that throws when its element is gone, which ends the circuit of the
+    // page opened meanwhile: enhanced navigation takes the old page away before the server hears of it. Internal: recheck it
+    // after a framework upgrade (LeavingWhileAScriptStartsFlowTests covers it).
+    document.addEventListener('DOMContentLoaded', function () {
+        var inputFile = window.Blazor && window.Blazor._internal && window.Blazor._internal.InputFile;
+        if (!inputFile || !inputFile.init) return;
+        var init = inputFile.init;
+        inputFile.init = function (callbacks, element) {
+            if (element) return init.apply(this, arguments);
+        };
     });
 
     // A windowed grid's markup arrives with spacers of height 0 (the server can't know the row height), so the page

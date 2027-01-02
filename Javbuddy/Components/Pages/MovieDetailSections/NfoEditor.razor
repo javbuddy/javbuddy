@@ -450,7 +450,7 @@
         try
         {
             if (nfoEditor is not null) await nfoEditor.Focus();
-            else await closeButton.FocusAsync();
+            else await closeButton.TryFocusAsync();
         }
         catch (JSException)
         {

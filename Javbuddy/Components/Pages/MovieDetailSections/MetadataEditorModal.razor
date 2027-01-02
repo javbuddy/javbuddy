@@ -324,13 +324,7 @@
     {
         if (!focusRefusal || saving) return;
         focusRefusal = false;
-        try
-        {
-            await refusal.FocusAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await refusal.TryFocusAsync();
     }
 
     /// <summary>What the edits brought back are compared with on saving: the stored values, except for the edited fields,

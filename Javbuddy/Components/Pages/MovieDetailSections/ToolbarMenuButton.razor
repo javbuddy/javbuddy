@@ -68,7 +68,7 @@
 
     /// <summary>Called when the menu closes from the keyboard (Escape, or a <see cref="ToolbarMenuItem"/> picked with it): the
     /// entry that has the focus goes away with the menu.</summary>
-    internal Task FocusButtonAsync() => MenuFocus.ToButtonAsync(buttonRef);
+    internal Task FocusButtonAsync() => ElementFocus.ToMenuButtonAsync(buttonRef);
 
     // Bound on the first opening rather than the first render, so a page whose menus are never opened
     // makes no call for them. The wrapper outlives the menu, so once is enough. data-escape-menu keeps an Escape pressed

@@ -267,12 +267,12 @@
     {
         if (e.Key != "Escape" || !showPrimaryVersionMenu) return Task.CompletedTask;
         showPrimaryVersionMenu = false;
-        return MenuFocus.ToButtonAsync(versionsButton);
+        return ElementFocus.ToMenuButtonAsync(versionsButton);
     }
 
     // A click made with Enter or Space has no click count.
     private static Task FocusIfKeyboardAsync(ElementReference button, MouseEventArgs e) =>
-        e.Detail == 0 ? MenuFocus.ToButtonAsync(button) : Task.CompletedTask;
+        e.Detail == 0 ? ElementFocus.ToMenuButtonAsync(button) : Task.CompletedTask;
 
     private async Task SetPrimaryVersionAsync(int fileId, MouseEventArgs e)
     {
@@ -313,7 +313,7 @@
     {
         if (e.Key != "Escape" || !showPlayMenu) return Task.CompletedTask;
         showPlayMenu = false;
-        return MenuFocus.ToButtonAsync(playMenuButton);
+        return ElementFocus.ToMenuButtonAsync(playMenuButton);
     }
 
     private bool HasClipMenu => Highlights.Count > 0 || Apexes.Count > 0;

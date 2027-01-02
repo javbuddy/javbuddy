@@ -7,6 +7,8 @@ export function setUnsaved(value) {
 // Asks before the page is left with unsaved changes. Its links are loaded by Blazor's enhanced navigation, which a
 // NavigationLock doesn't see on a page without an interactive router. The browser's own Back button isn't covered.
 export function guardUnsaved(form) {
+    // The page was left while this call was on its way.
+    if (!form) return { unbind() { } };
     // Typed text reaches the server only when its field is left.
     const onInput = () => unsaved = true;
 

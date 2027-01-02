@@ -4,6 +4,8 @@ const TALL = [390, 780];
 const SWIPE = 50;
 
 export function bind(story, page) {
+    // The page was left while this call was on its way.
+    if (!story) return { unbind() { } };
     const portrait = matchMedia('(orientation: portrait)');
     const tellShape = () => page.invokeMethodAsync('SetTall', portrait.matches).catch(() => { });
     const press = key => page.invokeMethodAsync('HandleBoundKey', key).catch(() => { });
