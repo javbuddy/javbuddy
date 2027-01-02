@@ -2055,6 +2055,18 @@
         ],
         "type": "object"
       },
+      "DownloadSortState": {
+        "enum": [
+          "lookingUp",
+          "needsYou",
+          "notLookedUp",
+          "queued",
+          "ready",
+          "sorting",
+          "unavailable"
+        ],
+        "type": "string"
+      },
       "DownloadStatus": {
         "enum": [
           "completed",
@@ -4836,6 +4848,34 @@
             "type": [
               "integer",
               "null"
+            ]
+          },
+          "sortQuestions": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sortState": {
+            "oneOf": [
+              {
+                "enum": [
+                  "lookingUp",
+                  "needsYou",
+                  "notLookedUp",
+                  "queued",
+                  "ready",
+                  "sorting",
+                  "unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "status": {

@@ -24,7 +24,7 @@ internal static class McpToolsPage
         [typeof(McpLibraryWriteTools)] = "Changing actors and tags",
         [typeof(McpActorPhotoTools)] = "Actor photos",
         [typeof(McpDownloadTools)] = "Releases and downloads",
-        [typeof(McpDownloadDestructiveTools)] = "Grabbing releases and removing downloads",
+        [typeof(McpDownloadDestructiveTools)] = "Grabbing, sorting and removing downloads",
         [typeof(McpLibraryDestructiveTools)] = "Deleting, merging and ignoring",
         [typeof(McpActorPhotoDestructiveTools)] = "Deleting actor photos",
         [typeof(McpWatchHistoryTools)] = "Watch history",

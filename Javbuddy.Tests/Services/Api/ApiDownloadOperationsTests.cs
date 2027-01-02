@@ -5,6 +5,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -490,7 +491,7 @@ public sealed class ApiDownloadOperationsTests
         GivenQueue(1);
         queue.ApplyLiveProgressAsync(Arg.Any<IEnumerable<TorrentDownload>>(), Arg.Any<CancellationToken>()).Returns(false);
 
-        var list = await ApiDownloadOperations.GetQueueAsync(queue, CancellationToken.None);
+        var list = await ApiDownloadOperations.GetQueueAsync(queue, Substitute.For<ISortQueueService>(), TestServices.SortReadinessTracker(), CancellationToken.None);
 
         Assert.False(list.LiveProgress);
         Assert.Equal("/movies/ABP-1", Assert.Single(list.Items).WebUrl);

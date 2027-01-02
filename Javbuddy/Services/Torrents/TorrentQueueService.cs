@@ -33,6 +33,9 @@ public sealed record TorrentQueueRemovalResult(IReadOnlyList<int> Removed, IRead
 public interface ITorrentQueueService
 {
     Task<List<TorrentDownload>> GetActiveAsync(CancellationToken ct = default);
+
+    /// <summary>The download, also when it has left the queue; null when there is none with that id.</summary>
+    Task<TorrentDownload?> FindAsync(int id, CancellationToken ct = default);
     Task<int> GetActiveCountAsync(CancellationToken ct = default);
 
     /// <summary>The ids of the downloads that make the movie count as downloading, newest grab first: those in the queue without an
@@ -91,6 +94,12 @@ public sealed class TorrentQueueService(
         return await Active(db).AsNoTracking().OrderByDescending(d => d.GrabbedAt).ToListAsync(ct);
     }
 
+    public async Task<TorrentDownload?> FindAsync(int id, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.TorrentDownloads.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct);
+    }
+
     public async Task<int> GetActiveCountAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -134,32 +143,48 @@ public sealed class TorrentQueueService(
         using var access = maintenanceGate.EnterSharedOrThrow();
         var kept = await FindTorrentsAsync(ids, ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var sorts = await db.QueuedSorts.AsNoTracking().Where(s => ids.Contains(s.TorrentDownloadId) && s.Stage != SortStage.Sorted).ToDictionaryAsync(s => s.TorrentDownloadId, ct);
         var rows = await db.TorrentDownloads.Where(d => ids.Contains(d.Id)).ToListAsync(ct);
         rows.RemoveAll(r => kept.ContainsKey(r.Id));
 
         // One that waits to be sorted leaves the sort queue too, just before it is removed so that the worker can't start on it;
-        // one that is being sorted has to finish first.
-        async Task<bool> LeaveSortQueueAsync(TorrentDownload row)
+        // one that is being sorted has to finish first. Looked at only when it is the download's turn: the ones before it can
+        // take minutes. From then until EndRemovalAsync, no sort can be queued.
+        async Task<bool> StartRemovalAsync(TorrentDownload row)
         {
-            if (!sorts.TryGetValue(row.Id, out var sort)) return true;
-            if (sort.Stage is SortStage.Waiting or SortStage.Failed
-                && (await db.QueuedSorts.Where(s => s.Id == sort.Id && s.Stage == sort.Stage).ExecuteDeleteAsync(CancellationToken.None) > 0
-                    || !await db.QueuedSorts.AnyAsync(s => s.Id == sort.Id, CancellationToken.None)))
+            using var order = await sortQueue.LockOrderAsync(ct);
+            var sort = await db.QueuedSorts.AsNoTracking().FirstOrDefaultAsync(s => s.TorrentDownloadId == row.Id && s.Stage != SortStage.Sorted, CancellationToken.None);
+            if (sort is not null)
             {
-                return true;
+                var taken = sort.Stage is SortStage.Waiting or SortStage.Failed
+                    && await db.QueuedSorts.Where(s => s.Id == sort.Id && s.Stage == sort.Stage).ExecuteDeleteAsync(CancellationToken.None) > 0;
+                if (!taken && await db.QueuedSorts.AnyAsync(s => s.Id == sort.Id, CancellationToken.None))
+                {
+                    kept[row.Id] = "It is being sorted right now.";
+                    return false;
+                }
+
+                // Otherwise the user took it out just now.
+                if (!taken) sort = null;
             }
 
-            kept[row.Id] = "It is being sorted right now.";
-            return false;
+            sortQueue.StartRemoval(row.Id, sort);
+            return true;
         }
 
-        // Back in its old place, since its torrent is still there.
-        async Task ReturnToSortQueueAsync(TorrentDownload row)
+        // Once the removal is saved or given up. If it and every other one of the download that ran at the same time failed, the
+        // sort goes back to its old place, since the torrent is still there.
+        async Task EndRemovalAsync(TorrentDownload row, bool removed)
         {
-            if (!sorts.TryGetValue(row.Id, out var sort) || await db.QueuedSorts.AnyAsync(s => s.TorrentDownloadId == row.Id, CancellationToken.None)) return;
-            db.QueuedSorts.Add(sort);
-            await db.SaveChangesAsync(CancellationToken.None);
+            using var order = await sortQueue.LockOrderAsync(CancellationToken.None);
+            if (sortQueue.EndRemoval(row.Id, removed) is not { } sort) return;
+
+            // Not the context above, which may still hold a change that couldn't be saved.
+            await using var sortDb = await dbFactory.CreateDbContextAsync(CancellationToken.None);
+            // The sync may have noticed meanwhile that the torrent is gone.
+            if (!await sortDb.TorrentDownloads.AnyAsync(d => d.Id == row.Id && d.RemovedFromClientAt == null, CancellationToken.None)) return;
+
+            sortDb.QueuedSorts.Add(sort);
+            await sortDb.SaveChangesAsync(CancellationToken.None);
             sortQueue.Wake();
         }
 
@@ -181,7 +206,17 @@ public sealed class TorrentQueueService(
             foreach (var row in rows.Except(inClient).ToList())
             {
                 ct.ThrowIfCancellationRequested();
-                if (await LeaveSortQueueAsync(row)) await MarkRemovedAsync([row], CancellationToken.None);
+                if (!await StartRemovalAsync(row)) continue;
+                var removed = false;
+                try
+                {
+                    await MarkRemovedAsync([row], CancellationToken.None);
+                    removed = true;
+                }
+                finally
+                {
+                    await EndRemovalAsync(row, removed);
+                }
             }
 
             // A torrent qBittorrent didn't delete stays tracked, so it can be removed again. Each deletion is recorded
@@ -198,22 +233,19 @@ public sealed class TorrentQueueService(
                 }
 
                 ct.ThrowIfCancellationRequested();
-                if (!await LeaveSortQueueAsync(row)) continue;
+                if (!await StartRemovalAsync(row)) continue;
                 QBittorrentDeleteResult? deletion = null;
                 try
                 {
                     deletion = await qBittorrentClient.DeleteTorrentAsync(row.Hash!, deleteFiles: false, CancellationToken.None);
+                    if (deletion.Success) await MarkRemovedAsync([row], CancellationToken.None);
                 }
                 finally
                 {
-                    if (deletion is not { Success: true }) await ReturnToSortQueueAsync(row);
+                    await EndRemovalAsync(row, removed: deletion is { Success: true });
                 }
 
-                if (deletion.Success)
-                {
-                    await MarkRemovedAsync([row], CancellationToken.None);
-                    continue;
-                }
+                if (deletion.Success) continue;
 
                 var reason = deletion.ErrorMessage ?? "qBittorrent didn't remove the torrent.";
                 kept[row.Id] = reason;

@@ -115,6 +115,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         new Dictionary<string, (bool, bool, bool, bool)>
         {
             ["grab_release"] = (false, true, false, true),
+            ["sort_download"] = (false, true, false, true),
             ["remove_download"] = (false, true, true, true),
             ["delete_movie"] = (false, true, true, false),
             ["delete_actor"] = (false, true, true, false),
@@ -2026,7 +2027,8 @@ public sealed class McpDisabledEndpointsTests
 
 /// <summary>/mcp with <c>Mcp__AllowDestructive=true</c>, Prowlarr and qBittorrent substituted: exactly the destructive
 /// download and library tools are added, marked destructive, and they grab, remove, delete and merge through the same
-/// operations as the REST routes, never deleting files or writing .nfo files.</summary>
+/// operations as the REST routes, never deleting files in the library or writing .nfo files. Sorting is in
+/// <see cref="DownloadSortEndpointsTests"/>.</summary>
 public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory>
 {
     public sealed class AllowDestructiveAppFactory : FakeIntegrationsApiAppFactory

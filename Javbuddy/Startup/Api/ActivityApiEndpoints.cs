@@ -2,6 +2,7 @@ using Javbuddy.Services.Api;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Javbuddy.Startup.Api;
@@ -21,7 +22,7 @@ public static class ActivityApiEndpoints
 
         queue.MapGet("", GetQueueAsync)
             .WithSummary("The download queue, newest grab first, with qBittorrent's live progress, speed and ETA")
-            .WithDescription("liveProgress is false when qBittorrent couldn't be asked; the progress is then as of the last sync.")
+            .WithDescription("liveProgress is false when qBittorrent couldn't be asked; the progress is then as of the last sync. A finished download also has sortState and sortQuestions: whether it can be sorted into the library, and what the user has to settle first. They are as of Javbuddy's last check; this route starts none, and no route sorts.")
             .Produces<QueueList>();
 
         queue.MapGet("/status", GetQueueStatusAsync)
@@ -87,8 +88,8 @@ public static class ActivityApiEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }
 
-    public static async Task<IResult> GetQueueAsync(ITorrentQueueService queue, CancellationToken ct) =>
-        TypedResults.Ok(await ApiDownloadOperations.GetQueueAsync(queue, ct));
+    public static async Task<IResult> GetQueueAsync(ITorrentQueueService queue, ISortQueueService sorts, SortReadinessTracker tracker, CancellationToken ct) =>
+        TypedResults.Ok(await ApiDownloadOperations.GetQueueAsync(queue, sorts, tracker, ct));
 
     public static async Task<IResult> GetQueueStatusAsync(ITorrentQueueService queue, CancellationToken ct) =>
         TypedResults.Ok(await ApiDownloadOperations.GetQueueStatusAsync(queue, ct));
@@ -99,8 +100,8 @@ public static class ActivityApiEndpoints
     public static Task<IResult> RemoveManyAsync([FromBody] QueueRemoveRequest? request, ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct) =>
         ApiDownloadOperations.RemoveAsync(request?.Ids, ApiDownloadOperations.MaxRemoveIds, queue, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> RefreshAsync(ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct) =>
-        ApiDownloadOperations.RefreshAsync(queue, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> RefreshAsync(ITorrentQueueService queue, ISortQueueService sorts, SortReadinessTracker tracker, IQBittorrentClient qBittorrent, CancellationToken ct) =>
+        ApiDownloadOperations.RefreshAsync(queue, sorts, tracker, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="since">Only downloads sorted or removed after this ISO-8601 time.</param>
     /// <param name="skip">How many to skip (default 0).</param>

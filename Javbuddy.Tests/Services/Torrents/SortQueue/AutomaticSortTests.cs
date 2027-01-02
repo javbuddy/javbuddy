@@ -153,6 +153,18 @@ public sealed class AutomaticSortTests : IDisposable
         foreach (var id in kept) await SortedAsync(id, 0);
     }
 
+    /// <summary>The one place for the rules: the automatic sorting, the deletion and the warning over MCP all go by it.</summary>
+    [Fact]
+    public void FindReservations_NamesEverythingThatSpeaksAgainstSortingUnattended()
+    {
+        var excluding = new AutomaticSortSettings { ExcludedIndexers = ["indexer b"] };
+
+        Assert.Empty(AutomaticSortSettingsService.FindReservations(new TorrentDownload { Indexer = "Indexer A" }, hasMovie: false, excluding));
+        Assert.Equal(
+            [SortReservation.Owned, SortReservation.ExcludedIndexer, SortReservation.AddedByHand, SortReservation.TakenOut],
+            AutomaticSortSettingsService.FindReservations(new TorrentDownload { Indexer = "Indexer B", AddedOutsideJavbuddy = true, SortByHand = true }, hasMovie: true, excluding));
+    }
+
     [Fact]
     public async Task ASortTheQueueRefuses_IsNotTriedAgain()
     {

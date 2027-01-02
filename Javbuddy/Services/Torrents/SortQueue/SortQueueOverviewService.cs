@@ -28,7 +28,10 @@ public sealed record SortQueueRow(TorrentDownload Download, string? Title, strin
     public int Id => Download.Id;
 
     /// <summary>Downloaded completely, so it can be looked up and sorted.</summary>
-    public bool IsDownloaded => Download.Status is TorrentDownloadStatus.Completed or TorrentDownloadStatus.Seeding;
+    public bool IsDownloaded => IsFinished(Download);
+
+    /// <inheritdoc cref="IsDownloaded"/>
+    public static bool IsFinished(TorrentDownload download) => download.Status is TorrentDownloadStatus.Completed or TorrentDownloadStatus.Seeding;
 
     public SortQueueGroup GroupFor(SortReadiness? readiness) => this switch
     {

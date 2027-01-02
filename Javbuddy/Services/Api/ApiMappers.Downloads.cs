@@ -1,6 +1,8 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
 
 namespace Javbuddy.Services.Api;
 
@@ -38,7 +40,63 @@ public static partial class ApiMappers
     public static DateTime? FromUnixSeconds(long seconds) =>
         seconds > 0 ? DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime : null;
 
-    public static QueueItem ToQueueItem(TorrentDownload row) => new(
+    /// <summary>The most characters of one sort question. What javinizer-go answers can be much longer.</summary>
+    public const int MaxSortQuestionLength = 500;
+
+    /// <summary>A failed sort without a reason.</summary>
+    public const string SortFailed = "Sorting failed.";
+
+    /// <summary>For a download whose lookup Javbuddy hasn't checked, as after a restart.</summary>
+    public const string SortNotChecked = "Looked up, but not checked since. Opening Activity > Queue in the web UI has it checked.";
+
+    /// <summary>Comes after the reason why a download's lookup didn't start. Nothing checks such a download again.</summary>
+    public const string SortLookupFailed = "So its movie isn't looked up. Look up in Activity > Queue in the web UI tries again.";
+
+    /// <summary>Whether the download can be sorted, from what is known already: its sort, else the last check. Null for one that
+    /// hasn't finished and isn't in the sort queue.</summary>
+    public static (DownloadSortState State, IReadOnlyList<string> Questions)? ToSortState(TorrentDownload row, QueuedSort? sort, SortReadiness? readiness)
+    {
+        switch (sort?.Stage)
+        {
+            case SortStage.Waiting:
+                return (DownloadSortState.Queued, []);
+            case SortStage.Merging or SortStage.Organizing or SortStage.Deleting:
+                return (DownloadSortState.Sorting, []);
+            case SortStage.Failed:
+                return (DownloadSortState.NeedsYou, ToSortQuestions([sort.Error ?? SortFailed], row, sort.Destination));
+        }
+
+        if (!SortQueueRow.IsFinished(row)) return null;
+        // One that couldn't be looked up has a result too.
+        if (readiness is null) return string.IsNullOrEmpty(row.JavinizerBatchJobId) ? (DownloadSortState.NotLookedUp, []) : (DownloadSortState.Unavailable, [SortNotChecked]);
+        var questions = ToSortQuestions(readiness.Questions, row, readiness.Destination);
+        return (ToDownloadSortState(readiness.State), readiness is { State: SortReadinessState.Unavailable, JobId: null } ? [.. questions, SortLookupFailed] : questions);
+    }
+
+    private static DownloadSortState ToDownloadSortState(SortReadinessState state) => state switch
+    {
+        SortReadinessState.NotLookedUp => DownloadSortState.NotLookedUp,
+        SortReadinessState.LookingUp => DownloadSortState.LookingUp,
+        SortReadinessState.Ready => DownloadSortState.Ready,
+        SortReadinessState.NeedsYou => DownloadSortState.NeedsYou,
+        SortReadinessState.Unavailable => DownloadSortState.Unavailable,
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+    };
+
+    /// <summary>The questions without server paths and cut to <see cref="MaxSortQuestionLength"/>.</summary>
+    public static IReadOnlyList<string> ToSortQuestions(IReadOnlyList<string> questions, TorrentDownload row, string? destination)
+    {
+        string[] folders = [.. new[] { destination, row.ContentPath, row.SavePath }.OfType<string>().Select(f => f.Trim().TrimEnd('/', '\\')).Where(f => f.Length > 1).OrderByDescending(f => f.Length)];
+        return [.. questions.Select(q => TextCut.To(RedactPaths(q, folders), MaxSortQuestionLength))];
+    }
+
+    public static QueueItem ToQueueItem(TorrentDownload row, QueuedSort? sort, SortReadiness? readiness)
+    {
+        var sorting = ToSortState(row, sort, readiness);
+        return ToQueueItem(row) with { SortState = sorting?.State, SortQuestions = sorting?.Questions };
+    }
+
+    private static QueueItem ToQueueItem(TorrentDownload row) => new(
         row.Id,
         row.MovieId,
         row.MovieCode,

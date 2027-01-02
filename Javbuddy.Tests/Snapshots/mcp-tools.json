@@ -872,6 +872,60 @@
         ],
         "type": "object"
       }
+    },
+    "sort_download": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "properties": {
+          "downloadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "downloadId"
+        ],
+        "type": "object"
+      },
+      "name": "sort_download",
+      "outputSchema": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "deletesDownload": {
+            "type": "boolean"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "downloadId": {
+            "type": "integer"
+          },
+          "keepsSeeding": {
+            "type": "boolean"
+          },
+          "warning": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "deletesDownload",
+          "destination",
+          "downloadId",
+          "keepsSeeding"
+        ],
+        "type": "object"
+      }
     }
   },
   "tools": {
@@ -4282,6 +4336,33 @@
                   "type": [
                     "integer",
                     "null"
+                  ]
+                },
+                "sortQuestions": {
+                  "default": null,
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "sortState": {
+                  "default": null,
+                  "enum": [
+                    "lookingUp",
+                    "needsYou",
+                    "notLookedUp",
+                    "queued",
+                    "ready",
+                    "sorting",
+                    "unavailable",
+                    null
+                  ],
+                  "type": [
+                    "null",
+                    "string"
                   ]
                 },
                 "status": {

@@ -5,6 +5,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
 
 namespace Javbuddy.Services.Api;
 
@@ -12,7 +13,7 @@ namespace Javbuddy.Services.Api;
 /// (through <see cref="ApiHandoffCache"/>), the queue, its history, the deleted-movie history and qBittorrent's torrent
 /// list. An integration that isn't configured is <see cref="ApiErrorKind.Unavailable"/>, one that fails
 /// <see cref="ApiErrorKind.BadGateway"/>. Nothing here deletes a file: removing a download takes the torrent out of
-/// qBittorrent and keeps its data.</summary>
+/// qBittorrent and keeps its data. Sorting is in <see cref="ApiSortOperations"/>.</summary>
 public static class ApiDownloadOperations
 {
     public const int MaxRemoveIds = 500;
@@ -190,12 +191,15 @@ public static class ApiDownloadOperations
         return sentences.Count > 0 ? string.Join(" ", sentences) : null;
     }
 
-    /// <summary>The queue with qBittorrent's live progress copied on when it answers.</summary>
-    public static async Task<QueueList> GetQueueAsync(ITorrentQueueService queue, CancellationToken ct)
+    /// <summary>The queue with qBittorrent's live progress copied on when it answers, and whether each finished download can be
+    /// sorted, as of its last check.</summary>
+    public static async Task<QueueList> GetQueueAsync(ITorrentQueueService queue, ISortQueueService sorts, SortReadinessTracker tracker, CancellationToken ct)
     {
+        // Before the downloads: a sort that ends in between has then left the list, and isn't shown as ready.
+        var queued = (await sorts.GetUnfinishedAsync(ct)).ToDictionary(s => s.TorrentDownloadId);
         var rows = await queue.GetActiveAsync(ct);
         var live = await queue.ApplyLiveProgressAsync(rows, ct);
-        return new QueueList([.. rows.Select(r => ApiMappers.ToQueueItem(r))], live);
+        return new QueueList([.. rows.Select(r => ApiMappers.ToQueueItem(r, queued.GetValueOrDefault(r.Id), tracker.Get(r.Id, r.JavinizerBatchJobId)))], live);
     }
 
     public static async Task<QueueStatus> GetQueueStatusAsync(ITorrentQueueService queue, CancellationToken ct) =>
@@ -255,14 +259,14 @@ public static class ApiDownloadOperations
 
     /// <summary>Runs the qBittorrent sync now and answers the queue afterwards. <see cref="ApiErrorKind.BadGateway"/> when
     /// the sync didn't get through; the live progress, read separately after it, doesn't decide that.</summary>
-    public static async Task<ApiOutcome<QueueList>> RefreshAsync(ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct)
+    public static async Task<ApiOutcome<QueueList>> RefreshAsync(ITorrentQueueService queue, ISortQueueService sorts, SortReadinessTracker tracker, IQBittorrentClient qBittorrent, CancellationToken ct)
     {
         if (!await IsConfiguredAsync(qBittorrent, ct))
         {
             return QBittorrentUnavailable();
         }
         return await queue.RefreshAsync(ct)
-            ? ApiOutcome.Ok(await GetQueueAsync(queue, ct))
+            ? ApiOutcome.Ok(await GetQueueAsync(queue, sorts, tracker, ct))
             : ApiError.BadGateway("The sync with qBittorrent failed, so the queue wasn't refreshed.");
     }
 
