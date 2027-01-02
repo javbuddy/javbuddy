@@ -400,9 +400,10 @@ public class LibraryStatisticsServiceTests
             RemovedAt = now,
         };
         var deleted = Removal("CUT-003", 600, 3600);
+        var kept = Removal("CUT-001", 610, 3600.5);
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.AddRange(Removal("CUT-001", 610, 3600.5), Removal("CUT-002", null, 3600), deleted, Removal("CUT-004", 1000, 7200));
+            db.AddRange(kept, Removal("CUT-002", null, 3600), deleted, Removal("CUT-004", 1000, 7200));
             await db.SaveChangesAsync();
             await db.Movies.Where(m => m.Id == deleted.MovieId).ExecuteDeleteAsync();
         }
@@ -411,7 +412,7 @@ public class LibraryStatisticsServiceTests
 
         // Without the one whose file is gone, the deleted one and the one downloaded again.
         Assert.Equal((400, 1000, 1, 2, 1.0), (saved.Bytes, saved.OriginalBytes, saved.Movies, saved.Scenes, saved.Hours));
-        Assert.Equal(new StatRow("CUT-001", 1, 400), Assert.Single(saved.TopMovies));
+        Assert.Equal(new StatRow("CUT-001", 1, 400, kept.MovieId), Assert.Single(saved.TopMovies));
         Assert.Equal(new MonthStat(new DateTime(now.Year, now.Month, 1), 1, 400), saved.PerMonth[^1]);
     }
 

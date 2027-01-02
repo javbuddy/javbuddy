@@ -35,7 +35,7 @@ public sealed record SceneRemovalSavings(
             removals.Sum(r => r.RemovedScenes),
             removals.Sum(r => r.OriginalDurationSeconds - r.NewDurationSeconds) / 3600,
             [.. counted
-                .Select(m => new StatRow(m.Code, m.Removals.Count, m.Removals.Sum(Saved)))
+                .Select(m => new StatRow(m.Code, m.Removals.Count, m.Removals.Sum(Saved), m.Removals[0].MovieId))
                 .OrderByDescending(r => r.Bytes).ThenBy(r => r.Label, StringComparer.Ordinal)
                 .Take(topCount)],
             MonthStat.FillGaps(since, MonthStat.PerMonth(removals, r => r.RemovedAt, Saved, zone)));

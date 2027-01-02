@@ -31,6 +31,7 @@ public static class ApiEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         api.MapSystemApiEndpoints();
+        api.MapStatisticsApiEndpoints();
         api.MapSearchApiEndpoints();
         api.MapMovieApiEndpoints();
         api.MapMovieWriteApiEndpoints();

@@ -65,6 +65,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         ["lookup_movie"] = new() { ["code"] = l.Code },
         ["get_movie_nfo_status"] = new() { ["movieId"] = l.MovieId },
         ["get_disk_space"] = [],
+        ["get_library_statistics"] = new() { ["area"] = "overview" },
         ["list_movies"] = new() { ["query"] = l.Code },
         ["list_filter_options"] = new() { ["kind"] = "genre" },
         ["get_movie"] = new() { ["movieId"] = l.MovieId },
@@ -242,7 +243,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
     private static readonly HashSet<string> NamesNothing =
     [
         "check_codes", "list_movies", "list_filter_options", "find_clips", "list_actors", "get_actor_missing_releases", "get_actor_photos", "list_tags", "list_actor_tags",
-        "browse_catalog", "list_discovery_candidates", "get_system_status", "list_tasks", "get_disk_space", "fetch_movie_metadata",
+        "browse_catalog", "list_discovery_candidates", "get_system_status", "list_tasks", "get_disk_space", "get_library_statistics", "fetch_movie_metadata",
         "get_download_queue", "get_queue_status", "get_download_history", "get_deleted_movies", "list_client_torrents",
         "rescan_movie", "bulk_update_movies", "approve_tags", "ignore_tags", "merge_tags", "add_actor_photo", "move_actor_photo", "run_task",
         "dismiss_discovery_candidate", "remove_download",

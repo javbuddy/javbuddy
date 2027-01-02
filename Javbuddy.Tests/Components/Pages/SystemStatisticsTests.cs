@@ -36,7 +36,7 @@ public class SystemStatisticsTests : BunitContext
             [new StatRow("4K", 3)], [new StatRow("HEVC", 2)], [new MonthStat(new DateTime(2026, 12, 1), 5)],
             LocalMovies: 5,
             new TopMakers([new StatRow("Studio North", 4)], [new StatRow("Label One", 3)], [], [new StatRow("Director A", 1)]),
-            new ReleaseYears([.. Enumerable.Range(2009, 18).Select(y => new StatRow($"{y}", 1))], new ReleasedMovie("OLD-001", new DateTime(2009, 3, 1)), new ReleasedMovie("NEW-001", new DateTime(2026, 12, 1))),
+            new ReleaseYears([.. Enumerable.Range(2009, 18).Select(y => new StatRow($"{y}", 1))], new ReleasedMovie(1, "OLD-001", new DateTime(2009, 3, 1)), new ReleasedMovie(2, "NEW-001", new DateTime(2026, 12, 1))),
             new ExtraVersions(1, 6 * Gb),
             [new StatRow("Subtitle file", 1), new StatRow("Inside the video", 0), new StatRow("None", 4)]));
         service.GetStorageAsync(Arg.Any<CancellationToken>()).Returns(new StorageStatistics(
@@ -68,7 +68,7 @@ public class SystemStatisticsTests : BunitContext
     private static readonly SceneStatistics Scenes = new(
         AverageSceneSeconds: 738, ScenesPerMovie: 5.29, AverageHighlightSeconds: 34.4, ApexesPerHour: 1.86,
         ApexPositions: [.. Enumerable.Range(1, 20)],
-        new ApexMovies([new ApexMovie("APX-001", 14)], [new ApexMovie("APX-002", 7.14)]),
+        new ApexMovies([new ApexMovie(1, "APX-001", 14)], [new ApexMovie(2, "APX-002", 7.14)]),
         new TopTags([new TagStat("Long hair", "Hair › Long hair", 6)], [new TagStat("Night", "Night", 5)], []),
         [new StatRow("Drama + Office", 88)]);
 

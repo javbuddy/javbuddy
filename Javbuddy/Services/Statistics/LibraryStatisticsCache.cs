@@ -33,6 +33,9 @@ public sealed class LibraryStatisticsCache(TimeProvider timeProvider)
         private T? value;
         private long computedAt;
 
+        /// <summary>When the statistics last returned were computed, in UTC.</summary>
+        public DateTime ComputedAt { get; private set; }
+
         public async Task<T> GetOrComputeAsync(Func<Task<T>> compute, CancellationToken ct)
         {
             await gate.WaitAsync(ct);
@@ -42,6 +45,7 @@ public sealed class LibraryStatisticsCache(TimeProvider timeProvider)
                 {
                     value = await compute();
                     computedAt = timeProvider.GetTimestamp();
+                    ComputedAt = timeProvider.GetUtcNow().UtcDateTime;
                 }
                 return value!;
             }

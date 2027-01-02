@@ -22,6 +22,7 @@ public static class McpEndpoints
     public static readonly IReadOnlyList<Type> ToolTypes =
     [
         typeof(McpSystemTools),
+        typeof(McpStatisticsTools),
         typeof(McpMovieTools),
         typeof(McpMovieWriteTools),
         typeof(McpLibraryTools),

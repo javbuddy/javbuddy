@@ -111,8 +111,8 @@ public sealed partial class LibraryStatisticsService
             .ToListAsync(ct);
 
         return new SpaceHogs(
-            [.. biggest.Select(m => new StatRow(m.Code, 1, m.Bytes))],
-            [.. perHour.Select(m => new StatRow(m.Code, 1, (long)m.BytesPerHour))]);
+            [.. biggest.Select(m => new StatRow(m.Code, 1, m.Bytes, m.Id))],
+            [.. perHour.Select(m => new StatRow(m.Code, 1, (long)m.BytesPerHour, m.Id))]);
     }
 
     private sealed record FileSums(int? Width, int? Height, string Codec, int Files, long Bytes, int FilesWithBitrate, long Kbps);
