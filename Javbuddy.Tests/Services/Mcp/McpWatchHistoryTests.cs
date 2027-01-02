@@ -167,7 +167,7 @@ public sealed class McpWatchHistoryTests : IDisposable
 
         var watched = Structured(result).GetProperty("watched");
         Assert.Equal(["area", "computedAt", "watched"], Structured(result).EnumerateObject().Select(p => p.Name));
-        Assert.Equal("13 movie plays and 12 clip plays, 5 hours. 12 of 12 movies with a file watched.", Text(result));
+        Assert.Equal("13 movie plays and 12 clip plays, 5 hours. 12 of 12 movies with a file played, not counting movies with only a clip played.", Text(result));
         Assert.Equal((page.Seconds, page.ClipSeconds), (watched.GetProperty("secondsWatched").GetDouble(), watched.GetProperty("secondsInClips").GetDouble()));
         Assert.Equal("2026-12-01T12:00:00Z", watched.GetProperty("recordedSince").GetString());
         foreach (var list in new[] { "topMoviesByPlays", "topMoviesByTime", "topScenes" }) Assert.Equal(10, watched.GetProperty(list).GetArrayLength());
@@ -177,6 +177,18 @@ public sealed class McpWatchHistoryTests : IDisposable
         Assert.Equal(
             $$"""{"id":{{movies[0].Scenes.Single().Id}},"movieId":{{movies[0].Id}},"code":"TOP-001","title":"Scene 1","startSeconds":60,"plays":1}""",
             watched.GetProperty("topScenes")[0].GetRawText());
+    }
+
+    [Fact]
+    public async Task TheStatisticsSummary_SaysThatAClipIsNotTheMovie_AlsoForOneMovie()
+    {
+        var movie = new Movie { Code = "WAT-001", LocalFileSizeBytes = 1 };
+        await factory.AddAsync(movie);
+        await factory.AddAsync(Played(movie, 1, 60, PlaybackKind.Scene));
+
+        var result = await Statistics(Allowed).GetLibraryStatistics(McpStatisticsArea.Watched);
+
+        Assert.Equal("0 movie plays and 1 clip play, 0 hours. 0 of 1 movie with a file played, not counting movies with only a clip played.", Text(result));
     }
 
     /// <summary>Refused before anything is read: no service is asked, whatever else is wrong with the call.</summary>

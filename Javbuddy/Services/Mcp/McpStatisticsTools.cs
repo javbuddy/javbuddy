@@ -22,7 +22,7 @@ public sealed class McpStatisticsTools(
 {
     [McpServerTool(Name = "get_library_statistics", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpLibraryStatistics))]
-    [Description("The library's figures for one area, as System > Statistics shows them: overview, storage, library, actors, scenes or (with Mcp__AllowWatchHistory=true) watched. The result has them in the field named after the area. Lists have at most 10 entries. These include wanted movies: moviesVr, moviesFavorite, top studios, labels, series, directors, movie tags and tag pairs, oldest and newest release, actors by movies, ageAtRelease and byMovieCount. Figures can be up to 5 minutes old (computedAt).")]
+    [Description("The library's figures for one area, as System > Statistics shows them: overview, storage, library, actors, scenes or (with Mcp__AllowWatchHistory=true) watched. The result has them in the field named after the area. Lists have at most 10 entries. These include wanted movies: moviesVr, moviesFavorite, top studios, labels, series, directors, movie tags and tag pairs, oldest and newest release, actors by movies, ageAtRelease and byMovieCount. In watched, moviesWatched counts movies with a file that were played themselves; list_movies with watched=true also finds movies without a file or with only a clip played. Figures can be up to 5 minutes old (computedAt).")]
     public async Task<CallToolResult> GetLibraryStatistics(
         [Description("overview (numbers of movies, actors, clips and tags, size, runtime), storage (the largest movies, space per library, space freed), library (top studios, labels, series and directors, resolutions, codecs, subtitles), actors (top actors, ages, heights, cup sizes), scenes (clip lengths, apexes, top tags) or watched (plays and time watched, most watched movies, clips and actors; needs Mcp__AllowWatchHistory=true, else the call is refused).")] McpStatisticsArea area,
         CancellationToken ct = default)
@@ -56,7 +56,7 @@ public sealed class McpStatisticsTools(
             ? $"A scene lasts {Number(seconds)} seconds on average."
             : "No scene with a known length.",
         { Watched: { } w } =>
-            $"{McpSummary.Count(w.MoviePlays, "movie play")} and {McpSummary.Count(w.ClipPlays, "clip play")}, {Number(w.SecondsWatched / 3600)} hours. {w.MoviesWatched} of {McpSummary.Count(w.MoviesWithFile, "movie")} with a file watched.",
+            $"{McpSummary.Count(w.MoviePlays, "movie play")} and {McpSummary.Count(w.ClipPlays, "clip play")}, {Number(w.SecondsWatched / 3600)} hours. {w.MoviesWatched} of {McpSummary.Count(w.MoviesWithFile, "movie")} with a file played, not counting movies with only a clip played.",
         _ => throw new UnreachableException(),
     };
 
