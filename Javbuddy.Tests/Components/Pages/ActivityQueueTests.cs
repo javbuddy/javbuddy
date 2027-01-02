@@ -248,7 +248,7 @@ public class ActivityQueueTests : InteractiveBunitContext
         var cut = Render<ActivityQueue>();
 
         Assert.Contains("Checking…", Group(cut, SortQueueGroup.NotReady).TextContent);
-        Assert.Equal(lookedUp.Id, await tracker.NextAsync(new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token));
+        Assert.Equal(lookedUp.Id, (await tracker.NextAsync(new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token)).Id);
         tracker.Set(lookedUp.Id, new SortReadiness("j2", SortReadinessState.Ready, []));
         cut.WaitForAssertion(() => Assert.Contains("ABCD-002", Group(cut, SortQueueGroup.Ready).TextContent));
         Assert.Contains("Quick sort", Group(cut, SortQueueGroup.Ready).TextContent);

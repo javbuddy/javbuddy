@@ -227,19 +227,17 @@ public sealed class ApiSortOperationsTests : IDisposable
     public async Task AnUnknownId_IsNotFound() =>
         Assert.Equal("No download has the id 987654.", await RefusedAsync(987654, ApiErrorKind.NotFound));
 
+    /// <summary>The tool it names is offered whenever sort_download is.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NotLookedUp_SaysWhatLooksItUp_AndStartsNothing(bool addedByHand)
+    public async Task NotLookedUp_NamesTheToolThatLooksItUp_AndStartsNothing(bool addedByHand)
     {
         var id = await ReadyAsync(d => (d.JavinizerBatchJobId, d.AddedOutsideJavbuddy) = (null, addedByHand));
 
         var error = await RefusedAsync(id, ApiErrorKind.Conflict);
 
-        Assert.Contains($"The movie of download {id} (ABCD-123) isn't looked up", error);
-        Assert.Contains("\"Get finished downloads ready\" in Settings > Automatic sorting", error);
-        Assert.Contains("press Look up in Activity > Queue", error);
-        Assert.Equal(addedByHand, error.Contains("but not a torrent the user added to qBittorrent", StringComparison.Ordinal));
+        Assert.Equal($"The movie of download {id} (ABCD-123) isn't looked up, so Javbuddy can't check whether it can be sorted. look_up_download looks it up. Nothing was moved or queued.", error);
         await sortService.DidNotReceiveWithAnyArgs().ScanAsync(default, default!, default, default);
     }
 
@@ -263,6 +261,8 @@ public sealed class ApiSortOperationsTests : IDisposable
         Assert.Contains("press Look up in Activity > Queue", error);
         Assert.Equal(addedByHand, error.Contains("but not a torrent the user added to qBittorrent", StringComparison.Ordinal));
         Assert.DoesNotContain("ry again", error);
+        // Which leaves such a download to the user.
+        Assert.DoesNotContain("look_up_download", error);
         await sortService.DidNotReceiveWithAnyArgs().ScanAsync(default, default!, default, default);
         Assert.Equal(DownloadSortState.Unavailable, await StateAsync(id));
     }
@@ -315,9 +315,55 @@ public sealed class ApiSortOperationsTests : IDisposable
         var error = await RefusedAsync(id, ApiErrorKind.Unprocessable);
 
         Assert.Equal($"Download {id} (ABCD-123) needs the user: No actresses. No maker / studio. No room in … folder. Is Sample B the same person as Sample A?"
-            + " The user can review it in the web UI, under Activity > Queue. Nothing was moved or queued.", error);
+            + " Only the user can answer whether Sample B and Sample A are the same person. The user can review it in the web UI, under Activity > Queue. Nothing was moved or queued.", error);
         Assert.Equal(DownloadSortState.NeedsYou, await StateAsync(id));
     }
+
+    [Theory]
+    [InlineData(SamePersonAnswer.Alias, "Ask the user whether Sample B and Sample A are the same person. Only once they have confirmed it, add_actor_alias settles that: give the actor with one of the names the other as an alias.")]
+    [InlineData(SamePersonAnswer.Merge, "Ask the user whether the actors Sample B and Sample A are the same person. Only once they have confirmed it, merge_actors settles that, or Same person in the web UI.")]
+    [InlineData(SamePersonAnswer.InWebUi, "Only the user can answer whether Sample B and Sample A are the same person.")]
+    public async Task AQuestionWhetherTwoNamesAreOnePerson_SaysWhatSettlesIt_OnceTheUserHasConfirmedIt(SamePersonAnswer answer, string advice)
+    {
+        var id = await ReadyAsync();
+        sortService.SettleActorConflictsAsync(id, Arg.Any<CancellationToken>()).Returns([NameConflict("Sample B", "Sample A", answer)]);
+
+        Assert.Equal(
+            $"Download {id} (ABCD-123) needs the user: Is Sample B the same person as Sample A? {advice} The user can review it in the web UI, under Activity > Queue. Nothing was moved or queued.",
+            await RefusedAsync(id, ApiErrorKind.Unprocessable));
+    }
+
+    [Fact]
+    public async Task SeveralQuestionsAboutNames_EachSayWhatSettlesThem()
+    {
+        var id = await ReadyAsync();
+        sortService.SettleActorConflictsAsync(id, Arg.Any<CancellationToken>()).Returns(
+        [
+            NameConflict("Sample B", "Sample A", SamePersonAnswer.Alias),
+            NameConflict("Sample D", "Sample C", SamePersonAnswer.Merge),
+            NameConflict("Sample F", $"{Library}/Sample E", SamePersonAnswer.Alias),
+        ]);
+
+        var error = await RefusedAsync(id, ApiErrorKind.Unprocessable);
+
+        Assert.Contains("whether Sample B and Sample A, or Sample F and … E are the same person. Only once they have confirmed it, add_actor_alias", error);
+        Assert.Contains("whether the actors Sample D and Sample C are the same person. Only once they have confirmed it, merge_actors", error);
+    }
+
+    /// <summary>An alias doesn't tell two actors of one name apart.</summary>
+    [Fact]
+    public async Task AQuestionWhoAnActorIs_IsTheUsers()
+    {
+        var id = await ReadyAsync();
+        sortService.SettleActorConflictsAsync(id, Arg.Any<CancellationToken>()).Returns([NameConflict("Sample B", "Sample A", default) with { IsIdentity = true }]);
+
+        Assert.Equal(
+            $"Download {id} (ABCD-123) needs the user: javinizer-go isn't sure which actor Sample B is. The user can review it in the web UI, under Activity > Queue. Nothing was moved or queued.",
+            await RefusedAsync(id, ApiErrorKind.Unprocessable));
+    }
+
+    private static SortActorConflict NameConflict(string scraped, string known, SamePersonAnswer answer) =>
+        new(1, "abcd-123", "ABCD-123", false, scraped, known, [JavinizerConflictResolution.AddAlias]) { Answer = answer };
 
     private async Task<DownloadSortState?> StateAsync(int id) =>
         (await ApiDownloadOperations.GetQueueAsync(queue, sorts, tracker, CancellationToken.None)).Items.Single(i => i.Id == id).SortState;

@@ -11,10 +11,12 @@ using ModelContextProtocol.Server;
 
 namespace Javbuddy.Services.Mcp;
 
-/// <summary>The download tools that act on qBittorrent or on files: grabbing a release starts a real download, sorting a
-/// finished download moves its files into the library and, if the user's settings say so, deletes the download with what is left
-/// of it, and removing a download takes its torrent out of qBittorrent (its downloaded files are kept). Offered only with
-/// <c>Mcp__AllowDestructive=true</c> (<c>McpEndpoints.DestructiveToolTypes</c>).</summary>
+/// <summary>The download tools that act on qBittorrent or on files, and the one that gets a download ready to be sorted:
+/// grabbing a release starts a real download, sorting a finished download moves its files into the library and, if the user's
+/// settings say so, deletes the download with what is left of it, and removing a download takes its torrent out of qBittorrent
+/// (its downloaded files are kept). Looking up a finished download changes neither, but is only of use before sorting it, so it
+/// is offered with them. Offered only with <c>Mcp__AllowDestructive=true</c>
+/// (<c>McpEndpoints.DestructiveToolTypes</c>).</summary>
 [McpServerToolType]
 public sealed class McpDownloadDestructiveTools(
     IMovieDetailQueryService details,
@@ -74,9 +76,20 @@ public sealed class McpDownloadDestructiveTools(
     private static ApiError BeingGrabbed() =>
         ApiError.Conflict("That release is being grabbed right now. Check get_download_queue for its download; if it isn't there, try again.");
 
+    // Moves and deletes nothing. javinizer-go asks outside sites about the movie.
+    [McpServerTool(Name = "look_up_download", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true,
+        UseStructuredContent = true, OutputSchemaType = typeof(DownloadLookup))]
+    [Description("Have the movie of a finished download looked up, as Look up on the Queue page does, which it needs before it can be sorted. Only for a download whose sortState in get_download_queue is notLookedUp, such as one just taken over. Any other is left as it is, and the error says its state: looking it up again could undo what the user chose on its sort page. Moves no files. If the user has automatic sorting on, Javbuddy may sort the download by itself once it's ready. This returns once the lookup has started: follow it with get_download_queue until its sortState is no longer lookingUp.")]
+    public async Task<CallToolResult> LookUpDownload(
+        [Description("The download's id in get_download_queue.")] int downloadId,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiSortOperations.LookUpAsync(downloadId, queue, sorts, sortReadiness, sortTracker, ct),
+            lookup => $"Started looking up the movie of download {lookup.DownloadId} ({McpSummary.Name(lookup.Code)}). Follow it with get_download_queue.");
+
     [McpServerTool(Name = "sort_download", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(DownloadSort))]
-    [Description("Sort a finished download into the library: its files are moved there and get new names, metadata and an .nfo, as Quick sort on the Queue page does. The .nfo of a movie already owned may be rewritten. There is no undo over MCP. Only for a download whose sortState in get_download_queue is ready. It is checked again first, so one that is unavailable may work too, unless its movie isn't looked up. For any other, nothing is moved or queued, and the error says why and what the user has to settle in the web UI. The user's settings decide where the files go (destination), whether the library gets copies because the torrent has to keep seeding (keepsSeeding), and whether the torrent and its downloaded files are deleted afterwards (deletesDownload). A warning says that the movie was already owned, or why Javbuddy leaves such a download to the user; it is sorted all the same. This returns once the sort is queued: follow it with get_download_queue, where a failed sort is needsYou, and then get_download_history, which has it once it is sorted.")]
+    [Description("Sort a finished download into the library: its files are moved there and get new names, metadata and an .nfo, as Quick sort on the Queue page does. The .nfo of a movie already owned may be rewritten. There is no undo over MCP. Only for a download whose sortState in get_download_queue is ready. It is checked again first, so one that is unavailable may work too, unless its movie isn't looked up; look_up_download is for one that is notLookedUp. For any other, nothing is moved or queued, and the error says why and what the user has to settle in the web UI. The user's settings decide where the files go (destination), whether the library gets copies because the torrent has to keep seeding (keepsSeeding), and whether the torrent and its downloaded files are deleted afterwards (deletesDownload). A warning says that the movie was already owned, or why Javbuddy leaves such a download to the user; it is sorted all the same. This returns once the sort is queued: follow it with get_download_queue, where a failed sort is needsYou, and then get_download_history, which has it once it is sorted.")]
     public async Task<CallToolResult> SortDownload(
         [Description("The download's id in get_download_queue.")] int downloadId,
         CancellationToken ct = default) =>

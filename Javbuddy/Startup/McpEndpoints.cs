@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Reflection;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Mcp;
@@ -34,7 +35,8 @@ public static class McpEndpoints
     ];
 
     /// <summary>The destructive tools, offered only with <c>Mcp__AllowDestructive=true</c>: grabbing a release (starts a
-    /// real download), sorting a download (moves its files into the library), removing a download from qBittorrent,
+    /// real download), sorting a download (moves its files into the library), looking up the movie of one (changes no file, but
+    /// is only of use before sorting it), removing a download from qBittorrent,
     /// deleting or merging movies, actors and tags in Javbuddy, ignoring
     /// tags (which deletes them and keeps metadata from adding them again), and
     /// deleting an actor's photos and albums or their uploaded portrait. Whatever lands here never deletes or replaces a video in
@@ -119,31 +121,35 @@ public static class McpEndpoints
             // Named, so it binds to the overload taking prompt types, not WithPrompts<T>(T target) with the list as T.
             .WithPrompts(promptTypes: PromptTypes);
 
-        services.AddTools(ToolTypes);
+        services.AddTools(ToolTypes, allowDestructive);
         if (allowDestructive)
         {
-            services.AddTools(DestructiveToolTypes);
+            services.AddTools(DestructiveToolTypes, allowDestructive);
         }
         if (McpEnvConfig.AllowWatchHistory(configuration))
         {
-            services.AddTools(WatchHistoryToolTypes);
+            services.AddTools(WatchHistoryToolTypes, allowDestructive);
         }
         return services;
     }
 
     /// <summary>Registers the tools, which are public instance methods, as the SDK's <c>WithTools(toolTypes)</c> does, which has no way to pass
     /// <see cref="McpSchemas.Options"/>: each call gets a new instance of the class, built by DI.</summary>
-    private static void AddTools(this IServiceCollection services, IReadOnlyList<Type> toolTypes)
+    /// <param name="withDestructive">The destructive tools are offered too, so descriptions can name them
+    /// (<see cref="McpDescriptions"/>).</param>
+    private static void AddTools(this IServiceCollection services, IReadOnlyList<Type> toolTypes, bool withDestructive)
     {
         foreach (var type in toolTypes)
         {
             foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
                 .Where(m => m.IsDefined(typeof(McpServerToolAttribute))))
             {
+                // Null leaves it to the attribute.
+                var description = withDestructive && method.GetCustomAttribute<DescriptionAttribute>() is { } own ? McpDescriptions.WithDestructiveTools(own.Description) : null;
                 services.AddSingleton(provider => McpServerTool.Create(
                     method,
                     request => ActivatorUtilities.CreateInstance(request.Services!, type),
-                    new McpServerToolCreateOptions { Services = provider, SchemaCreateOptions = McpSchemas.Options }));
+                    new McpServerToolCreateOptions { Services = provider, Description = description, SchemaCreateOptions = McpSchemas.Options }));
             }
         }
     }

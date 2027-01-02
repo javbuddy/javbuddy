@@ -5,12 +5,31 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Torrents;
 
+/// <summary>What settles a <see cref="SortActorConflict"/> that asks whether two names are the same person, once the user has
+/// said that they are.</summary>
+public enum SamePersonAnswer
+{
+    /// <summary>Only the user's answer in the web UI: neither name is an actor's, or one is several actors'.</summary>
+    InWebUi,
+
+    /// <summary>One name is an actor's and the other nobody's, so the actor can get the other as an alias.</summary>
+    Alias,
+
+    /// <summary>The names are two actors', which can be merged. Neither can get the other's name as an alias.</summary>
+    Merge,
+}
+
 /// <summary>A cast member javinizer-go can't place, which keeps it from organizing the movie until somebody decides.</summary>
 /// <param name="ContentId">javinizer-go's id of the movie (<see cref="MovieViewDto.Code"/>).</param>
 /// <param name="ScrapedName">The name the movie's metadata lists.</param>
 /// <param name="KnownName">The name of the actress javinizer-go linked it to.</param>
 /// <param name="AllowedResolutions">The <see cref="JavinizerConflictResolution"/> values javinizer-go accepts.</param>
-public sealed record SortActorConflict(long Id, string ContentId, string MovieId, bool IsIdentity, string ScrapedName, string KnownName, IReadOnlyList<string> AllowedResolutions);
+public sealed record SortActorConflict(long Id, string ContentId, string MovieId, bool IsIdentity, string ScrapedName, string KnownName, IReadOnlyList<string> AllowedResolutions)
+{
+    /// <summary>Goes by the actors Javbuddy had when <see cref="ISortActorConflictService.SettleAsync"/> left it open. Says
+    /// nothing when <see cref="IsIdentity"/>.</summary>
+    public SamePersonAnswer Answer { get; init; }
+}
 
 /// <summary>Settles the conflicts between a sorting job's scraped casts and javinizer-go's own actress database, as far as
 /// Javbuddy's tracked actors answer them.</summary>
@@ -54,7 +73,10 @@ public sealed class SortActorConflictService(
             // Read again: settling one can close or change the others of the same cast member.
             if (settled) conflicts = await ReadAsync(movie, ct);
             open.AddRange(conflicts.Select(c => new SortActorConflict(
-                c.Id, movie.Code!, movie.Id ?? movie.Code!, c.Field == JavinizerConflictField.Identity, c.ReportedValue, KnownName(c), c.AllowedResolutions ?? [])));
+                c.Id, movie.Code!, movie.Id ?? movie.Code!, c.Field == JavinizerConflictField.Identity, c.ReportedValue, KnownName(c), c.AllowedResolutions ?? [])
+            {
+                Answer = FindAnswer(c, actors),
+            }));
         }
 
         return open;
@@ -83,7 +105,7 @@ public sealed class SortActorConflictService(
 
             case JavinizerConflictField.Name:
                 if (actors.FindSingleMatch(conflict.ReportedValue.Trim()) is not { } scraped) return false;
-                var known = Match(actors, [conflict.CanonicalValue, .. Names(conflict.CurrentActress)]);
+                var known = MatchKnown(actors, conflict);
                 if (known.Ambiguous) return false;
                 // Only the scraped name is one of Javbuddy's, so that is the one the .nfo needs.
                 if (known.ActorId is null) return await ResolveAsync(conflict, JavinizerConflictResolution.UseScraped, null, ct);
@@ -106,6 +128,18 @@ public sealed class SortActorConflictService(
             default:
                 return false;
         }
+    }
+
+    /// <summary>What would make <see cref="TrySettleAsync"/> settle it the next time.</summary>
+    private static SamePersonAnswer FindAnswer(ActressConflictDto conflict, ActorMatching.ActorIndex actors)
+    {
+        if (conflict.Field != JavinizerConflictField.Name
+            || conflict.AllowedResolutions?.Any(r => r is JavinizerConflictResolution.AddAlias or JavinizerConflictResolution.KeepKnown) != true) return SamePersonAnswer.InWebUi;
+
+        var scraped = Match(actors, [conflict.ReportedValue]);
+        var known = MatchKnown(actors, conflict);
+        if (scraped.Ambiguous || known.Ambiguous || scraped.ActorId == known.ActorId) return SamePersonAnswer.InWebUi;
+        return scraped.ActorId is null || known.ActorId is null ? SamePersonAnswer.Alias : SamePersonAnswer.Merge;
     }
 
     private async Task<bool> ResolveAsync(ActressConflictDto conflict, string resolution, int? targetActressId, CancellationToken ct)
@@ -135,6 +169,9 @@ public sealed class SortActorConflictService(
         }
         return ids.Count == 1 ? (ids.Single(), false) : (null, ids.Count > 1);
     }
+
+    private static (int? ActorId, bool Ambiguous) MatchKnown(ActorMatching.ActorIndex actors, ActressConflictDto conflict) =>
+        Match(actors, [conflict.CanonicalValue, .. Names(conflict.CurrentActress)]);
 
     private static IEnumerable<string?> Names(ActressViewDto? actress) =>
         actress is null ? [] : [ActorDisplayName.Format(actress.FirstName ?? "", actress.LastName), actress.JapaneseName];

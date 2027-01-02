@@ -185,7 +185,7 @@ public sealed class AutomaticSortTests : IDisposable
 
         await service.RunAsync(retry: false);
 
-        Assert.Equal(id, await tracker.NextAsync(new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token));
+        Assert.Equal(id, (await tracker.NextAsync(new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token)).Id);
         await readiness.DidNotReceiveWithAnyArgs().PrepareAsync(default, default);
     }
 

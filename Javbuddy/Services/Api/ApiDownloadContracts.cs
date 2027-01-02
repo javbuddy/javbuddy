@@ -144,6 +144,10 @@ public sealed record QueueItem(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Only for a download that has finished or is in the sort queue: whether it can be sorted into the library.")] DownloadSortState? SortState = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Comes with sortState: what the user has to settle first, or why it couldn't be looked up or checked.")] IReadOnlyList<string>? SortQuestions = null);
 
+/// <summary>A download whose movie is being looked up from now on. No route returns this, only the MCP tool
+/// look_up_download.</summary>
+public sealed record DownloadLookup(int DownloadId, string Code);
+
 /// <summary>A download added to the sort queue, with what it was queued with. <c>destination</c> is the name of the library
 /// folder its files go to, never a path. With <c>deletesDownload</c> the torrent and its files are deleted once it is sorted and
 /// Javbuddy's checks allow it; with <c>keepsSeeding</c> the library gets copies, and that waits for the seeding goal.

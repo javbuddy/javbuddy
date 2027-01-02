@@ -344,6 +344,41 @@
         "type": "object"
       }
     },
+    "look_up_download": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "properties": {
+          "downloadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "downloadId"
+        ],
+        "type": "object"
+      },
+      "name": "look_up_download",
+      "outputSchema": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "downloadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "downloadId"
+        ],
+        "type": "object"
+      }
+    },
     "merge_actors": {
       "annotations": {
         "destructiveHint": true,

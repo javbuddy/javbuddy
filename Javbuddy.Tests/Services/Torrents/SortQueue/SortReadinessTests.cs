@@ -6,6 +6,7 @@ using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Services.Torrents.SortWizard;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -139,7 +140,7 @@ public sealed class SortReadinessTests : IDisposable
         using var stop = new CancellationTokenSource();
         var followed = tracker.NextAsync(stop.Token);
         Assert.True(followed.IsCompletedSuccessfully);
-        Assert.Equal(page.TorrentId, await followed);
+        Assert.Equal((page.TorrentId, false), await followed);
         Assert.Equal(SortReadinessState.LookingUp, (await service.CheckAsync(page.TorrentId)).State);
         var next = tracker.NextAsync(stop.Token);
         Assert.False(next.IsCompleted);
@@ -342,6 +343,138 @@ public sealed class SortReadinessTests : IDisposable
         Assert.Equal(SortReadinessState.Ready, tracker.Get(page.TorrentId, "job-123")!.State);
     }
 
+    private static readonly SortActorConflict Open = new(7, "abcd-123", "ABCD-123", false, "B. Example", "B. Sample", [JavinizerConflictResolution.AddAlias]);
+
+    /// <summary>The downloads the worker would check next, in order.</summary>
+    private async Task<List<int>> RequestedAsync()
+    {
+        const int End = -1;
+        tracker.Request(End);
+        List<int> ids = [];
+        while ((await tracker.NextAsync(CancellationToken.None)).Id is var id && id != End) ids.Add(id);
+        return ids;
+    }
+
+    /// <summary>Only what still waits for an answer about a name is checked again. Nothing else is asked, so nothing that was
+    /// chosen for the others changes.</summary>
+    [Fact]
+    public async Task AfterAnAliasChanges_OnlyDownloadsThatWaitOnAName_AreCheckedAgain()
+    {
+        async Task<int> AddAsync(string code, bool asks = true, string? checkedJob = null, SortStage? stage = null, Action<TorrentDownload>? configure = null)
+        {
+            var download = new TorrentDownload { Movie = new Movie { Code = code }, MovieCode = code, Status = TorrentDownloadStatus.Seeding, JavinizerBatchJobId = $"job-{code}" };
+            configure?.Invoke(download);
+            await page.Factory.AddAsync(download);
+            if (stage is { } s) await page.Factory.AddAsync(new QueuedSort { TorrentDownloadId = download.Id, JavinizerJobId = "j", Destination = "/m", Stage = s });
+            tracker.Set(download.Id, SortReadiness.NeedsYou(checkedJob ?? download.JavinizerBatchJobId, "open") with { ActorConflicts = asks ? [Open] : [] });
+            return download.Id;
+        }
+
+        var waiting = await AddAsync("WXYZ-001");
+        await AddAsync("WXYZ-002", asks: false);
+        await AddAsync("WXYZ-003", configure: d => d.SortedAt = DateTime.UtcNow);
+        await AddAsync("WXYZ-004", configure: d => d.RemovedFromClientAt = DateTime.UtcNow);
+        await AddAsync("WXYZ-005", stage: SortStage.Organizing);
+        await AddAsync("WXYZ-006", stage: SortStage.Failed);
+        await AddAsync("WXYZ-007", checkedJob: "an older job");
+        var restOfAPack = await AddAsync("WXYZ-008", stage: SortStage.Sorted);
+        page.SortService.ClearReceivedCalls();
+
+        await service.RequestNameChecksAsync();
+
+        Assert.Equal([waiting, restOfAPack], await RequestedAsync());
+        Assert.Empty(page.SortService.ReceivedCalls());
+    }
+
+    /// <summary>The check has read the names from before, and its question wasn't there yet when the alias was added.</summary>
+    [Fact]
+    public async Task AnAliasAddedDuringACheck_HasItCheckedAgain()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()));
+        await using (var db = await page.Factory.CreateDbContextAsync())
+        {
+            (await db.TorrentDownloads.SingleAsync()).Status = TorrentDownloadStatus.Completed;
+            await db.SaveChangesAsync();
+        }
+        page.SortService.SettleActorConflictsAsync(page.TorrentId, Arg.Any<CancellationToken>()).Returns(
+            _ =>
+            {
+                tracker.AliasesChanged();
+                return [Open];
+            },
+            _ => [Open]);
+
+        Assert.Equal([Open], (await service.CheckAsync(page.TorrentId)).ActorConflicts);
+        // Not at once: it waits like any other alias change, so a run that goes on changing them doesn't have it checked nonstop.
+        Assert.Empty(await RequestedAsync());
+        Assert.True(tracker.TakeAliasChange());
+        await service.RequestNameChecksAsync();
+        Assert.Equal([page.TorrentId], await RequestedAsync());
+
+        await service.CheckAsync(page.TorrentId);
+        Assert.False(tracker.TakeAliasChange());
+        Assert.Empty(await RequestedAsync());
+    }
+
+    /// <summary>The worker has taken the alias change before the check, which took longer, showed the question.</summary>
+    [Fact]
+    public async Task AnAliasAddedDuringALongCheck_IsNotMissed()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()));
+        page.SortService.SettleActorConflictsAsync(page.TorrentId, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            tracker.AliasesChanged();
+            Assert.True(tracker.TakeAliasChange());
+            await service.RequestNameChecksAsync();
+            return (IReadOnlyList<SortActorConflict>)[Open];
+        });
+
+        await service.CheckAsync(page.TorrentId);
+
+        Assert.Empty(await RequestedAsync());
+        Assert.True(tracker.TakeAliasChange());
+    }
+
+    /// <summary>javinizer-go is down just when an alias was added. The question stays, so the next change has it checked again.
+    /// Any other check says that it is down.</summary>
+    [Fact]
+    public async Task ACheckAfterAnAliasChange_ThatCannotBeMade_KeepsTheQuestion()
+    {
+        var asking = SortReadiness.NeedsYou("job-123", "open") with { ActorConflicts = [Open] };
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()));
+        page.SortService.PollJobAsync(page.TorrentId, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(false, null, "refused"));
+        tracker.Set(page.TorrentId, asking);
+
+        Assert.Same(asking, await service.CheckNamesAsync(page.TorrentId));
+        Assert.Same(asking, tracker.Get(page.TorrentId, "job-123"));
+        Assert.Equal([page.TorrentId], tracker.WaitingOnNames);
+
+        Assert.Equal(SortReadinessState.Unavailable, (await service.CheckAsync(page.TorrentId)).State);
+        Assert.Equal(SortReadinessState.Unavailable, tracker.Get(page.TorrentId, "job-123")!.State);
+
+        // Nor does the question of an older lookup stay.
+        tracker.Set(page.TorrentId, asking with { JobId = "an older job" });
+        Assert.Equal(SortReadinessState.Unavailable, (await service.CheckNamesAsync(page.TorrentId)).State);
+        Assert.Equal(SortReadinessState.Unavailable, tracker.Get(page.TorrentId, "job-123")!.State);
+    }
+
+    [Fact]
+    public async Task ACheckAskedForInAnotherWayToo_IsAnOrdinaryOne()
+    {
+        tracker.RequestNameCheck(1);
+        tracker.RequestNameCheck(1);
+        tracker.RequestNameCheck(2);
+        tracker.Request(2);
+        tracker.Request(3);
+        tracker.RequestNameCheck(3);
+
+        Assert.Equal((1, true), await tracker.NextAsync(CancellationToken.None));
+        Assert.Equal((2, false), await tracker.NextAsync(CancellationToken.None));
+        Assert.Equal((3, false), await tracker.NextAsync(CancellationToken.None));
+        tracker.RequestNameCheck(2);
+        Assert.Equal((2, true), await tracker.NextAsync(CancellationToken.None));
+    }
+
     [Fact]
     public async Task WithoutAnAnswerFromJavinizer_ItIsUnavailable_AndWithoutAJobNotLookedUp()
     {
@@ -364,7 +497,7 @@ public sealed class SortReadinessTests : IDisposable
 
         await page.PlanService.Received(1).LookUpAsync(page.TorrentId,
             Arg.Is<IReadOnlyList<SortPlanMovie>>(p => p.Single().Files.Single().Name == "ABCD-123.mp4"), "/media/jav", Arg.Any<CancellationToken>());
-        Assert.Equal(page.TorrentId, await tracker.NextAsync(CancellationToken.None));
+        Assert.Equal((page.TorrentId, false), await tracker.NextAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -439,6 +572,85 @@ public sealed class SortReadinessTests : IDisposable
         await next.WaitAsync(TimeSpan.FromSeconds(5));
 
         await checker.Received(2).CheckAsync(5, Arg.Any<CancellationToken>());
+    }
+
+    private SortReadinessWorker CreateWorker(ServiceProvider services, TimeProvider time) =>
+        new(services.GetRequiredService<IServiceScopeFactory>(), tracker, new DatabaseMaintenanceGate(), NullLogger<SortReadinessWorker>.Instance, time);
+
+    [Fact]
+    public async Task TheWorker_TellsACheckAfterAnAliasChangeFromAnyOther()
+    {
+        var checker = Substitute.For<ISortReadinessService>();
+        checker.CheckAsync(default, default).ReturnsForAnyArgs(new SortReadiness("j", SortReadinessState.Ready, []));
+        checker.CheckNamesAsync(default, default).ReturnsForAnyArgs(new SortReadiness("j", SortReadinessState.Ready, []));
+        await using var services = new ServiceCollection().AddSingleton(checker).BuildServiceProvider();
+        var worker = CreateWorker(services, TimeProvider.System);
+
+        tracker.RequestNameCheck(5);
+        tracker.Request(6);
+        await worker.CheckNextAsync(CancellationToken.None);
+        await worker.CheckNextAsync(CancellationToken.None);
+
+        await checker.Received(1).CheckNamesAsync(5, Arg.Any<CancellationToken>());
+        await checker.Received(1).CheckAsync(6, Arg.Any<CancellationToken>());
+        Assert.Equal(2, checker.ReceivedCalls().Count());
+    }
+
+    [Fact]
+    public async Task TheWorker_GoesOnAfterAnAliasCheckFails()
+    {
+        var checker = Substitute.For<ISortReadinessService>();
+        checker.RequestNameChecksAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("locked")), Task.CompletedTask);
+        await using var services = new ServiceCollection().AddSingleton(checker).BuildServiceProvider();
+        var time = new SignalingFakeTimeProvider();
+        var worker = CreateWorker(services, time);
+
+        for (var i = 0; i < 2; i++)
+        {
+            var next = worker.RequestNameChecksAsync(CancellationToken.None);
+            Assert.False(next.IsCompleted);
+            tracker.AliasesChanged();
+            await time.AdvanceWhenWaitingAsync(TimeSpan.FromSeconds(5));
+            await next.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        await checker.Received(2).RequestNameChecksAsync(Arg.Any<CancellationToken>());
+        using var stop = new CancellationTokenSource();
+        var idle = worker.RequestNameChecksAsync(stop.Token);
+        Assert.False(idle.IsCompleted);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => idle);
+    }
+
+    /// <summary>An import changes an alias every few seconds. That has names checked once it pauses, and once a minute until
+    /// then.</summary>
+    [Theory]
+    [InlineData(3, 4)]
+    [InlineData(100, 12)]
+    public async Task TheWorker_TakesManyAliasChangesInARowForOne(int changes, int pauses)
+    {
+        var checker = Substitute.For<ISortReadinessService>();
+        await using var services = new ServiceCollection().AddSingleton(checker).BuildServiceProvider();
+        var time = new SignalingFakeTimeProvider();
+        var run = CreateWorker(services, time).RequestNameChecksAsync(CancellationToken.None);
+        tracker.AliasesChanged();
+
+        for (var i = 1; i <= pauses; i++)
+        {
+            await time.WaitForTimerAsync();
+            await checker.DidNotReceiveWithAnyArgs().RequestNameChecksAsync(default);
+            if (i <= changes)
+            {
+                tracker.AliasesChanged();
+                tracker.AliasesChanged();
+            }
+            time.Advance(TimeSpan.FromSeconds(5));
+        }
+
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+        await checker.Received(1).RequestNameChecksAsync(Arg.Any<CancellationToken>());
+        // A change after the last look isn't lost.
+        Assert.Equal(changes > pauses, tracker.TakeAliasChange());
     }
 
     [Fact]

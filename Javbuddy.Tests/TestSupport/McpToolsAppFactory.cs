@@ -61,6 +61,9 @@ public sealed class McpAllToolsAppFactory : McpToolsAppFactory
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
+        // Without a folder to sort to, nothing is looked up.
+        builder.UseSetting("Javinizer:DestinationAliases:0:Name", "Movies");
+        builder.UseSetting("Javinizer:DestinationAliases:0:Path", "/nowhere/library/jav");
         builder.UseSetting("Mcp:AllowDestructive", "true");
         builder.UseSetting("Mcp:AllowWatchHistory", "true");
     }

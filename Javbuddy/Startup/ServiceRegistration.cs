@@ -139,6 +139,8 @@ public static class ServiceRegistration
             options.AddInterceptors(sp.GetRequiredService<ClipActorStaleInterceptor>());
             // Drops the Movies grid's and the Scenes page's cached filter options after a save that changes what they list.
             options.AddInterceptors(sp.GetRequiredService<LibraryFacetsInvalidationInterceptor>());
+            // Has the downloads checked again that wait to know who an actor is, after a save that changes an alias.
+            options.AddInterceptors(sp.GetRequiredService<ActorAliasChangeInterceptor>());
             // Says that maintenance is running when that's why a save got no lock; last, since it replaces the exception.
             if (provider == DatabaseProvider.Sqlite)
                 options.AddInterceptors(new DatabaseMaintenanceInterceptor(sp.GetRequiredService<DatabaseMaintenanceGate>()));
@@ -239,6 +241,7 @@ public static class ServiceRegistration
         services.AddSingleton<SortQueueSignal>();
         services.AddScoped<ISortQueueService, SortQueueService>();
         services.AddSingleton<SortReadinessTracker>();
+        services.AddSingleton<ActorAliasChangeInterceptor>();
         services.AddSingleton<AutomaticSortMemory>();
         services.AddScoped<IAutomaticSortSettingsService, AutomaticSortSettingsService>();
         services.AddScoped<IAutomaticSortService, AutomaticSortService>();
