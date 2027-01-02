@@ -25,6 +25,7 @@ public sealed class McpMovieTools(
     IMovieClipService clips,
     ISceneWallQueryService wall,
     INfoSyncService nfo,
+    IMovieCleanupService cleanup,
     ITagService tags,
     IActorService actors,
     IWatchHistorySettingsService watchHistory,
@@ -123,6 +124,28 @@ public sealed class McpMovieTools(
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
         await McpPaging.PageAsync(take, t => ApiMovieOperations.ListFilterOptionsAsync(kind, query, skip, t, grid, ct), ApiEnum.Name(kind));
+
+    [McpServerTool(Name = "list_cleanup_queue", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(CleanupQueue))]
+    [Description("The owned movies the Cleanup page would go through to decide what to delete, with their sizes, one page at a time. Snoozed and blacklisted movies are left out, and so are a favorite actor's unless you ask for an actor. cumulativeSizeBytes adds up the sizes from the start of the queue, so to free 200 GB, take the movies up to where it reaches that. This deletes nothing. review_movie can take movies out of the queue; then list again from the start, or lower skip by the number taken out. Files are deleted on the Cleanup page of the web UI; delete_movie (only with Mcp__AllowDestructive=true) keeps them.")]
+    public async Task<CallToolResult> ListCleanupQueue(
+        [Description("largest (default; unknown sizes last) or oldest (the earliest added first).")] McpCleanupOrder? order = null,
+        [Description("Only movies with this tracked actor, also a favorite one, by id.")] int? actorId = null,
+        [Description("Only movies with this tracked actor, by name (instead of actorId).")] string? actorName = null,
+        [Description("Only movies never marked reviewed (default false).")] bool? unreviewedOnly = null,
+        [Description("How many to skip (default 0).")] int? skip = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
+        CancellationToken ct = default)
+    {
+        var resolvedTake = McpPaging.ResolveTake(take);
+        if (!resolvedTake.IsSuccess) return McpToolResults.Error(resolvedTake.Error);
+        var filter = await McpResolvers.ResolveFilterAsync(actorId, actorName, tagId: null, tagName: null, actors, tags, ct);
+        if (!filter.IsSuccess) return McpToolResults.Error(filter.Error);
+        return McpToolResults.From(
+            await ApiMovieOperations.GetCleanupQueueAsync(McpResolvers.Name(order), filter.Value.ActorId, unreviewedOnly, skip, resolvedTake.Value, cleanup, actors, ct),
+            q => $"{q.Items.Count} of {McpSummary.Count(q.Total, "movie")} in the Cleanup queue (from {q.Skip}). The whole queue is {McpSummary.Size(q.TotalSizeBytes)}"
+                + (q.Items.Count > 0 ? $", and {McpSummary.Size(q.Items[^1].CumulativeSizeBytes)} up to the last movie here." : "."));
+    }
 
     [McpServerTool(Name = "get_movie", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieDetail))]

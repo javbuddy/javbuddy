@@ -42,6 +42,12 @@ public static class MovieApiEndpoints
             .Produces<Page<MissingMovie>>()
             .ProducesValidationProblem();
 
+        movies.MapGet("/cleanup-queue", GetCleanupQueueAsync)
+            .WithSummary("The movies the Cleanup page would go through, with their running size, one page at a time")
+            .WithDescription($"Only reads: it deletes nothing and leaves a review under way on the page as it is. These are the movies you own that are neither snoozed nor blacklisted, without those of a favorite actor unless actorId is sent. cumulativeSizeBytes adds up the sizes from the start of the queue, also on a later page: to free 200 GB, take the movies up to the first one where it reaches that. castNames has at most {ApiMovieOperations.MaxCleanupCastNames} names; castCount says how many there are. POST /movies/{{id}}/review/snooze and PUT /movies/{{id}}/review/blacklisted take a movie out of the queue, and POST /movies/{{id}}/review/reviewed marks it reviewed. DELETE /movies/{{id}} deletes a movie, and its files too with deleteFiles=true. After taking movies out, list again from the start, or lower skip by the number taken out: the queue has moved up.")
+            .Produces<CleanupQueue>()
+            .ProducesValidationProblem();
+
         movies.MapGet("/lookup", LookupAsync)
             .WithSummary("A release's metadata by code without adding it, from r18.dev or else javinizer-go")
             .WithDescription("Also says whether the library already has it. Writes nothing. When r18.dev doesn't know the code, javinizer-go decides: 404 when it finds no such release, 502 when it can't be reached or fails (try again later), 503 when it isn't configured. A 404 isn't proof that the release doesn't exist: javinizer-go also finds nothing when its sources block or rate-limit it, or are turned off.")
@@ -135,6 +141,22 @@ public static class MovieApiEndpoints
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> GetMissingAsync([ApiDefault(ApiMovieOperations.MissingDescendingByDefault)] bool? desc, [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip, [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take, IMovieGridQueryService grid, CancellationToken ct) =>
         ApiMovieOperations.GetMissingAsync(desc, skip, take, grid, ct).ToResultAsync(TypedResults.Ok);
+
+    /// <param name="order">largest (the biggest files first; a movie of unknown size last) or oldest (the earliest added first). Default largest. Movies that tie come by id.</param>
+    /// <param name="actorId">Only movies with this tracked actor, also a favorite one. An id no actor has is a 400.</param>
+    /// <param name="unreviewedOnly">Only movies never marked reviewed (default false).</param>
+    /// <param name="skip">How many to skip (default 0).</param>
+    /// <param name="take">How many to return (1–500, default 50).</param>
+    public static Task<IResult> GetCleanupQueueAsync(
+        [ApiValues(typeof(ApiMovieOperations), nameof(ApiMovieOperations.CleanupOrders)), ApiDefault(ApiMovieOperations.DefaultCleanupOrder)] string? order,
+        int? actorId,
+        [ApiDefault(ApiMovieOperations.CleanupUnreviewedOnlyByDefault)] bool? unreviewedOnly,
+        [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip,
+        [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take,
+        IMovieCleanupService cleanup,
+        IActorService actors,
+        CancellationToken ct) =>
+        ApiMovieOperations.GetCleanupQueueAsync(order, actorId, unreviewedOnly, skip, take, cleanup, actors, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="code">The release code to look up.</param>
     public static Task<IResult> LookupAsync([ApiNotNull] string? code, IMovieLookupService lookup, CancellationToken ct) =>

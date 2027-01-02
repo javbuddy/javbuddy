@@ -68,6 +68,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         ["get_library_statistics"] = new() { ["area"] = "overview" },
         ["list_movies"] = new() { ["query"] = l.Code },
         ["list_filter_options"] = new() { ["kind"] = "genre" },
+        ["list_cleanup_queue"] = new() { ["actorId"] = l.ActorId },
         ["get_movie"] = new() { ["movieId"] = l.MovieId },
         ["get_movie_clips"] = new() { ["movieId"] = l.MovieId },
         ["find_clips"] = new() { ["kind"] = "scene", ["movieId"] = l.MovieId },
@@ -259,7 +260,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
     /// <summary>The tools whose summary shows no name, code or title: only counts, ids and Javbuddy's own words.</summary>
     private static readonly HashSet<string> NamesNothing =
     [
-        "check_codes", "list_movies", "list_filter_options", "find_clips", "list_actors", "get_actor_missing_releases", "get_actor_photos", "list_tags", "list_actor_tags",
+        "check_codes", "list_movies", "list_filter_options", "list_cleanup_queue", "find_clips", "list_actors", "get_actor_missing_releases", "get_actor_photos", "list_tags", "list_actor_tags",
         "browse_catalog", "list_discovery_candidates", "get_system_status", "list_tasks", "get_disk_space", "get_library_statistics", "fetch_movie_metadata",
         "get_download_queue", "get_queue_status", "get_download_history", "get_deleted_movies", "list_client_torrents", "get_watch_history",
         "rescan_movie", "bulk_update_movies", "approve_tags", "ignore_tags", "merge_tags", "add_actor_photo", "move_actor_photo", "run_task",

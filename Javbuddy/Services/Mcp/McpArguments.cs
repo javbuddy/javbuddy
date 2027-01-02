@@ -52,6 +52,15 @@ public enum McpStatisticsArea
     [JsonStringEnumMemberName("watched")] Watched,
 }
 
+/// <summary>list_cleanup_queue's orders: the REST <c>order</c> of GET /movies/cleanup-queue
+/// (<see cref="ApiMovieOperations.CleanupOrders"/>).</summary>
+[JsonConverter(typeof(ApiEnumConverter<McpCleanupOrder>))]
+public enum McpCleanupOrder
+{
+    [JsonStringEnumMemberName("largest")] Largest,
+    [JsonStringEnumMemberName("oldest")] Oldest,
+}
+
 /// <summary>find_clips' sorts: the REST <c>sort</c> of GET /clips (<see cref="ApiClipOperations.Sorts"/>).</summary>
 [JsonConverter(typeof(ApiEnumConverter<McpClipSort>))]
 public enum McpClipSort

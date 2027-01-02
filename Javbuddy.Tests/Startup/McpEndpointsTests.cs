@@ -52,6 +52,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["get_library_statistics"] = (true, false, true, false),
             ["list_movies"] = (true, false, true, false),
             ["list_filter_options"] = (true, false, true, false),
+            ["list_cleanup_queue"] = (true, false, true, false),
             ["get_movie"] = (true, false, true, false),
             ["get_movie_clips"] = (true, false, true, false),
             ["find_clips"] = (true, false, true, false),
@@ -253,6 +254,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Theory]
     [InlineData("list_movies", "actorId", "No actor has the id 987654.")]
     [InlineData("list_movies", "tagId", "No tag has the id 987654.")]
+    [InlineData("list_cleanup_queue", "actorId", "No actor has the id 987654.")]
     [InlineData("find_clips", "actorId", "No actor has the id 987654.")]
     [InlineData("find_clips", "tagId", "No tag has the id 987654.")]
     [InlineData("find_clips", "movieId", "No movie has the id 987654.")]
@@ -471,6 +473,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("get_movie")]
     [InlineData("list_movies")]
     [InlineData("list_filter_options", "kind")]
+    [InlineData("list_cleanup_queue")]
     [InlineData("get_library_statistics", "area")]
     [InlineData("list_tasks")]
     [InlineData("list_tags")]
@@ -513,6 +516,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("list_movies", "sort", "added", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast")]
     [InlineData("list_movies", "nfoDrift", "any", "none", "javbuddyChanged", "externalEdit", "bothChanged", "unreadable")]
     [InlineData("list_filter_options", "kind", "studio", "genre", "codec")]
+    [InlineData("list_cleanup_queue", "order", "largest", "oldest")]
     [InlineData("get_library_statistics", "area", "overview", "storage", "library", "actors", "scenes", "watched")]
     [InlineData("find_clips", "kind", "scene", "highlight", "apex")]
     [InlineData("find_clips", "sort", "release", "added")]

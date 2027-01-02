@@ -106,6 +106,32 @@ public sealed record MovieSummary(
 /// <summary>GET /movies/missing: a wanted movie, by release date.</summary>
 public sealed record MissingMovie(int Id, string Code, string? Title, string? Studio, DateOnly? ReleaseDate, string WebUrl);
 
+/// <summary>GET /movies/cleanup-queue: a page of the movies the Cleanup page would go through, in the same order.
+/// <c>totalSizeBytes</c> is the size of all of them, not only of this page.</summary>
+public sealed record CleanupQueue(
+    IReadOnlyList<CleanupQueueMovie> Items,
+    int Total,
+    int Skip,
+    int Take,
+    [property: Description("Of the whole queue.")] long TotalSizeBytes);
+
+/// <summary>A movie in the Cleanup queue. <c>castNames</c> are the first <see cref="ApiMovieOperations.MaxCleanupCastNames"/>
+/// names of its cast, as on the Cleanup page, and <c>castCount</c> how many there are. /movies/{id} doesn't cut its cast, but
+/// leaves out an identified actor linked to the movie whom its cast text doesn't name. <c>sizeBytes</c> is the size of its
+/// versions (video files) together, null when it isn't known; it then counts as 0. <c>addedAt</c> is the date <c>order=oldest</c>
+/// goes by, and <c>lastReviewedAt</c> is null for a movie never reviewed. <c>cumulativeSizeBytes</c> is the size of the queue from
+/// its start up to and including this movie, also on a later page.</summary>
+public sealed record CleanupQueueMovie(
+    int Id,
+    string Code,
+    string? Title,
+    [property: Description("The first 10 of castCount.")] IReadOnlyList<string> CastNames,
+    int CastCount,
+    [property: Description("All versions together. null: unknown, counts as 0.")] long? SizeBytes,
+    DateTime AddedAt,
+    DateTime? LastReviewedAt,
+    [property: Description("From the start of the queue up to and including this movie.")] long CumulativeSizeBytes);
+
 /// <summary>GET /movies/{id} and /movies/by-code/{code}. <c>genres</c> are its plain tags as genre filter values (the name,
 /// or "Parent##Name" for a subtag); <c>genreItems</c> are the same genres split into name and parent, each with that
 /// filter value. <c>matchedCode</c> is the library code a by-code lookup resolved to (null from

@@ -414,7 +414,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "review_movie", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
-    [Description("One Cleanup review action on a movie: snooze, unsnooze, blacklist, unblacklist or reviewed. All are reversible: snooze leaves it out of the Cleanup queue for 90 days or until unsnooze, blacklist until unblacklist, and reviewed stamps it reviewed now. Returns the movie's state, whose review shows the result.")]
+    [Description("One Cleanup review action on a movie: snooze, unsnooze, blacklist, unblacklist or reviewed. list_cleanup_queue lists the queue. All are reversible: snooze leaves it out of the Cleanup queue for 90 days or until unsnooze, blacklist until unblacklist, and reviewed stamps it reviewed now. Returns the movie's state, whose review shows the result.")]
     public async Task<CallToolResult> ReviewMovie(
         [Description("The movie's id (id in movie results).")] int movieId,
         [Description("snooze, unsnooze, blacklist, unblacklist or reviewed.")] McpReviewAction action,
