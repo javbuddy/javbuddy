@@ -68,6 +68,15 @@ public sealed class DiscoverSwipeFlowTests : IAsyncLifetime
 
     private static string Code(int number) => $"{Prefix}-{number:000}";
 
+    [Fact]
+    public async Task LeavingBeforeTheDeckIsBound_KeepsTheCircuitAlive()
+    {
+        // A phone starts with the swipe view.
+        var page = await fixture.NewPhonePageAsync();
+        await page.RouteAsync("https://covers.example/**", route => route.FulfillAsync(new() { ContentType = "image/svg+xml", Body = Picture }));
+        await LeavingWhileAScriptStartsFlowTests.AssertCircuitSurvivesLeavingAsync(page, "/movies/discover", "bind");
+    }
+
     private async Task<IPage> OpenAsync(bool phone, Action<string>? onImage = null)
     {
         var page = phone ? await fixture.NewPhonePageAsync() : await fixture.NewPageAsync(new() { ViewportSize = new() { Width = 1440, Height = 900 } });

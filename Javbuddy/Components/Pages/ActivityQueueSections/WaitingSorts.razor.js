@@ -8,6 +8,8 @@ const SCROLL_SPEED = 900;
 // Dragging and the arrow keys for WaitingSorts.razor. The rows are only shifted with transforms: their order in the page is
 // Blazor's. Returns what JsModule.BindAsync expects.
 export function bindWaitingSorts(list, dotNetRef) {
+    // The page was left while this call was on its way.
+    if (!list) return { unbind() { } };
     let drag = null;
     // Places to move by the arrow keys, by row id, while an earlier move is being saved: a held key presses faster than that.
     const keyed = new Map();

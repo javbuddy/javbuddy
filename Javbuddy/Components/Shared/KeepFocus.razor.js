@@ -3,6 +3,8 @@ const focusIsLost = () => !document.activeElement || document.activeElement === 
 
 // See KeepFocus.razor. Returns what JsModule.BindAsync expects.
 export function keepFocus(host) {
+    // The page was left while this call was on its way.
+    if (!host) return { unbind() { } };
     let last = null;
     let homes = [];
 

@@ -8,12 +8,18 @@ namespace Javbuddy.E2ETests.Support;
 public sealed class CircuitConnection
 {
     private readonly List<(IWebSocketRoute Page, IWebSocketRoute Server)> sockets = [];
+    private volatile int opened;
     private volatile bool down;
     private volatile bool dropReplies;
     private volatile Call? awaited;
     private volatile Call? lastReply;
+    private volatile Call? firstHeld;
+    private volatile TaskCompletionSource? hold;
 
     private sealed record Call(byte[] Method, TaskCompletionSource Sent);
+
+    /// <summary>How many connections the page has opened.</summary>
+    public int Opened => opened;
 
     /// <summary>Added to everything the server sends, without changing its order.</summary>
     public TimeSpan ReplyDelay { get; set; }
@@ -34,6 +40,7 @@ public sealed class CircuitConnection
             _ = socket.CloseAsync();
             return;
         }
+        Interlocked.Increment(ref opened);
         var server = socket.ConnectToServer();
         lock (sockets) sockets.Add((socket, server));
         socket.OnMessage(frame =>
@@ -51,9 +58,17 @@ public sealed class CircuitConnection
                 call.Sent.TrySetResult();
             }
             if (dropReplies) return;
+            if (firstHeld is { } first && frame.Binary is { } sent && sent.AsSpan().IndexOf(first.Method) >= 0)
+            {
+                firstHeld = null;
+                hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                first.Sent.TrySetResult();
+            }
+            var held = hold?.Task ?? Task.CompletedTask;
             var delay = ReplyDelay;
             last = last.ContinueWith(async _ =>
             {
+                await held;
                 if (delay > TimeSpan.Zero) await Task.Delay(delay);
                 Forward(socket, frame);
             }, TaskScheduler.Default).Unwrap();
@@ -77,6 +92,24 @@ public sealed class CircuitConnection
         var call = new Call(Encoding.UTF8.GetBytes(text), new(TaskCreationOptions.RunContinuationsAsynchronously));
         lastReply = call;
         return call.Sent.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>Holds back everything the server sends from its first call of the JS <paramref name="function"/> on, until
+    /// <see cref="ReleaseReplies"/>. The task completes once the server has made that call.</summary>
+    public Task HoldRepliesFromCall(string function)
+    {
+        // MessagePack puts a short text's length in front of it, so "bind" doesn't match "bindEscape".
+        var call = new Call([(byte)(0xa0 | function.Length), .. Encoding.UTF8.GetBytes(function)], new(TaskCreationOptions.RunContinuationsAsynchronously));
+        firstHeld = call;
+        return call.Sent.Task.WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
+    /// <summary>Delivers what <see cref="HoldRepliesFromCall"/> held back, in its order.</summary>
+    public void ReleaseReplies()
+    {
+        var held = hold;
+        hold = null;
+        held?.TrySetResult();
     }
 
     /// <summary>Closes the connection, and refuses new ones until <see cref="Restore"/>.</summary>

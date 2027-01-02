@@ -11,6 +11,8 @@ const stillMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 // Discover's swipe view (DiscoverSwipe.razor). The card follows the pointer here; .NET only hears what was decided.
 export function bind(root, page) {
+    // The page was left while this call was on its way.
+    if (!root) return { unbind() { } };
     const topCard = () => root.querySelector('.deck-card.is-top');
     // How far counts as a decision: less on a narrow card.
     const threshold = card => Math.min(110, card.clientWidth * 0.3);

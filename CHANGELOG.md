@@ -80,6 +80,7 @@ Conventions:
 - **MCP: the tools that change movie tags now explain that an id is an actor tag's.** They said that there is no such tag. `untag_movie` and the `removeTagIds` of `bulk_update_movies` even reported success, although they don't change actor tags. (#811)
 - **The API and MCP no longer show a server folder in three more places.** These are an integration's message in the system status, and the part of a folder's path after a space in two messages: when a rescan can't read the folder, and when the disk has no room for Database Maintenance. (#811)
 - **API and MCP: taking over a torrent that was already sorted no longer fails.** The error said that the download is no longer in the queue, with the status 404. The answer is now that download, with the time it was sorted in `sortedAt`, and the MCP tool says that the torrent is already sorted, and for which movie. (#817)
+- **Leaving a page right after opening it no longer breaks the next one.** When you went on at the moment the page's scripts started, the page you opened stopped responding and had to be reloaded. This affected **System > Status**, **Activity > Queue**, **Movies > Discover**, **Settings > Automatic sorting**, the sort page and Wrapped.
 
 ## [1.0.0-rc.6] - 2027-01-01
 
