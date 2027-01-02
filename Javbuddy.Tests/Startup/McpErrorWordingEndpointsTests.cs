@@ -329,6 +329,14 @@ public sealed partial class McpErrorWordingEndpointsTests : IClassFixture<McpAll
         await WorksAsync(client, "approve_tags", new() { ["tagIds"] = new[] { tag.Id } });
         await WorksAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagName"] = tag.Name });
 
+        // An actor tag's name.
+        var actorTag = await SeedAsync(new Tag { Name = NextCode(), IsActorTag = true });
+        await WrongAsync("create_tag", new() { ["name"] = actorTag.Name }, $"An actor tag named \"{actorTag.Name}\" already exists. list_actor_tags has it. No other tag can have the same name, so use another one. (tagId {actorTag.Id})");
+        await WrongAsync("update_tag", new() { ["tagId"] = tag.Id, ["name"] = actorTag.Name }, $"An actor tag named \"{actorTag.Name}\" already exists. list_actor_tags has it.");
+        var actorTags = await WorksAsync(client, "list_actor_tags", new() { ["query"] = actorTag.Name });
+        Assert.Equal(actorTag.Id, Assert.Single(actorTags.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt32());
+        await WorksAsync(client, "create_tag", new() { ["name"] = NextCode() });
+
         // An unidentified performer.
         var performer = await SeedAsync(new Actor { FirstName = "Unidentified 1", LastName = code, PlaceholderMovieId = movie.Id });
         await SeedAsync(new MovieActor { MovieId = movie.Id, ActorId = performer.Id });

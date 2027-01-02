@@ -356,9 +356,9 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-        if (await FindNamedAsync(db, trimmed, exceptTagId: null, ct) is { } duplicateId)
+        if (await NameTakenAsync(db, trimmed, exceptTagId: null, forActorTag: false, ct) is { } taken)
         {
-            return TagOperationResult.Duplicate(duplicateId, $"A tag named \"{trimmed}\" already exists.");
+            return taken;
         }
 
         Tag? parent = null;
@@ -399,7 +399,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         }
         catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
-            return await DuplicateNameAsync(db, trimmed, exceptTagId: null, ct);
+            return await DuplicateNameAsync(db, trimmed, exceptTagId: null, forActorTag: false, ct);
         }
 
         return TagOperationResult.Ok(tag) with { IgnoreLifted = ignoreLifted, Warning = warning };
@@ -489,9 +489,9 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         {
             return TagOperationResult.Fail(refusal);
         }
-        if (await FindNamedAsync(db, trimmed, exceptTagId: tagId, ct) is { } duplicateId)
+        if (await NameTakenAsync(db, trimmed, exceptTagId: tagId, tag.IsActorTag, ct) is { } taken)
         {
-            return TagOperationResult.Duplicate(duplicateId, $"A tag named \"{trimmed}\" already exists.");
+            return taken;
         }
 
         var allAffectedTagIds = new List<int> { tagId };
@@ -506,7 +506,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         }
         catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
-            return await DuplicateNameAsync(db, trimmed, exceptTagId: tagId, ct);
+            return await DuplicateNameAsync(db, trimmed, exceptTagId: tagId, tag.IsActorTag, ct);
         }
 
         await SyncGenresAsync(db, movieIds);
@@ -527,21 +527,28 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
     }
 
     /// <summary>The refusal for a name another writer took between the check and the save, naming that tag.</summary>
-    internal static async Task<TagOperationResult> DuplicateNameAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct)
+    internal static async Task<TagOperationResult> DuplicateNameAsync(AppDbContext db, string name, int? exceptTagId, bool forActorTag, CancellationToken ct) =>
+        await NameTakenAsync(db, name, exceptTagId, forActorTag, ct) ?? TagOperationResult.Fail(NameExists(name));
+
+    /// <summary>How the refusal of an actor tag's name for another tag ends. The MCP tools word it differently
+    /// (McpErrorWording).</summary>
+    public const string ActorTagHasName = "No other tag can have the same name, so use another one.";
+
+    /// <summary>The refusal when a tag other than <paramref name="exceptTagId"/> is already named <paramref name="name"/>, naming
+    /// that tag, or null. It says so when that one is an actor tag, which the lists of tags leave out, unless the name is
+    /// <paramref name="forActorTag"/>.</summary>
+    internal static async Task<TagOperationResult?> NameTakenAsync(AppDbContext db, string name, int? exceptTagId, bool forActorTag, CancellationToken ct)
     {
-        var error = $"A tag named \"{name}\" already exists.";
-        return await FindNamedAsync(db, name, exceptTagId, ct) is { } existingId
-            ? TagOperationResult.Duplicate(existingId, error)
-            : TagOperationResult.Fail(error);
+        var existing = await db.Tags
+            .Where(t => t.Name == name && (exceptTagId == null || t.Id != exceptTagId))
+            .Select(t => new { t.Id, t.IsActorTag })
+            .FirstOrDefaultAsync(ct);
+        return existing is null
+            ? null
+            : TagOperationResult.Duplicate(existing.Id, existing.IsActorTag && !forActorTag ? $"An actor tag named \"{name}\" already exists. {ActorTagHasName}" : NameExists(name));
     }
 
-    /// <summary>The id of the tag already named <paramref name="name"/> (other than <paramref name="exceptTagId"/>), or
-    /// null.</summary>
-    internal static Task<int?> FindNamedAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct) =>
-        db.Tags
-            .Where(t => t.Name == name && (exceptTagId == null || t.Id != exceptTagId))
-            .Select(t => (int?)t.Id)
-            .FirstOrDefaultAsync(ct);
+    private static string NameExists(string name) => $"A tag named \"{name}\" already exists.";
 
     public async Task<IReadOnlyList<TagMergeCandidate>> GetMergeCandidatesAsync(int sourceTagId, string? search = null, CancellationToken ct = default)
     {

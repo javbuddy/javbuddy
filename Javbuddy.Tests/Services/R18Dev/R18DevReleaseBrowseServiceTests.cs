@@ -238,6 +238,17 @@ public class R18DevReleaseBrowseServiceTests : IDisposable
         Assert.Equal(2026, options.MaxYear);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetStudiosAsync_IsEmptyWhileTheSourceIsOff(bool enabled)
+    {
+        SeedSettings(enabled);
+        store.GetStudiosAsync(default).ReturnsForAnyArgs(["Velvet Orbit"]);
+
+        Assert.Equal(enabled ? ["Velvet Orbit"] : [], await Service.GetStudiosAsync());
+    }
+
     [Fact]
     public async Task GetRelatedAsync_PrefersTheSeriesAndLeavesOutTheMovieItself()
     {

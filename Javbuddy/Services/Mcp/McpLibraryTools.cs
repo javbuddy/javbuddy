@@ -66,16 +66,21 @@ public sealed class McpLibraryTools(
         [Description("The actor's name, instead of actorId.")] string? actorName = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
-        CancellationToken ct = default) =>
-        await McpPaging.PageAsync<CatalogRelease>(
+        CancellationToken ct = default)
+    {
+        string? note = null;
+        return await McpPaging.PageAsync<CatalogRelease>(
             take,
             async t =>
             {
                 var actor = await McpResolvers.ResolveActorAsync(actorId, actorName, "actorName", actors, ct);
                 if (!actor.IsSuccess) return actor.Error;
+                note = McpResolvers.ActorNote(actorName, actor.Value);
                 return await ApiCatalogOperations.GetActorMissingReleasesAsync(actor.Value.Id, skip, t, actors, filmography, grid, ct);
             },
-            "missing release");
+            "missing release",
+            _ => Task.FromResult(note));
+    }
 
     [McpServerTool(Name = "list_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<TagItem>))]
@@ -152,7 +157,8 @@ public sealed class McpLibraryTools(
                 browse,
                 grid,
                 ct),
-            "release");
+            "release",
+            async page => page.Total == 0 ? await McpResolvers.CatalogNamesNoteAsync(studio, genre, browse, ct) : null);
 
     [McpServerTool(Name = "get_catalog_release", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpCatalogRelease))]
@@ -178,7 +184,8 @@ public sealed class McpLibraryTools(
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        await McpPaging.PageAsync(take, t => ApiDiscoveryOperations.ListAsync(studio, skip, t, discovery, ct), "release");
+        await McpPaging.PageAsync(take, t => ApiDiscoveryOperations.ListAsync(studio, skip, t, discovery, ct), "release",
+            async page => page.Total == 0 ? await McpResolvers.CandidateStudioNoteAsync(studio, discovery, ct) : null);
 
     [McpServerTool(Name = "get_discovery_candidate", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(DiscoverCandidate))]

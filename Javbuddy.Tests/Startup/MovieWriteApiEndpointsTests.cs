@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
@@ -205,6 +206,9 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
 
         var items = response.GetProperty("items").EnumerateArray().ToList();
         Assert.Equal([first.Id, second.Id, 999999], items.Select(i => i.GetProperty("movieId").GetInt32()));
+        // Neither has a file.
+        Assert.Equal([MovieFlags.GotWithoutFiles, MovieFlags.GotWithoutFiles], items.Take(2).Select(i => i.GetProperty("warning").GetString()));
+        Assert.False(items[2].TryGetProperty("warning", out _));
         Assert.Equal([true, true, false], items.Select(i => i.GetProperty("success").GetBoolean()));
         Assert.Equal("Movie not found.", items[2].GetProperty("error").GetString());
         Assert.Equal([true, true, false], items.Select(i => i.GetProperty("changed").GetBoolean()));

@@ -274,6 +274,21 @@ public class TagServiceTests
     }
 
     [Fact]
+    public async Task CreateAndRename_SayWhenTheNameIsAnActorTags()
+    {
+        using var factory = new TestDbContextFactory();
+        var (drama, tall) = (new Tag { Name = "Drama" }, new Tag { Name = "Tall", IsActorTag = true });
+        await factory.AddRangeAsync(drama, tall);
+        var service = CreateService(factory);
+
+        foreach (var result in new[] { await service.CreateTagAsync("tall"), await service.RenameAsync(drama.Id, "tall") })
+        {
+            Assert.Equal((false, tall.Id, "An actor tag named \"tall\" already exists. No other tag can have the same name, so use another one."), (result.Success, result.DuplicateOfId, result.ErrorMessage));
+        }
+        Assert.Equal("A tag named \"drama\" already exists.", (await service.CreateTagAsync("drama")).ErrorMessage);
+    }
+
+    [Fact]
     public async Task RenameAsync_RejectsDuplicateName_CaseInsensitively()
     {
         using var factory = new TestDbContextFactory();

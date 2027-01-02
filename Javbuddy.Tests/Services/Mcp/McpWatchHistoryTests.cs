@@ -278,6 +278,8 @@ public sealed class McpWatchHistoryTests : IDisposable
         Assert.Equal(
             "Invalid arguments: from must be a date in the form yyyy-mm-dd, such as 2024-05-01. No movie has the id 987654. No actor has the id 987655. (arguments: from, movieId, actorId)",
             Text(await History().GetWatchHistory(from: "yesterday", movieId: 987654, actorId: 987655)));
+        // Nothing else is wrong.
+        Assert.Equal("Not found: No movie has the id 987654. No actor has the id 987655.", Text(await History().GetWatchHistory(movieId: 987654, actorId: 987655)));
         Assert.Equal("Invalid arguments: to must not be before from. (arguments: to)", Text(await History().GetWatchHistory(from: "2026-12-02", to: "2026-12-01")));
         Assert.Equal("Invalid arguments: skip must be 0 or more. (arguments: skip)", Text(await History().GetWatchHistory(skip: -1)));
         Assert.Equal("Invalid arguments: take must be between 1 and 100. (arguments: take)", Text(await History().GetWatchHistory(take: 101)));

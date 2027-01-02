@@ -113,23 +113,20 @@ public sealed class McpMovieWriteTools(
     /// nothing.</summary>
     internal static string DeletedBefore(DateTime? deletedAt) => deletedAt is { } at ? $" It had been deleted on {McpSummary.Date(at)}." : "";
 
-    public const string GotWithoutFiles = "Javbuddy has no file of this movie, so a library rescan sets it back to wanted, unless it finds the movie's folder or can't read the library.";
-
     [McpServerTool(Name = "set_movie_status", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
-    [Description("Set a movie's status: got (owned) or wanted. A movie without files can be set to got, but a library rescan sets it back to wanted unless it finds the movie's folder or can't read the library; the result then has a warning. Returns the movie's compact state afterwards.")]
+    [Description("Set a movie's status: got (owned) or wanted. A library rescan goes by the files: it sets a movie without files back to wanted, unless it finds the movie's folder or can't read the library, and one with files back to got. The result then has a warning. Returns the movie's compact state afterwards.")]
     public async Task<CallToolResult> SetMovieStatus(
         [Description("The movie's id (id in movie results).")] int movieId,
         [Description("wanted or got.")] ApiMovieStatus status,
         CancellationToken ct = default)
     {
-        var outcome = await ApiMovieWriteOperations.SetStatusAsync(movieId, status, movies, details, ct);
+        var outcome = await ApiMovieWriteOperations.SetStatusWithWarningAsync(movieId, status, movies, details, ct);
         if (!outcome.IsSuccess)
         {
             return McpToolResults.Error(outcome.Error);
         }
-        var movie = outcome.Value;
-        var warning = movie is { Status: ApiMovieStatus.Got, Versions.Count: 0, StreamUrl: null } ? GotWithoutFiles : null;
+        var (movie, warning) = outcome.Value;
         return MovieState(
             McpMappers.ToMovieState(movie) with { Warning = warning },
             m => $"{NameOf(m)} is {ApiEnum.Name(m.Status)}.{(warning is null ? "" : $" {warning}")}");
@@ -346,7 +343,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "bulk_update_movies", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieBulkEditResponse))]
-    [Description("Apply one edit to up to 200 movies: status, favorite, tags to add (existing approved tags only) and tags to remove. Each part left out isn't changed. Returns a result per movie: changed, and addedTagIds and removedTagIds, the tags it really gave the movie and took off it. Sending addedTagIds as removeTagIds undoes the adding. Tags taken off can only be added again once approved, and then no longer pass down to the movie's clips.")]
+    [Description("Apply one edit to up to 200 movies: status, favorite, tags to add (existing approved tags only) and tags to remove. Each part left out isn't changed. Returns a result per movie: changed, and addedTagIds and removedTagIds, the tags it really gave the movie and took off it. A warning says that a library rescan would set the status back. Sending addedTagIds as removeTagIds undoes the adding. Tags taken off can only be added again once approved, and then no longer pass down to the movie's clips.")]
     public async Task<CallToolResult> BulkUpdateMovies(
         [Description("The movies' ids (1-200).")] int[] movieIds,
         [Description("wanted or got.")] ApiMovieStatus? status = null,
@@ -376,9 +373,11 @@ public sealed class McpMovieWriteTools(
     {
         var asAsked = response.Items.Count(i => i is { Success: true, Changed: false });
         var failed = response.Items.Count(i => !i.Success);
+        var warned = response.Items.Count(i => i.Warning is not null);
         return $"{response.Items.Count(i => i.Changed)} of {McpSummary.Count(response.Items.Count, "movie")} changed"
             + (asAsked > 0 ? $", {asAsked} already as asked" : "")
             + (failed > 0 ? $", {failed} with an error" : "")
+            + (warned > 0 ? $", {warned} with a warning" : "")
             + ".";
     }
 
@@ -389,7 +388,7 @@ public sealed class McpMovieWriteTools(
         [Description("The movie's id (id in movie results).")] int movieId,
         [Description("The version's id (fileId in get_movie's versions).")] int fileId,
         [Description("true makes this the primary version.")] bool? isPrimary = null,
-        [Description("A VR / 3D format (e.g. \"VR180 SBS\", \"3D SBS\"), or \"flat\" for flat video. Pinned so a rescan keeps it.")] string? vrType = null,
+        [Description("The VR / 3D format: VR180 SBS, VR180 TB, VR180, VR360 SBS, VR360 TB, VR360, Fisheye SBS, Fisheye TB, Fisheye, VR, 3D HSBS, 3D FSBS, 3D SBS, 3D HTAB, 3D FTAB, 3D TAB, 3D MVC or 3D, or flat for flat video. Pinned so a rescan keeps it.")] string? vrType = null,
         [Description("true goes back to the detected VR format (not with vrType).")] bool? detectVr = null,
         [Description("The content type: censored, uncensored or decensored.")] ApiContentType? contentType = null,
         CancellationToken ct = default)
@@ -422,7 +421,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "review_movie", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
-    [Description("One Cleanup review action on a movie: snooze, unsnooze, blacklist, unblacklist or reviewed. list_cleanup_queue lists the queue. All are reversible: snooze leaves it out of the Cleanup queue for 90 days or until unsnooze, blacklist until unblacklist, and reviewed stamps it reviewed now. Returns the movie's state, whose review shows the result.")]
+    [Description("One Cleanup review action on a movie: snooze, unsnooze, blacklist, unblacklist or reviewed. list_cleanup_queue lists the queue. snooze leaves it out of the Cleanup queue for 90 days or until unsnooze, and blacklist until unblacklist. reviewed stamps it reviewed now, which can't be undone. Returns the movie's state, whose review shows the result.")]
     public async Task<CallToolResult> ReviewMovie(
         [Description("The movie's id (id in movie results).")] int movieId,
         [Description("snooze, unsnooze, blacklist, unblacklist or reviewed.")] McpReviewAction action,

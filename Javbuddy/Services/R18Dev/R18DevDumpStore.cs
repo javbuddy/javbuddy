@@ -121,6 +121,10 @@ public interface IR18DevDumpStore
     /// <summary>Every r18.dev category with at least one release, by name, for the genre filter.</summary>
     Task<IReadOnlyList<R18DevCategoryOption>> GetCategoriesAsync(CancellationToken ct = default);
 
+    /// <summary>Every studio (maker) the studio filter finds at least one release for, by name. Reads the table of the makers,
+    /// which is small, and through an index only as many of a maker's releases as it takes to find one the browse shows.</summary>
+    Task<IReadOnlyList<string>> GetStudiosAsync(CancellationToken ct = default);
+
     /// <summary>The years of the oldest and newest release dates in the dump, or null when it has none.</summary>
     Task<(int Min, int Max)?> GetReleaseYearBoundsAsync(CancellationToken ct = default);
 

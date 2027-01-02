@@ -117,11 +117,26 @@ public static class MovieFlags
     /// adding a movie. Library Rescan decides the same from a folder's video files, before it has synced them.</summary>
     public static void MarkGotWithVideo(Movie movie)
     {
-        if (movie.LocalFileSizeBytes > 0 || movie.MediaVideoFileName is not null)
+        if (HasVideo(movie))
         {
             movie.Status = MovieStatus.Got;
         }
     }
+
+    private static bool HasVideo(Movie movie) => movie.LocalFileSizeBytes > 0 || movie.MediaVideoFileName is not null;
+
+    public const string GotWithoutFiles = "Javbuddy has no file of this movie, so a library rescan sets it back to wanted, unless it finds the movie's folder or can't read the library.";
+
+    public const string WantedWithFiles = "Javbuddy has a file of this movie, so a library rescan sets it back to got if the file is still there.";
+
+    /// <summary>Why the status the movie was just given won't last, as a rescan goes by the files
+    /// (<see cref="MarkGotWithVideo"/>); null when it will.</summary>
+    public static string? StatusWarning(Movie movie) => (movie.Status, HasVideo(movie)) switch
+    {
+        (MovieStatus.Got, false) => GotWithoutFiles,
+        (MovieStatus.Missing, true) => WantedWithFiles,
+        _ => null,
+    };
 
     /// <summary>Returns whether anything changed. Stamps <c>FavoritedAt</c> when the movie becomes a favorite and clears it
     /// when it stops being one; an unchanged flag keeps its stamp.</summary>

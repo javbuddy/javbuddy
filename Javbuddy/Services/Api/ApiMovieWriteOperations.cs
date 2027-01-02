@@ -141,11 +141,20 @@ public static class ApiMovieWriteOperations
 
     public static async Task<ApiOutcome<MovieDetail>> SetStatusAsync(int id, ApiMovieStatus? status, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
     {
+        var outcome = await SetStatusWithWarningAsync(id, status, movies, details, ct);
+        return outcome.IsSuccess ? ApiOutcome.Ok(outcome.Value.Movie) : outcome.Error;
+    }
+
+    /// <summary><see cref="SetStatusAsync"/>, with <see cref="MovieFlags.StatusWarning"/> for the movie afterwards.</summary>
+    public static async Task<ApiOutcome<(MovieDetail Movie, string? Warning)>> SetStatusWithWarningAsync(int id, ApiMovieStatus? status, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
+    {
         if (status is not { } value)
         {
             return ApiError.Invalid("status", $"status must be {string.Join(" or ", ApiEnum.Names<ApiMovieStatus>())}.");
         }
-        return await SetFlagAsync(id, () => movies.SetStatusAsync(id, ApiMappers.ToMovieStatus(value), ct), details, ct);
+        var movie = await SetFlagAsync(id, () => movies.SetStatusAsync(id, ApiMappers.ToMovieStatus(value), ct), details, ct);
+        if (!movie.IsSuccess) return movie.Error;
+        return ApiOutcome.Ok((await ApiMovieOperations.ToDetailAsync(movie.Value, null, details, ct), MovieFlags.StatusWarning(movie.Value)));
     }
 
     public static async Task<ApiOutcome<MovieDetail>> SetFavoriteAsync(int id, bool? isFavorite, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
@@ -154,12 +163,13 @@ public static class ApiMovieWriteOperations
         {
             return ApiError.FlagRequired();
         }
-        return await SetFlagAsync(id, () => movies.SetFavoriteAsync(id, value, ct), details, ct);
+        var movie = await SetFlagAsync(id, () => movies.SetFavoriteAsync(id, value, ct), details, ct);
+        return movie.IsSuccess ? ApiOutcome.Ok(await ApiMovieOperations.ToDetailAsync(movie.Value, null, details, ct)) : movie.Error;
     }
 
     /// <summary>Runs a status or favorite setter, which answers false for an unknown movie and, unlike the writes that
-    /// return a result, throws when every retry lost to another save.</summary>
-    private static async Task<ApiOutcome<MovieDetail>> SetFlagAsync(int id, Func<Task<bool>> set, IMovieDetailQueryService details, CancellationToken ct)
+    /// return a result, throws when every retry lost to another save. Answers the movie as read afterwards.</summary>
+    private static async Task<ApiOutcome<Movie>> SetFlagAsync(int id, Func<Task<bool>> set, IMovieDetailQueryService details, CancellationToken ct)
     {
         bool found;
         try
@@ -170,7 +180,7 @@ public static class ApiMovieWriteOperations
         {
             return ApiError.Conflict(OperationResult.ChangedElsewhereMessage);
         }
-        return found ? await ApiMovieOperations.GetDetailAsync(id, details, ct) : ApiError.MovieNotFound(id);
+        return found && await details.GetByIdAsync(id, ct) is { } movie ? ApiOutcome.Ok(movie) : ApiError.MovieNotFound(id);
     }
 
     /// <summary>Leaves the movie out of the Cleanup queue for good (<paramref name="value"/> true) or puts it back

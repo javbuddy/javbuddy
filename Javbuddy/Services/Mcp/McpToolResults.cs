@@ -72,17 +72,17 @@ public static class McpToolResults
         !outcome.IsSuccess ? Error(outcome.Error) : Ok(outcome.Value, summary(outcome.Value));
 
     /// <summary>A page as <see cref="Ok{T}"/>, summarized as "n of total movies"; <paramref name="what"/> is one item
-    /// ("movie").</summary>
-    public static CallToolResult FromPage<T>(ApiOutcome<Page<T>> outcome, string what) =>
-        From(outcome, page => PageSummary(page, what));
+    /// ("movie"). The <paramref name="note"/>, if any, is only in the summary.</summary>
+    public static CallToolResult FromPage<T>(ApiOutcome<Page<T>> outcome, string what, string? note = null) =>
+        From(outcome, page => McpSummary.WithNote(PageSummary(page, what), note));
 
-    /// <summary>The same as an <see cref="McpPage{T}"/>, with the note, if any, also at the end of the summary.</summary>
-    public static CallToolResult FromPage<T>(ApiOutcome<Page<T>> outcome, string what, string? watchHistoryNote) =>
+    /// <summary>The same as an <see cref="McpPage{T}"/>, with the note about the watch history, if any, in both.</summary>
+    public static CallToolResult FromWatchPage<T>(ApiOutcome<Page<T>> outcome, string what, string? watchHistoryNote, string? note = null) =>
         !outcome.IsSuccess
             ? Error(outcome.Error)
             : Ok(
                 new McpPage<T>(outcome.Value.Items, outcome.Value.Total, outcome.Value.Skip, outcome.Value.Take, watchHistoryNote),
-                McpSummary.WithNote(PageSummary(outcome.Value, what), watchHistoryNote));
+                McpSummary.WithNote(McpSummary.WithNote(PageSummary(outcome.Value, what), note), watchHistoryNote));
 
     private static string PageSummary<T>(Page<T> page, string what) => $"{page.Items.Count} of {McpSummary.Count(page.Total, what)} (from {page.Skip}).";
 

@@ -24,6 +24,10 @@ public interface IMovieDiscoveryService
     /// (<see cref="DbText.NoCase"/>); null or blank keeps them all.</summary>
     Task<DiscoveredCandidatePage> GetCandidatePageAsync(string? studio, int skip, int take, CancellationToken ct = default);
 
+    /// <summary>The names the studio filter of <see cref="GetCandidatePageAsync"/> finds something for: the studios of the
+    /// candidates awaiting a decision and their sources', each once.</summary>
+    Task<IReadOnlyList<string>> GetCandidateStudiosAsync(CancellationToken ct = default);
+
     /// <summary>One candidate, whatever its status, with its actress name(s) resolved against tracked Actors; null when
     /// there's no such candidate.</summary>
     Task<DiscoveredMovieCandidateView?> GetCandidateViewAsync(int candidateId, CancellationToken ct = default);
@@ -106,6 +110,20 @@ public sealed class MovieDiscoveryService(
         var total = await matching.CountAsync(ct);
         var candidates = await NewestFirst(matching).Skip(skip).Take(take).ToListAsync(ct);
         return new DiscoveredCandidatePage(await ToViewsAsync(db, candidates, ct), total);
+    }
+
+    public async Task<IReadOnlyList<string>> GetCandidateStudiosAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var names = await AwaitingDecision(db).Select(c => new { c.Studio, c.SourceName }).Distinct().ToListAsync(ct);
+        return
+        [
+            .. names.SelectMany(n => new[] { n.Studio, n.SourceName })
+                // The filter trims the studio it is given, so it can't find one stored with a space at either end.
+                .Where(n => !string.IsNullOrWhiteSpace(n) && n == n.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.OrdinalIgnoreCase),
+        ];
     }
 
     private static IQueryable<DiscoveredMovieCandidate> AwaitingDecision(AppDbContext db) =>

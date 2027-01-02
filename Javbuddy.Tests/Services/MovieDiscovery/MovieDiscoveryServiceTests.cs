@@ -586,6 +586,23 @@ public class MovieDiscoveryServiceTests
     }
 
     [Fact]
+    public async Task GetCandidateStudiosAsync_ListsWhatTheStudioFilterFinds()
+    {
+        using var factory = new TestDbContextFactory();
+        static DiscoveredMovieCandidate Of(int number, string studio, string source, DiscoveredMovieStatus status = DiscoveredMovieStatus.New) =>
+            new() { Code = $"STUDIO-{number}", Title = "T", Studio = studio, SourceName = source, Status = status };
+        await factory.AddRangeAsync(
+            Of(1, "Velvet Orbit", "Velvet"), Of(2, "Velvet Orbit", "Velvet"), Of(3, "NORTHLIGHT", "Northlight"), Of(4, "", "Sunfield"),
+            Of(5, "Decided", "Decided", DiscoveredMovieStatus.Dismissed), Of(6, " Spaced", "Sunfield "));
+        var service = TestServices.MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+
+        var studios = await service.GetCandidateStudiosAsync();
+
+        Assert.Equal(["Northlight", "Sunfield", "Velvet", "Velvet Orbit"], studios, StringComparer.OrdinalIgnoreCase);
+        foreach (var studio in studios) Assert.NotEqual(0, (await service.GetCandidatePageAsync(studio, 0, 1)).Total);
+    }
+
+    [Fact]
     public async Task GetCandidatePageAsync_ReadsTheActorsOnlyForAPageThatNamesOne()
     {
         var selects = new SelectCommandCounter();

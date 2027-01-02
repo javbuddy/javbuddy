@@ -64,6 +64,7 @@ public sealed class McpResolversTests
         var outcome = await McpResolvers.ResolveMovieAsync(null, "XYZ-1", matcher, details, default);
 
         Assert.Equal(ApiErrorKind.NotFound, outcome.Error!.Kind);
+        Assert.Equal("The library has no movie matching XYZ-1. search_library finds movies by title.", outcome.Error.Message);
     }
 
     [Theory]
@@ -241,12 +242,12 @@ public sealed class McpResolversTests
     [Fact]
     public async Task ResolveFilter_LooksUpNames_ATagAwaitingReviewIncluded()
     {
-        actors.GetByRouteNameAsync("Lena", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 7 });
+        actors.GetByRouteNameAsync("Lena", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 7, FirstName = "Lena" });
         tags.GetTagsAsync("Drama", TagSortOrder.NameAsc, Arg.Any<CancellationToken>()).Returns([TagItem(4, "Drama", needsReview: true)]);
 
         var outcome = await McpResolvers.ResolveFilterAsync(null, "Lena", null, "Drama", actors, tags, default);
 
-        Assert.Equal(new ResolvedFilter(7, 4), outcome.Value);
+        Assert.Equal(new ResolvedFilter(7, 4, "The actor is Lena (id 7)."), outcome.Value);
     }
 
     [Fact]

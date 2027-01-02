@@ -311,7 +311,9 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
         }
         var second = Structured(await MissingAsync(("actorName", "Catvan"), ("skip", 1), ("take", 1)));
         Assert.Equal("CATV-001", Assert.Single(second.GetProperty("items").EnumerateArray()).GetProperty("code").GetString());
-        Assert.Equal("0 of 0 missing releases (from 0).", Text(await MissingAsync(("actorName", "Catempty Nothing"))));
+        Assert.StartsWith("0 of 0 missing releases (from 0). The actor is Catempty Nothing (id ", Text(await MissingAsync(("actorName", "Catempty Nothing"))));
+        Assert.Equal($"2 of 2 missing releases (from 0). The actor is Catalog Vantell (id {actorId}).", Text(await MissingAsync(("actorName", "Catvan"))));
+        Assert.Equal("2 of 2 missing releases (from 0).", Text(await MissingAsync(("actorId", actorId))));
 
         foreach (var name in new[] { "Cattwin", "Catnobody" })
         {
