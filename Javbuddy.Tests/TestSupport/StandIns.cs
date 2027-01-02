@@ -143,6 +143,8 @@ public sealed class NullSortEditorLookup : ISortEditorLookupService
             .Select(n => new GenreResolution(n, n, false))
             .ToList());
 
+    public Task<string?> RefuseGenreAsync(string genre, CancellationToken ct = default) => Task.FromResult(TagNames.RefuseGenre(genre));
+
     public Task<IReadOnlyList<string>> GetTopTagsAsync(int count, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<string>>([]);
 }

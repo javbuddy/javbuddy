@@ -72,7 +72,8 @@ public static class ApiTagOperations
         await tags.GetTagItemAsync(id, ct) is { } item ? ApiOutcome.Ok(ApiMappers.ToTagItem(item)) : ApiError.TagNotFound(id);
 
     /// <summary>Adds an approved tag; with <paramref name="parentTagId"/>, as a subtag of that approved top-level
-    /// tag. A parent id that names no tag /tags lists is not found; an unapproved parent or a subtag is refused.</summary>
+    /// tag. A parent id that names no tag /tags lists is not found; an unapproved parent or a subtag is refused. The tag,
+    /// with <see cref="TagItem.IgnoreLifted"/> and <see cref="TagItem.Warning"/>.</summary>
     public static async Task<ApiOutcome<TagItem>> CreateAsync(string? name, int? parentTagId, ITagService tags, CancellationToken ct)
     {
         if (ApiMappers.ValidateTagName(name) is { } nameError)
@@ -88,14 +89,16 @@ public static class ApiTagOperations
         {
             return Refused(result);
         }
-        return await GetItemAsync(tag.Id, tags, ct);
+        return await tags.GetTagItemAsync(tag.Id, ct) is { } item
+            ? ApiOutcome.Ok(ApiMappers.ToTagItem(item) with { IgnoreLifted = result.IgnoreLifted ? true : null, Warning = result.Warning })
+            : ApiError.TagNotFound(tag.Id);
     }
 
     /// <summary>Applies a PATCH /tags/{id} body (<see cref="TagPatch"/>) to <paramref name="current"/>, which the caller
     /// has already found: only the parts sent change. An unknown parent id is not found, and nothing changes.</summary>
     public static async Task<ApiOutcome<TagItem>> PatchAsync(TagListItem current, JsonElement body, ITagService tags, CancellationToken ct)
     {
-        if (!ApiMappers.TryReadTagPatch(body, out var edit, out var errors))
+        if (!ApiMappers.TryReadTagPatch(body, current.Name, out var edit, out var errors))
         {
             return ApiError.Invalid(errors);
         }

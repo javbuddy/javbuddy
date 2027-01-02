@@ -100,8 +100,9 @@
     [Parameter]
     public EventCallback OnClose { get; set; }
 
+    /// <summary>Raised with the result of the create, which has the tag.</summary>
     [Parameter]
-    public EventCallback<Tag> OnCreated { get; set; }
+    public EventCallback<TagOperationResult> OnCreated { get; set; }
 
     [Parameter]
     public int? DefaultParentTagId { get; set; }
@@ -230,13 +231,12 @@
 
         if (result!.Success && result.Tag is not null)
         {
-            var createdTag = result.Tag;
             tagName = "";
             selectedParent = null;
             selectedParentId = null;
             parentSearchQuery = "";
             errorMessage = null;
-            await OnCreated.InvokeAsync(createdTag);
+            await OnCreated.InvokeAsync(result);
         }
         else
         {

@@ -3,6 +3,7 @@ using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Torrents.SortWizard;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Torrents;
@@ -113,5 +114,31 @@ public class SortEditorLookupServiceTests
         ]);
 
         Assert.All(matches, Assert.Null);
+    }
+
+    [Fact]
+    public async Task RefuseGenreAsync_LetsPartsThatAreTagsAlreadyThrough_AndTheImportReusesThem()
+    {
+        using var factory = new TestDbContextFactory();
+        var play = new Tag { Name = "Play" };
+        await factory.AddRangeAsync(play, new Tag { Name = "A › B", ParentTag = play }, new Tag { Name = "Old##Name" });
+        await factory.AddRangeAsync(
+            new IgnoredTag { Value = "Ignored › Name", MatchMode = TagMatchMode.CaseInsensitive },
+            new TagReplacementRule { SourceValue = "Replaced › Name", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = play.Id });
+        var lookup = Create(factory);
+
+        string[] fine = ["Cosplay", "Play##Radio", "Play##a › b", "A › B", "Old##Name", "Ignored › Name", "Replaced › Name"];
+        foreach (var genre in fine) Assert.Null(await lookup.RefuseGenreAsync(genre));
+        // An ignored or replaced name is that only as a whole: here the import would create a tag with it.
+        string[] refused = ["Play##C › D", "C › D##A › B", "Play##Ignored › Name", "Play##Replaced › Name"];
+        foreach (var genre in refused) Assert.Equal(TagNames.RefuseGenre(genre), await lookup.RefuseGenreAsync(genre));
+
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = new Movie { Code = "ABC-814" };
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync();
+        await TagNormalization.ApplyToMovieAsync(db, movie, await TagNormalization.NormalizeRawValuesAsync(db, ["Play##A › B"]));
+        Assert.Equal("Play##A › B", movie.MetaGenres);
+        Assert.Equal(3, await db.Tags.CountAsync());
     }
 }

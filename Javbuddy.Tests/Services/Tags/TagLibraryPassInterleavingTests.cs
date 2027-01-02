@@ -38,9 +38,9 @@ public sealed class TagLibraryPassInterleavingTests
         ["make a tag an actor tag"] = (l => Ok(TestServices.ActorTagService(l.Factory).SetIsActorTagAsync(l.Tag("Drama"), true)), 6, "Comedy, Drama, Fresh, New, Play, Solo"),
         ["ignore a tag"] = (l => Ok(l.Tags.IgnoreAsync(l.Tag("Drama"))), 6, "Comedy, Fresh, New, Play, Solo"),
         ["ignore many"] = (l => l.Tags.IgnoreManyAsync([l.Tag("Drama"), l.Tag("Solo")]), 6, "Comedy, Fresh, New, Play"),
-        // The rule services don't take the lock, so these take it for them.
-        ["add to the ignore list"] = (l => l.LockedAsync(() => l.Rules.AddIgnoredTagAsync("Drama", TagMatchMode.CaseInsensitive)), 6, "Comedy, Drama, Fresh, New, Play, Solo"),
-        ["take off the ignore list"] = (l => l.LockedAsync(async () => await l.Rules.RemoveIgnoredTagAsync((await l.Rules.GetIgnoredTagsAsync()).Single().Id)), 6, "Comedy, Drama, Fresh, Junk, New, Play, Solo"),
+        ["add to the ignore list"] = (l => l.Rules.AddIgnoredTagAsync("Drama", TagMatchMode.CaseInsensitive), 6, "Comedy, Drama, Fresh, New, Play, Solo"),
+        ["take off the ignore list"] = (l => l.Rules.RemoveIgnoredTagAsync(l.IgnoredId), 6, "Comedy, Drama, Fresh, Junk, New, Play, Solo"),
+        // The edits of a rule don't take the lock, so these take it for them.
         ["add a rule"] = (l => l.LockedAsync(() => l.Rules.AddReplacementRuleAsync("Drama", TagMatchMode.CaseInsensitive, l.Tag("Comedy"))), 6, "Comedy, Drama, Fresh, New, Play, Solo"),
         ["delete a rule"] = (l => l.LockedAsync(async () => await l.Rules.DeleteReplacementRuleAsync((await l.Rules.GetReplacementRulesAsync()).Single().Id)), 6, "Comedy, Drama, Fresh, New, Old, Play, Solo"),
         ["add a movie"] = (l => l.LockedAsync(() => l.SaveAsync(db => db.Movies.Add(new Movie { Code = "NEW-001", MetaGenres = "Drama, Old" }))), 7, "Comedy, Drama, Fresh, New, Play, Solo"),
@@ -359,6 +359,7 @@ public sealed class TagLibraryPassInterleavingTests
         public TagService Tags => TestServices.TagService(Factory, Substitute.For<INfoSyncService>());
         public TagRuleService Rules => TestServices.TagRuleService(Factory);
         public bool AllHooksRan => hooks.AllRan;
+        public int IgnoredId { get; private set; }
 
         // As seeded, so an edit names a tag the same way before and after the pass.
         public int Tag(string name) => tagIds[name];
@@ -375,7 +376,8 @@ public sealed class TagLibraryPassInterleavingTests
             db.Tags.AddRange(tags.Values);
             await db.SaveChangesAsync();
             db.TagReplacementRules.Add(new TagReplacementRule { SourceValue = "Old", TargetTagId = tags["New"].Id });
-            db.IgnoredTags.Add(new IgnoredTag { Value = "Junk" });
+            var ignored = new IgnoredTag { Value = "Junk" };
+            db.IgnoredTags.Add(ignored);
             for (var i = 1; i <= MovieCount; i++)
             {
                 var movie = new Movie { Code = $"MOV-{i}", MediaDurationSeconds = 900, MetaGenres = i == MovieCount ? "Fresh" : "Drama, Junk, Old, Play##Solo" };
@@ -403,6 +405,7 @@ public sealed class TagLibraryPassInterleavingTests
             await db.SaveChangesAsync();
             await db.Movies.ExecuteUpdateAsync(s => s.SetProperty(m => m.ClipActorsStale, false));
             library.tagIds = tags.ToDictionary(t => t.Key, t => t.Value.Id);
+            library.IgnoredId = ignored.Id;
             return library;
         }
 

@@ -532,4 +532,70 @@ public class TagNormalizationTests
         Assert.False(resolved[2].IsRenamed);
         Assert.Equal(new GenreResolution("BrandNew", "BrandNew", false), resolved[3]);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnImportedName_HasItsLineBreaksAndControlCharactersTurnedIntoSpaces(bool inASession)
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new Tag { Name = "Big Hats" });
+        await factory.AddAsync(new IgnoredTag { Value = "On Sale", MatchMode = TagMatchMode.CaseInsensitive });
+        string[] genres = ["Big\r\n      Hats", "On\nSale", "Slow\u0007Motion", "Play\n##\tRadio\nSilk", "Out › Doors", "\u0001"];
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = new Movie { Code = "ABC-814", MetaGenres = string.Join(", ", genres) };
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync();
+
+        if (inASession)
+        {
+            using var session = await TagNormalization.TagNormalizationSession.StartAsync(db);
+            await session.ApplyAsync(movie, genres);
+            await session.SaveAsync();
+        }
+        else
+        {
+            await TagNormalization.ApplyToMovieAsync(db, movie, genres);
+        }
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal("Big Hats, Out › Doors, Play##Radio Silk, Slow Motion", (await verifyDb.Movies.SingleAsync()).MetaGenres);
+        Assert.Equal(["Big Hats", "Out › Doors", "Play", "Radio Silk", "Slow Motion"],
+            (await verifyDb.Tags.Select(t => t.Name).ToListAsync()).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnImportedNameThatATagOrRuleHasAsItIs_IsLeftAlone()
+    {
+        using var factory = new TestDbContextFactory();
+        var target = new Tag { Name = "Solo" };
+        await factory.AddRangeAsync(target, new Tag { Name = "Slow\nMotion" }, new Tag { Name = "Radio\nSilk", ParentTag = new Tag { Name = "Play" } });
+        await factory.AddRangeAsync(
+            new TagReplacementRule { SourceValue = "Solo\nWork", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = target.Id },
+            new IgnoredTag { Value = "On\nSale", MatchMode = TagMatchMode.CaseInsensitive });
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = new Movie { Code = "ABC-814" };
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync();
+
+        // The second time from the stored genres, as the library pass does.
+        await TagNormalization.ApplyToMovieAsync(db, movie, ["Slow\nMotion", "Play##Radio\nSilk", "Solo\nWork", "On\nSale"]);
+        await TagNormalization.ApplyToMovieAsync(db, movie);
+
+        Assert.Equal("Play##Radio\nSilk, Slow\nMotion, Solo", movie.MetaGenres);
+        Assert.Equal(4, await db.Tags.CountAsync());
+    }
+
+    [Fact]
+    public async Task ResolveRawValuesAsync_KeepsTheRawValue_OfANameItCleans()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var db = await factory.CreateDbContextAsync();
+
+        var resolved = await TagNormalization.ResolveRawValuesAsync(db, ["Big\nHats", "\u0001"]);
+
+        var genre = Assert.Single(resolved);
+        Assert.Equal(new GenreResolution("Big\nHats", "Big Hats", false), genre);
+        Assert.True(genre.IsRenamed);
+    }
 }

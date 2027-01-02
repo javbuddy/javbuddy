@@ -349,11 +349,12 @@
 
     private void CloseCreateTagModal() => showCreateModal = false;
 
-    private Task OnTagCreatedAsync(Tag tag) => State.RunAsync(async () =>
+    private Task OnTagCreatedAsync(TagOperationResult created) => State.RunAsync(async () =>
     {
         CloseCreateTagModal();
-        State.SetStatus($"Tag \"{tag.Name}\" created.", false);
+        State.SetStatus($"Tag \"{created.Tag!.Name}\" created.{TagOperationResult.CreatedNotes(created.IgnoreLifted, created.Warning)}", false);
         await State.RefreshAllTagsAsync();
+        if (created.IgnoreLifted) await State.LoadIgnoredAsync();
     }, "Could not reload the tags");
 
     private void OpenParentModal(TagListItem tag)

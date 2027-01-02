@@ -3,6 +3,7 @@ using System.Text.Json;
 using Javbuddy.Models;
 using Javbuddy.Services.ActorEnrichment;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Tags;
 
 namespace Javbuddy.Services.Api;
 
@@ -125,7 +126,7 @@ public static partial class ApiMappers
     /// <summary>Reads a PATCH /tags/{id} body (see <see cref="TagPatch"/>). False, with <paramref name="errors"/> keyed
     /// by field, for a body that asks nothing, an unknown field, a blank or over-long name, or a value of the wrong
     /// type.</summary>
-    public static bool TryReadTagPatch(JsonElement body, out TagEdit edit, out Dictionary<string, string[]> errors)
+    public static bool TryReadTagPatch(JsonElement body, string currentName, out TagEdit edit, out Dictionary<string, string[]> errors)
     {
         errors = [];
         edit = new TagEdit(false, null, false, null);
@@ -138,7 +139,7 @@ public static partial class ApiMappers
             switch (name.ToLowerInvariant())
             {
                 case "name":
-                    if (ValidateTagName(value.ValueKind == JsonValueKind.String ? value.GetString() : null) is { } nameError) errors[name] = [nameError];
+                    if (ValidateTagName(value.ValueKind == JsonValueKind.String ? value.GetString() : null, currentName) is { } nameError) errors[name] = [nameError];
                     else edit = edit with { SetName = true, Name = value.GetString()!.Trim() };
                     break;
                 case "parenttagid":
@@ -154,11 +155,13 @@ public static partial class ApiMappers
         return errors.Count == 0;
     }
 
-    /// <summary>Null for a usable tag name, else why it isn't one.</summary>
-    public static string? ValidateTagName(string? name) =>
+    /// <summary>Null for a usable tag name, else why it isn't one. The name the tag already has
+    /// (<paramref name="currentName"/>) is always usable.</summary>
+    public static string? ValidateTagName(string? name, string? currentName = null) =>
         string.IsNullOrWhiteSpace(name) ? "name is required; it can't be cleared."
         : name.Trim().Length > MaxNameLength ? $"name can be at most {MaxNameLength} characters."
-        : null;
+        : name.Trim() == currentName ? null
+        : TagNames.Refuse(name.Trim(), "send the parent's id as parentTagId");
 
     private static bool ReadName(JsonElement value, string name, Dictionary<string, string[]> errors, out string? text)
     {

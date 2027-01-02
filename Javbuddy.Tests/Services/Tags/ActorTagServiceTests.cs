@@ -299,4 +299,20 @@ public sealed class ActorTagServiceTests : IDisposable
         Assert.Equal(1, Assert.Single(await service.GetCountedActorTagsAsync("scene")).UseCount);
         Assert.All(await service.GetActorTagsAsync(), tag => Assert.Null(tag.UseCount));
     }
+
+    [Fact]
+    public async Task Create_FollowsTheRulesForNames_AndLiftsAnIgnoreEntry()
+    {
+        await SeedAsync();
+        await factory.AddAsync(new IgnoredTag { Value = "tall", MatchMode = TagMatchMode.CaseInsensitive });
+
+        Assert.Equal(TagNames.Refuse("Hair##Long"), (await service.CreateActorTagAsync("Hair##Long")).ErrorMessage);
+        Assert.Equal(TagNames.Refuse("Hair › Long"), (await tagService.RenameAsync(blondeId, "Hair › Long")).ErrorMessage);
+        var created = await service.CreateActorTagAsync("Tall");
+
+        Assert.Equal((true, true, null), (created.Success, created.IgnoreLifted, created.Warning));
+        // While it was ignored, this pass deleted the tag as long as no actor had it.
+        await TestServices.TagRuleService(factory).StripIgnoredTagsFromLibraryAsync();
+        Assert.Equal(["Blonde", "Tall"], (await service.GetActorTagsAsync()).Select(t => t.Name));
+    }
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Xml.Linq;
 using Javbuddy.Models;
+using Javbuddy.Services.Tags;
 
 namespace Javbuddy.Services.Nfo;
 
@@ -179,8 +180,7 @@ public static class NfoFieldSync
             return true;
         }
 
-        var currentGenres = genreElements.Select(e => e.Value.Trim()).Where(v => v.Length > 0).ToList();
-        if (new HashSet<string>(currentGenres, StringComparer.OrdinalIgnoreCase).SetEquals(canonicalGenres))
+        if (TagNames.AreSameGenres(canonicalGenres, genreElements.Select(e => e.Value.Trim())))
         {
             return false;
         }

@@ -130,10 +130,10 @@ public class ApiActorWriteMappersTests
     [Fact]
     public void TryReadTagPatch_ReadsTheNameAndTheParent_NullParentMakesItTopLevel()
     {
-        Assert.True(ApiMappers.TryReadTagPatch(Json("""{"name":" Big Tits ","parentTagId":12}"""), out var edit, out _));
-        Assert.Equal(new TagEdit(true, "Big Tits", true, 12), edit);
+        Assert.True(ApiMappers.TryReadTagPatch(Json("""{"name":" Big Hats ","parentTagId":12}"""), "Drama", out var edit, out _));
+        Assert.Equal(new TagEdit(true, "Big Hats", true, 12), edit);
 
-        Assert.True(ApiMappers.TryReadTagPatch(Json("""{"parentTagId":null}"""), out edit, out _));
+        Assert.True(ApiMappers.TryReadTagPatch(Json("""{"parentTagId":null}"""), "Drama", out edit, out _));
         Assert.Equal(new TagEdit(false, null, true, null), edit);
     }
 
@@ -146,7 +146,7 @@ public class ApiActorWriteMappersTests
     [InlineData("""{"needsReview":false}""", "needsReview")]
     public void TryReadTagPatch_RefusesWhatItCantApply(string json, string field)
     {
-        Assert.False(ApiMappers.TryReadTagPatch(Json(json), out _, out var errors));
+        Assert.False(ApiMappers.TryReadTagPatch(Json(json), "Drama", out _, out var errors));
         Assert.True(errors.ContainsKey(field), string.Join(", ", errors.Keys));
     }
 
@@ -157,5 +157,14 @@ public class ApiActorWriteMappersTests
         Assert.NotNull(ApiMappers.ValidateTagName(null));
         Assert.NotNull(ApiMappers.ValidateTagName(" "));
         Assert.NotNull(ApiMappers.ValidateTagName(new string('x', 201)));
+    }
+
+    [Fact]
+    public void ValidateTagName_RefusesASeparator_PointingToParentTagId_UnlessTheTagHasTheNameAlready()
+    {
+        Assert.Equal("A tag's name can't contain \"##\", which stands between a parent tag and its subtag. To make a subtag, send the parent's id as parentTagId.",
+            ApiMappers.ValidateTagName("Play##Radio"));
+        Assert.NotNull(ApiMappers.ValidateTagName("Play##Radio", "Play"));
+        Assert.Null(ApiMappers.ValidateTagName(" Play##Radio ", "Play##Radio"));
     }
 }

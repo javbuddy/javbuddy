@@ -5212,6 +5212,12 @@
             "format": "int32",
             "type": "integer"
           },
+          "ignoreLifted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "label": {
             "type": "string"
           },
@@ -5245,6 +5251,12 @@
           "subtagCount": {
             "format": "int32",
             "type": "integer"
+          },
+          "warning": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [

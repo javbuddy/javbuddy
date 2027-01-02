@@ -107,18 +107,18 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 
     [McpServerTool(Name = "create_tag", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagItem))]
-    [Description("Add a tag, approved; with parentTagId, as a subtag of an approved top-level tag. A name another tag has is refused, naming that tag's id. Returns the tag.")]
+    [Description("Add a tag, approved; with parentTagId, as a subtag of an approved top-level tag. A name another tag has is refused, naming that tag's id, and so is a name with ##, ›, a line break or a control character. If the name was on the ignore list, it is taken off it, so that metadata adds the tag again: the result then has ignoreLifted. Returns the tag, with a warning when metadata still won't add it.")]
     public async Task<CallToolResult> CreateTag(
-        [Description("The tag's name.")] string name,
+        [Description("The tag's name, without its parent's.")] string name,
         [Description("The parent tag's id, to make it a subtag.")] int? parentTagId = null,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiTagOperations.CreateAsync(name, parentTagId, tags, ct),
-            t => $"Created {TagSummary(t)}");
+            t => $"Created {TagSummary(t)}{TagOperationResult.CreatedNotes(t.IgnoreLifted ?? false, t.Warning)}");
 
     [McpServerTool(Name = "update_tag", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagItem))]
-    [Description("Rename a tag or change its parent. Only what's given changes. Renaming also approves the tag. The movies carrying it get their genres updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always. A name another tag has is refused. Returns the tag afterwards.")]
+    [Description("Rename a tag or change its parent. Only what's given changes. Renaming also approves the tag. The movies carrying it get their genres updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always. A name another tag has is refused, and so is a new name with ##, ›, a line break or a control character. Returns the tag afterwards.")]
     public async Task<CallToolResult> UpdateTag(
         [Description("The tag's id (id in list_tags).")] int tagId,
         [Description("The new name (can't be cleared).")] string? name = null,

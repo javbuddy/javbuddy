@@ -94,7 +94,80 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         Assert.Equal("Tagparent404 Kept", (await ReadAsync(tag.Id)).Name);
     }
 
+    [Theory]
+    [InlineData("Tagname##Sub", "\"##\"", "parentTagId")]
+    [InlineData("Tagname › Sub", "\"›\"", "parentTagId")]
+    [InlineData("Tagname\\nSub", "a line break", "")]
+    [InlineData("Tagname\\u0007Sub", "a control character (U+0007)", "")]
+    public async Task CreateAndPatch_ANameWithASeparatorOrControlCharacter_Is400_NamingTheCharacter(string jsonName, string character, string hint)
+    {
+        var parent = await SeedAsync(new Tag { Name = "Tagname Parent " + Guid.NewGuid().ToString("N")[..6] });
+        var tag = await SeedAsync(new Tag { Name = "Tagname Kept " + Guid.NewGuid().ToString("N")[..6] });
+        var client = factory.CreateApiClient();
+
+        var created = await (await client.PostAsync("/api/v1/tags", Body($$"""{"name":"{{jsonName}}"}"""))).ProblemAsync(HttpStatusCode.BadRequest);
+        var patched = await (await client.PatchAsync($"/api/v1/tags/{tag.Id}", Body($$"""{"name":"{{jsonName}}","parentTagId":{{parent.Id}}}"""))).ProblemAsync(HttpStatusCode.BadRequest);
+
+        Assert.All([created, patched], problem =>
+        {
+            var message = problem.GetProperty("errors").GetProperty("name")[0].GetString()!;
+            Assert.StartsWith($"A tag's name can't contain {character}", message);
+            Assert.Contains(hint, message);
+            Assert.DoesNotContain(message, char.IsControl);
+        });
+        var kept = await ReadAsync(tag.Id);
+        Assert.Equal((tag.Name, null), (kept.Name, kept.ParentTagId));
+    }
+
+    [Fact]
+    public async Task Create_AnIgnoredName_LiftsTheIgnore_AndSaysSo_OnlyInThatAnswer()
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.IgnoredTags.Add(new IgnoredTag { Value = "tagignore back", MatchMode = TagMatchMode.CaseInsensitive });
+            await db.SaveChangesAsync();
+        }
+        var client = factory.CreateApiClient();
+
+        var created = await (await client.PostAsync("/api/v1/tags", Body("""{"name":"Tagignore Back"}"""))).JsonAsync(HttpStatusCode.Created);
+        var other = await (await client.PostAsync("/api/v1/tags", Body("""{"name":"Tagignore Other"}"""))).JsonAsync(HttpStatusCode.Created);
+        var read = await (await client.GetAsync($"/api/v1/tags/{created.GetProperty("id").GetInt32()}")).JsonAsync();
+
+        Assert.True(created.GetProperty("ignoreLifted").GetBoolean());
+        Assert.False(created.TryGetProperty("warning", out _));
+        Assert.All([other, read], tag => Assert.False(tag.TryGetProperty("ignoreLifted", out _)));
+        Assert.False(await QueryAsync(db => db.IgnoredTags.AnyAsync(i => i.Value == "tagignore back")));
+    }
+
+    [Fact]
+    public async Task Create_ANameAReplacementRuleTurnsIntoAnotherTag_HasAWarning()
+    {
+        var target = await SeedAsync(new Tag { Name = "Tagwarning Target" });
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.TagReplacementRules.Add(new TagReplacementRule { SourceValue = "Tagwarning Source", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = target.Id });
+            await db.SaveChangesAsync();
+        }
+
+        var created = await (await factory.CreateApiClient().PostAsync("/api/v1/tags", Body("""{"name":"Tagwarning Source"}"""))).JsonAsync(HttpStatusCode.Created);
+
+        Assert.StartsWith("Metadata won't add this tag:", created.GetProperty("warning").GetString());
+    }
+
     // ---- PATCH /tags/{id} ----
+
+    [Fact]
+    public async Task Patch_ATagWithASeparatorInItsName_CanBeMoved_WithThatNameSentAlong()
+    {
+        var parent = await SeedAsync(new Tag { Name = "Tagmove Parent" });
+        var tag = await SeedAsync(new Tag { Name = "Tagmove##Odd" });
+
+        var moved = await (await factory.CreateApiClient().PatchAsync($"/api/v1/tags/{tag.Id}", Body($$"""{"name":"Tagmove##Odd","parentTagId":{{parent.Id}}}"""))).JsonAsync();
+
+        Assert.Equal(("Tagmove##Odd", parent.Id), (moved.GetProperty("name").GetString(), moved.GetProperty("parentTagId").GetInt32()));
+    }
 
     [Fact]
     public async Task Patch_RenamesAndApproves_ThenSetsAndClearsTheParent()

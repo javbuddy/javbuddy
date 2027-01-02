@@ -354,6 +354,32 @@ public class MovieTagsTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void CreatingAnIgnoredTag_SaysThatTheIgnoreIsLifted_AndUpdatesTheRail()
+    {
+        var rules = Substitute.For<ITagRuleService>();
+        var tagService = RegisterServices([Item(1, "Solo")], rules);
+        rules.GetIgnoredTagsAsync(Arg.Any<CancellationToken>()).Returns([new IgnoredTagItem(1, "Cosplay", TagMatchMode.CaseInsensitive, Day)]);
+        JSInterop.AllowModalShell();
+        tagService.CreateTagAsync("Cosplay", Arg.Any<CancellationToken>())
+            .Returns(TagOperationResult.Ok(new Tag { Id = 2, Name = "Cosplay" }) with { IgnoreLifted = true, Warning = "Metadata won't add this tag: a rule." });
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+        string IgnoredCount() => cut.FindAll(".tags-rail-item").Single(b => b.TextContent.Contains("Ignored")).QuerySelector(".tags-rail-count")!.TextContent;
+        Assert.Equal("1", IgnoredCount());
+
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Create Tag").Click();
+        cut.Find("#new-tag-name").Input("Cosplay");
+        rules.GetIgnoredTagsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Create").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal("Tag \"Cosplay\" created. Its name was on the ignore list and has been taken off it. Metadata won't add this tag: a rule.", cut.Find(".alert-success").TextContent);
+            Assert.Equal("0", IgnoredCount());
+        });
+    }
+
+    [Fact]
     public void SwitchingPanels_KeepsWhatWasTypedInThem_ButClearsTheSelection()
     {
         RegisterServices([Item(1, "Solo"), Item(2, "Cosplay")]);

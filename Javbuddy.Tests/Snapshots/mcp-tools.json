@@ -2174,6 +2174,13 @@
           "id": {
             "type": "integer"
           },
+          "ignoreLifted": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "label": {
             "type": "string"
           },
@@ -2203,6 +2210,13 @@
           },
           "subtagCount": {
             "type": "integer"
+          },
+          "warning": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -5609,6 +5623,13 @@
                 "id": {
                   "type": "integer"
                 },
+                "ignoreLifted": {
+                  "default": null,
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
                 "label": {
                   "type": "string"
                 },
@@ -5638,6 +5659,13 @@
                 },
                 "subtagCount": {
                   "type": "integer"
+                },
+                "warning": {
+                  "default": null,
+                  "type": [
+                    "null",
+                    "string"
+                  ]
                 }
               },
               "required": [
@@ -9108,6 +9136,13 @@
           "id": {
             "type": "integer"
           },
+          "ignoreLifted": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "label": {
             "type": "string"
           },
@@ -9137,6 +9172,13 @@
           },
           "subtagCount": {
             "type": "integer"
+          },
+          "warning": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
