@@ -130,7 +130,7 @@ public sealed class FlareSolverrClient(IHttpClientFactory httpClientFactory, IDb
                 var body = await ReadBodyAsync(response, token);
                 return string.Equals(body?.Status, "ok", StringComparison.OrdinalIgnoreCase)
                     ? new ConnectionTestResult(true, "Connected to the challenge solver.", body!.Version)
-                    : new ConnectionTestResult(false, "The address answered, but not like a FlareSolverr-compatible /v1 API.");
+                    : new ConnectionTestResult(false, "The address answered, but not like the v1 API of a FlareSolverr-compatible solver.");
             },
             message => new ConnectionTestResult(false, message),
             ct);

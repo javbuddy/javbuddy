@@ -45,11 +45,12 @@ public static class McpResolvers
 
     /// <summary>Exactly one of <paramref name="id"/> and <paramref name="name"/>. A name is the actor's display name
     /// or, when nobody has it as that, an alias (any ASCII case); failing that, a name
-    /// search with exactly one hit. Several hits are an error listing them, so the caller can pick an id.</summary>
-    public static async Task<ApiOutcome<Actor>> ResolveActorAsync(int? id, string? name, IActorService actors, CancellationToken ct)
+    /// search with exactly one hit. Several hits are an error listing them, so the caller can pick an id.
+    /// <paramref name="nameArgument"/> is what the tool calls <paramref name="name"/>, for the errors.</summary>
+    public static async Task<ApiOutcome<Actor>> ResolveActorAsync(int? id, string? name, string nameArgument, IActorService actors, CancellationToken ct)
     {
         var hasName = !string.IsNullOrWhiteSpace(name);
-        if (CheckOneSent(id is not null, hasName, "actorId", "the actor's name") is { } problem)
+        if (CheckOneSent(id is not null, hasName, "actorId", nameArgument) is { } problem)
         {
             return problem;
         }
@@ -73,17 +74,18 @@ public static class McpResolvers
             default:
                 var listed = string.Join(", ", hits.Take(MaxListedCandidates).Select(h => $"{h.DisplayName} (id {h.Id})"));
                 var more = hits.Count > MaxListedCandidates ? $", and {hits.Count - MaxListedCandidates} more" : "";
-                return ApiError.Invalid("name", $"\"{trimmed}\" matches several actors: {listed}{more}. Pass the actor's id instead.");
+                return ApiError.Invalid(nameArgument, $"\"{trimmed}\" matches several actors: {listed}{more}. Send the right one's id as actorId instead.");
         }
     }
 
     /// <summary>Exactly one of <paramref name="id"/> and <paramref name="name"/>, as a tag (not an actor tag). A name
     /// matches a tag's name, or a subtag's "Parent › Name" or "Parent##Name", ignoring case. With
-    /// <paramref name="approvedOnly"/>, a tag still awaiting review is refused. No tag is ever created.</summary>
+    /// <paramref name="approvedOnly"/>, a tag still awaiting review is refused. No tag is ever created. The name's
+    /// argument is tagName in every tool that has one.</summary>
     public static async Task<ApiOutcome<TagListItem>> ResolveTagAsync(int? id, string? name, bool approvedOnly, ITagService tags, CancellationToken ct)
     {
         var hasName = !string.IsNullOrWhiteSpace(name);
-        if (CheckOneSent(id is not null, hasName, "tagId", "the tag's name") is { } problem)
+        if (CheckOneSent(id is not null, hasName, "tagId", "tagName") is { } problem)
         {
             return problem;
         }
@@ -94,7 +96,7 @@ public static class McpResolvers
             tag = await tags.GetTagItemAsync(tagId, ct);
             if (tag is null)
             {
-                return ApiError.TagNotFound(tagId);
+                return await CheckNoActorTagAsync([tagId], tags, ct) ?? ApiError.TagNotFound(tagId);
             }
         }
         else
@@ -120,7 +122,7 @@ public static class McpResolvers
     {
         if (!string.IsNullOrWhiteSpace(actorName))
         {
-            var actor = await ResolveActorAsync(actorId, actorName, actors, ct);
+            var actor = await ResolveActorAsync(actorId, actorName, "actorName", actors, ct);
             if (!actor.IsSuccess) return actor.Error;
             actorId = actor.Value.Id;
         }
@@ -153,15 +155,43 @@ public static class McpResolvers
     public static async Task<ApiError?> CheckApprovedTagAsync(int id, ITagService tags, CancellationToken ct)
     {
         var tag = await tags.GetByIdAsync(id, ct);
-        if (tag is null || tag.IsActorTag)
+        if (tag is null)
         {
             return ApiError.TagNotFound(id);
+        }
+        if (tag.IsActorTag)
+        {
+            return IsActorTag(tag);
         }
         return tag.NeedsReview ? AwaitingReview(tag.ParentTag?.Name, tag.Name) : null;
     }
 
+    /// <summary>The refusal when one of <paramref name="ids"/> is an actor tag's, which the tools that change movie tags
+    /// don't take, else null (also for an id no tag has). Every such tool calls it before it changes anything: the shared
+    /// operations say of an actor tag that it doesn't exist, or ignore it.</summary>
+    public static async Task<ApiError?> CheckNoActorTagAsync(IReadOnlyCollection<int> ids, ITagService tags, CancellationToken ct)
+    {
+        // In parts, since not every tool limits the number of ids.
+        foreach (var part in ids.Distinct().Chunk(ApiTagOperations.MaxBulkTags))
+        {
+            var others = await tags.GetUnknownActorTagIdsAsync(part, ct);
+            foreach (var id in part.Except(others))
+            {
+                if (await tags.GetByIdAsync(id, ct) is { IsActorTag: true } tag)
+                {
+                    return IsActorTag(tag);
+                }
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The refusal of an actor tag by a tool that changes movie tags.</summary>
+    public static ApiError IsActorTag(Tag tag) =>
+        ApiError.UnprocessableWithNames($"{tag.Id} is an actor tag ({tag.Name}); these tools only change movie tags.");
+
     private static ApiError AwaitingReview(string? parentName, string name) =>
-        ApiError.Unprocessable($"The tag \"{TagLabel.Format(parentName, name)}\" is awaiting review. Approve it first (approve_tags), or use an approved tag.");
+        ApiError.UnprocessableWithNames($"The tag \"{TagLabel.Format(parentName, name)}\" is awaiting review. Approve it first (approve_tags), or use an approved tag.");
 
     /// <summary>The tag <paramref name="name"/> names among <paramref name="candidates"/>: by its name, else as a
     /// subtag's label ("Parent › Name" or "Parent##Name"), ignoring case.</summary>

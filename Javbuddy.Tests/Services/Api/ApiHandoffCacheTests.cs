@@ -47,6 +47,33 @@ public sealed class ApiHandoffCacheTests
     }
 
     [Fact]
+    public void FindClaim_TellsHowAClaimStands_UntilTheEntryWouldHaveExpired()
+    {
+        var cache = Cache();
+        var id = cache.Add(42, new Payload("x")).Id;
+        var restored = cache.Add(42, new Payload("y")).Id;
+
+        Assert.Null(cache.FindClaim<Payload>(id));
+        var claim = cache.Claim<Payload>(id, 42)!;
+        Assert.Equal(HandoffClaimState.Running, cache.FindClaim<Payload>(id));
+        claim.End(HandoffClaimState.Unknown);
+        Assert.Equal(HandoffClaimState.Unknown, cache.FindClaim<Payload>(id));
+        claim.End(HandoffClaimState.Used);
+        cache.Claim<Payload>(restored, 42)!.Restore();
+        // A new search for the movie drops its other ids, not what is known about this one.
+        cache.Replace<Payload>(42, [new Payload("z")]);
+
+        Assert.Equal(HandoffClaimState.Used, cache.FindClaim<Payload>($" {id.ToUpperInvariant()} "));
+        Assert.Null(cache.FindClaim<OtherPayload>(id));
+        Assert.Null(cache.FindClaim<Payload>(restored));
+        Assert.Null(cache.FindClaim<Payload>("0123456789abcdef"));
+        Assert.Null(cache.FindClaim<Payload>(" "));
+
+        time.Advance(ApiHandoffCache.Lifetime + TimeSpan.FromSeconds(1));
+        Assert.Null(cache.FindClaim<Payload>(id));
+    }
+
+    [Fact]
     public void Claim_OfAnotherOwnersOrExpiredEntry_FindsNothing_AndLeavesTheEntryAlone()
     {
         var cache = Cache();

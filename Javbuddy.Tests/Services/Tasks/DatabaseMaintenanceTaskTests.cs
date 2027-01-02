@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Api;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
@@ -121,6 +122,30 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
         Assert.StartsWith("optimized statistics, skipped vacuum (", summary);
         await using (var db = factory.CreateDbContext())
             Assert.True(await SqliteMaintenance.GetFreeBytesAsync(db.Database, CancellationToken.None) > 0, "the free pages should be left alone");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_WithoutRoomForTheVacuum_SaysWhere_InQuotes_SoTheApiShowsNoPartOfThePath(bool compact)
+    {
+        var factory = new SqliteFileFactory($"Data Source={Path.Combine(dir.FullName, "full.db")};Pooling=False", new SqlitePragmaInterceptor());
+        await using (var db = factory.CreateDbContext())
+        {
+            await db.Database.EnsureCreatedAsync();
+            db.Tags.AddRange(Enumerable.Range(0, 2000).Select(i => new Tag { Name = $"Tag {i} {new string('x', 150)}" }));
+            await db.SaveChangesAsync();
+            await db.Tags.Where(t => t.Id > 100).ExecuteDeleteAsync();
+        }
+        var task = new DatabaseMaintenanceTask(factory, new DatabaseMaintenanceGate()) { Compact = compact, VolumeOf = _ => ("/srv/media library/Secret Folder", 0) };
+
+        var run = new ScheduledTaskRun { TaskName = task.Name };
+        if (compact) run.ErrorMessage = (await Assert.ThrowsAsync<InvalidOperationException>(() => task.RunAsync(CancellationToken.None, new Progress<TaskProgress>()))).Message;
+        else run.ResultSummary = await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        Assert.Contains("free on \"/srv/media library/Secret Folder\", which has ", run.ResultSummary ?? run.ErrorMessage);
+        var shown = ApiMappers.ToTaskRun(run, task.Slug);
+        Assert.Contains("free on \"…\", which has ", shown.Summary ?? shown.Error);
     }
 
     [Theory]

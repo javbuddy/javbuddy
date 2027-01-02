@@ -19,6 +19,11 @@ public static partial class ApiMappers
     public const int MaxCupSizeLength = 10;
     public const int MaxMeasurementCm = 300;
 
+    // The PATCH body's errors that offer null. The MCP tools word them differently (McpErrorWording).
+    public const string BirthDateInvalid = "birthDate must be a date (\"1993-08-16\") or null.";
+
+    public static string CentimetersInvalid(string name) => $"{name} must be a whole number of centimeters from 1 to {MaxMeasurementCm}, or null to clear it.";
+
     /// <summary>The refresh result's fields as the API names them (<see cref="ActorDetail"/>'s names; the
     /// measurements carry their unit).</summary>
     public static ActorRefresh ToActorRefresh(ActorDetail actor, ActorEnrichmentResult result) => new(
@@ -94,7 +99,7 @@ public static partial class ApiMappers
                     }
                     else
                     {
-                        errors[name] = ["birthDate must be a date (\"1993-08-16\") or null."];
+                        errors[name] = [BirthDateInvalid];
                     }
                     break;
                 case "heightcm":
@@ -183,7 +188,7 @@ public static partial class ApiMappers
             centimeters = number;
             return true;
         }
-        errors[name] = [$"{name} must be a whole number of centimeters from 1 to {MaxMeasurementCm}, or null to clear it."];
+        errors[name] = [CentimetersInvalid(name)];
         return false;
     }
 

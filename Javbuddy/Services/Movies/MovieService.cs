@@ -253,6 +253,10 @@ public sealed class MovieService(
     IVideoRepairJobTracker videoJobs,
     TimeProvider timeProvider) : IMovieService
 {
+    /// <summary>Why an unidentified performer can't be unlinked. The MCP tools name their own tool instead
+    /// (McpErrorWording).</summary>
+    public const string DeleteUnidentifiedPerformer = "An unidentified performer is removed by deleting them, from Movie Detail's Cast section.";
+
     public Task<OperationResult> SetPrimaryFileAsync(int movieId, int fileId, CancellationToken ct = default) =>
         UpdateFileAsync(movieId, fileId, new MovieFileEdit(SetPrimary: true), ct);
 
@@ -471,7 +475,7 @@ public sealed class MovieService(
         var actor = await db.Actors.Include(a => a.Aliases).FirstAsync(a => a.Id == actorId, ct);
         if (actor.IsPlaceholder)
         {
-            return OperationResult.Fail("An unidentified performer is removed by deleting them, from Movie Detail's Cast section.");
+            return OperationResult.Fail(DeleteUnidentifiedPerformer);
         }
 
         var matcher = NfoActorMatching.CreateNameMatcher(actor, null);

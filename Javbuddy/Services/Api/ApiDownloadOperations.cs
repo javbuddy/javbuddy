@@ -20,8 +20,14 @@ public static class ApiDownloadOperations
 
     public static ApiError QBittorrentUnavailable() => ApiError.Unavailable("qBittorrent isn't configured.");
 
-    public static ApiError ReleaseGone() =>
-        ApiError.Gone("That releaseId is unknown, expired (search results are kept for 30 minutes, or until the movie is searched again), already grabbed or another movie's. Search again.");
+    public const string ReleaseIdRequired = "releaseId is required: one POST /movies/{id}/releases/search returned.";
+
+    public const string ReleaseGoneMessage =
+        "That releaseId is unknown, expired (search results are kept for 30 minutes, or until the movie is searched again), already grabbed or another movie's. Search again.";
+
+    public const string HashRequired = "hash is required: the torrent's hash, as GET /torrents lists it.";
+
+    public static ApiError ReleaseGone() => ApiError.Gone(ReleaseGoneMessage);
 
     private static async Task<bool> IsConfiguredAsync(IQBittorrentClient qBittorrent, CancellationToken ct) =>
         await qBittorrent.GetBaseUrlAsync(ct) is not null;
@@ -66,7 +72,7 @@ public static class ApiDownloadOperations
         var result = await search.SearchAsync(movie.Code, ct);
         if (result.Releases is null)
         {
-            return ApiError.BadGateway(ApiMappers.RedactPaths(result.ErrorMessage) ?? "The Prowlarr search failed.");
+            return ApiError.BadGateway(result.ErrorMessage ?? "The Prowlarr search failed.");
         }
 
         var found = result.Releases.Take(max).ToList();
@@ -97,7 +103,7 @@ public static class ApiDownloadOperations
     {
         if (string.IsNullOrWhiteSpace(releaseId))
         {
-            return ApiError.Invalid("releaseId", "releaseId is required: one POST /movies/{id}/releases/search returned.");
+            return ApiError.Invalid("releaseId", ReleaseIdRequired);
         }
         if (await details.GetByIdAsync(movieId, ct) is not { } movie)
         {
@@ -125,7 +131,8 @@ public static class ApiDownloadOperations
         }
         catch
         {
-            if (!sending) claim.Restore();
+            if (sending) claim.End(HandoffClaimState.Unknown);
+            else claim.Restore();
             throw;
         }
         if (!result.Success)
@@ -133,6 +140,7 @@ public static class ApiDownloadOperations
             claim.Restore();
             return ApiError.Refused(result);
         }
+        claim.End(HandoffClaimState.Used);
         return ApiOutcome.Ok(new ReleaseGrab(movie.Id, movie.Code, release.Title, release.Indexer, release.Size));
     }
 
@@ -305,7 +313,7 @@ public static class ApiDownloadOperations
         var list = await takeover.ListAsync(ct);
         if (!list.Success)
         {
-            return ApiError.BadGateway(ApiMappers.RedactPaths(list.ErrorMessage) ?? "qBittorrent couldn't be reached.");
+            return ApiError.BadGateway(list.ErrorMessage ?? "qBittorrent couldn't be reached.");
         }
 
         var query = new ClientTorrentQuery(
@@ -339,7 +347,7 @@ public static class ApiDownloadOperations
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(hash))
         {
-            errors["hash"] = ["hash is required: the torrent's hash, as GET /torrents lists it."];
+            errors["hash"] = [HashRequired];
         }
         var validCode = await ApiMovieWriteOperations.ValidateCodeAsync(code, matcher, ct);
         if (validCode.Error is { FieldErrors: { } codeErrors })

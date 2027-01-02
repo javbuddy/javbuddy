@@ -172,6 +172,23 @@ public class ApiMappersTests
     }
 
     [Fact]
+    public void ToSystemStatus_ReplacesPathsInWhatAnIntegrationAnswered_ButKeepsItsUrl()
+    {
+        var report = new SystemHealthReport("23", [], ConfiguredIntegrations.None, 23, []);
+        SubServiceHealth[] integrations =
+        [
+            new("Prowlarr", Configured: true, Success: false, "Server returned 500: can't open '/config/My Data/prowlarr.db'", "http://prowlarr.test/base"),
+            new("Jellyfin", Configured: true, Success: false, "Could not reach Jellyfin at http://jf.test/web: /run/jf.sock", null),
+        ];
+
+        var status = ApiMappers.ToSystemStatus("0.13.2", DateTime.UtcNow, report, integrations);
+
+        Assert.Equal("Server returned 500: can't open '…'", status.Integrations[0].Message);
+        Assert.Equal("http://prowlarr.test/base", status.Integrations[0].Url);
+        Assert.Equal("Could not reach Jellyfin at http://jf.test/web: …", status.Integrations[1].Message);
+    }
+
+    [Fact]
     public void ToSearchResponse_BuildsRootRelativeUrlsAndOnlyLinksArtworkThatExists()
     {
         var withArtwork = new Movie { Id = 1, Code = "ABP-001", MetaTitle = "Meta", Title = "Manual", MetaSourceName = "r18dev", PosterVersion = "v9", Status = MovieStatus.Got, IsFavorite = true };

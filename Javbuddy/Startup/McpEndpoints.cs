@@ -74,10 +74,12 @@ public static class McpEndpoints
             .AddAuthorizationFilters()
             // The first one added is the outermost. Arguments the tool doesn't have are named at the end of the answer,
             // whichever filter or tool gives it (McpUnknownArgumentFilter).
+            // Errors name the arguments of the tool that was called (McpErrorWording).
             // A save refused because database maintenance is running says so (McpMaintenanceFilter).
             // Missing and wrong arguments are refused by name, all at once, before the tool runs (McpArgumentFilter).
             .WithRequestFilters(filters => filters
                 .AddCallToolFilter(McpUnknownArgumentFilter.Apply)
+                .AddCallToolFilter(McpErrorWording.Apply)
                 .AddCallToolFilter(McpMaintenanceFilter.Apply)
                 .AddCallToolFilter(McpArgumentFilter.Apply))
             // Named, so it binds to the overload taking tool types, not WithTools<T>(T target) with the list as T.

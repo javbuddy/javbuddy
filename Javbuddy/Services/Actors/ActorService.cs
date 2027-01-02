@@ -833,8 +833,8 @@ public sealed class ActorService(
         if ((await ActorAliasClashes.FindAsync(db, actorId, [trimmed], ct)).TryGetValue(trimmed, out var clash))
         {
             return ActorOperationResult.Duplicate(clash.ActorId, clash.IsPrimaryName
-                ? $"\"{trimmed}\" is already the primary name of actor \"{clash.ActorName}\". If these are the same person, use the Merge tool instead."
-                : $"Alias \"{trimmed}\" is already assigned to actor \"{clash.ActorName}\". If these are the same person, use the Merge tool instead.");
+                ? $"\"{trimmed}\" is already the primary name of actor \"{clash.ActorName}\". {ActorAliasClashes.UseMergeTool}"
+                : $"Alias \"{trimmed}\" is already assigned to actor \"{clash.ActorName}\". {ActorAliasClashes.UseMergeTool}");
         }
 
         // 4. Add alias

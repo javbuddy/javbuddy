@@ -65,7 +65,7 @@ public static class ApiTagOperations
     public static ApiError Refused(TagOperationResult result) =>
         result.DuplicateOfId is { } existingId
             ? ApiError.Conflict(result.ErrorMessage ?? "Another tag has that name.", new Dictionary<string, object?> { ["tagId"] = existingId })
-            : ApiError.Unprocessable(result.ErrorMessage);
+            : ApiError.UnprocessableWithNames(result.ErrorMessage);
 
     /// <summary>The tag as the API answers it.</summary>
     public static async Task<ApiOutcome<TagItem>> GetItemAsync(int id, ITagService tags, CancellationToken ct) =>

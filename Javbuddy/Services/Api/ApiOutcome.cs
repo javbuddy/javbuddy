@@ -36,13 +36,23 @@ public enum ApiErrorKind
 
 /// <summary>One failed API operation: its kind, a message for the caller (never carrying a server path), the per-field
 /// messages of an <see cref="ApiErrorKind.Invalid"/> one, and any extra members a REST problem carries (the id a 409
-/// names, the ids a queue removal's 502 lists).</summary>
+/// names, the ids a queue removal's 502 lists).
+///
+/// Server paths are replaced here, where text from an exception or a connected service becomes a message:
+/// <see cref="Unprocessable"/>, <see cref="Refused"/> and <see cref="BadGateway"/> always do it. The other factories take
+/// Javbuddy's own text and pass it on as it is, with the names and codes in it, so a caller that has outside text for one
+/// of them uses <see cref="ApiMappers.RedactPaths"/> first. Nothing later on does it for them.</summary>
 public sealed record ApiError(
     ApiErrorKind Kind,
     string Message,
     IReadOnlyDictionary<string, string[]>? FieldErrors = null,
     IReadOnlyDictionary<string, object?>? Extensions = null)
 {
+    /// <summary>The message with the names in it as they are, where <see cref="Message"/> has one that looks like a path
+    /// ("/Rock/Pop") replaced; null when there is no difference to know of. The MCP tools show this one. Only for a
+    /// refusal in Javbuddy's own words: see <see cref="UnprocessableWithNames"/>.</summary>
+    public string? MessageWithNames { get; private init; }
+
     public static ApiError Invalid(Dictionary<string, string[]> errors) =>
         new(ApiErrorKind.Invalid, string.Join(" ", errors.SelectMany(e => e.Value)), errors);
 
@@ -65,17 +75,34 @@ public sealed record ApiError(
     public static ApiError Unprocessable(string? message) =>
         new(ApiErrorKind.Unprocessable, ApiMappers.RedactPaths(message) ?? "The change couldn't be made.");
 
+    /// <summary><see cref="Unprocessable"/> that also keeps the message as it is, for <see cref="MessageWithNames"/>. Only for
+    /// a reason that is all Javbuddy's own words and the names of tags, actors or movies: never one that may hold text from
+    /// an exception or a connected service.</summary>
+    public static ApiError UnprocessableWithNames(string? message) => Unprocessable(message) with { MessageWithNames = message };
+
     /// <summary>What a service refused: a <see cref="Conflict"/> when the movie was changed elsewhere since it was read, a
     /// <see cref="BadGateway"/> when an integration failed, else <see cref="Unprocessable"/>.</summary>
     public static ApiError Refused(OperationResult result) =>
         result.IsConflict
             ? Conflict(ApiMappers.RedactPaths(result.ErrorMessage) ?? OperationResult.ChangedElsewhereMessage)
             : result.IsIntegrationFailure
-                ? BadGateway(ApiMappers.RedactPaths(result.ErrorMessage) ?? "An integration failed.")
+                ? BadGateway(result.ErrorMessage ?? "An integration failed.")
                 : Unprocessable(result.ErrorMessage);
 
+    /// <summary><see cref="Refused"/> that also keeps the message as it is, under the same condition as
+    /// <see cref="UnprocessableWithNames"/>. A failed integration's never is.</summary>
+    public static ApiError RefusedWithNames(OperationResult result) =>
+        result.IsIntegrationFailure ? Refused(result) : Refused(result) with { MessageWithNames = result.ErrorMessage };
+
+    /// <summary>An integration failed: what it answered, with any server path replaced. A path in
+    /// <paramref name="extensions"/> is the caller's to replace.</summary>
     public static ApiError BadGateway(string message, IReadOnlyDictionary<string, object?>? extensions = null) =>
-        new(ApiErrorKind.BadGateway, message, Extensions: extensions);
+        new(ApiErrorKind.BadGateway, ApiMappers.RedactPaths(message)!, Extensions: extensions);
+
+    /// <summary><see cref="BadGateway"/> that starts with Javbuddy's own words, which are kept as they are, with the code the
+    /// caller sent in them. Only the <paramref name="reason"/> after them has its paths replaced.</summary>
+    public static ApiError BadGatewayAfter(string ownWords, string? reason) =>
+        new(ApiErrorKind.BadGateway, ownWords + ApiMappers.RedactPaths(reason));
 
     public static ApiError Unavailable(string message) => new(ApiErrorKind.Unavailable, message);
 

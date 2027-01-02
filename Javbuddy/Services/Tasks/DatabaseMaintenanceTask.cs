@@ -35,6 +35,9 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
     /// <summary>How long the vacuum keeps trying to empty the write-ahead log while other connections use it.</summary>
     public TimeSpan LogWait { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>Maps a path to its volume's root and free bytes.</summary>
+    public Func<string, (string Root, long Available)> VolumeOf { get; init; } = DiskSpaceGuard.VolumeOf;
+
     public TimeSpan GetInterval() => TimeSpan.FromDays(7);
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
@@ -107,9 +110,10 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
 
         if (new SqliteConnectionStringBuilder(db.Database.GetConnectionString()).DataSource is { Length: > 0 } dataSource
             && dataSource != ":memory:"
-            && FindDiskSpaceShortfall(size - freeBytes, Path.GetFullPath(dataSource), Path.GetFullPath(StartupTempFiles.SqliteTempPath()), DiskSpaceGuard.VolumeOf) is { } shortfall)
+            && FindDiskSpaceShortfall(size - freeBytes, Path.GetFullPath(dataSource), Path.GetFullPath(StartupTempFiles.SqliteTempPath()), VolumeOf) is { } shortfall)
         {
-            return $": it needs {ByteSizeFormatter.Format(shortfall.Needed)} free on {shortfall.Root}, which has {ByteSizeFormatter.Format(shortfall.Available)}";
+            // In quotes, so that the API can replace all of a path with spaces in it (RedactPaths).
+            return $": it needs {ByteSizeFormatter.Format(shortfall.Needed)} free on \"{shortfall.Root}\", which has {ByteSizeFormatter.Format(shortfall.Available)}";
         }
         return null;
     }

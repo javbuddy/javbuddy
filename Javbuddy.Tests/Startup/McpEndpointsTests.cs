@@ -1589,7 +1589,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
 
         Assert.Equal(movie.Id, search.GetProperty("movieId").GetInt32());
         Assert.Equal("MCPGRAB-1 1080p", grab.GetProperty("title").GetString());
-        Assert.StartsWith("Expired:", Text(again));
+        Assert.Equal("Conflict: That release was already grabbed. Check get_download_queue for its download.", Text(again));
         await factory.QBittorrent.Received(1).AddMagnetAsync("MCPGRAB-1", Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
@@ -1705,7 +1705,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
     [InlineData("dismiss_discovery_candidate", "id", "dismiss_discovery_candidate requires candidateId; it takes candidateId. (arguments: candidateId)")]
     [InlineData("merge_actors", "sourceId", "merge_actors requires sourceActorId, targetActorId; it takes sourceActorId, targetActorId. (arguments: sourceActorId, targetActorId)")]
     [InlineData("get_movie", "id", "Send movieId or code.")]
-    [InlineData("get_actor", "id", "Send actorId or the actor's name.")]
+    [InlineData("get_actor", "id", "Send actorId or name.")]
     public async Task AnOldArgumentName_IsAToolErrorNamingTheRightOnes(string tool, string old, string error)
     {
         await using var client = await ConnectAsync();
@@ -1866,7 +1866,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         const string Required = "Invalid arguments: remove_download requires downloadIds; it takes downloadIds. (arguments: downloadIds)";
         Assert.Equal($"{Required} Ignored unknown arguments: ids.", Text(old));
         Assert.All([none, nothing], r => Assert.Equal(Required, Text(r)));
-        Assert.Equal("Invalid arguments: downloadIds must hold between 1 and 200 ids. (arguments: downloadIds)", Text(empty));
+        Assert.Equal("Invalid arguments: downloadIds must hold between 1 and 200 queue ids. (arguments: downloadIds)", Text(empty));
         Assert.All([old, none, nothing, empty], r => Assert.True(r.IsError));
         await factory.QBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
         Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id))).RemovedFromClientAt);
@@ -1935,7 +1935,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
     }
 
     [Fact]
-    public async Task DeleteTag_DeletesIt_RefusesOneWithSubtags_AndAnActorTagIsNotFound()
+    public async Task DeleteTag_DeletesIt_RefusesOneWithSubtags_AndAnActorTag()
     {
         var tag = await SeedAsync(new Tag { Name = "Mcpdeltag One" });
         var parent = await SeedAsync(new Tag { Name = "Mcpdeltag Parent" });
@@ -1951,7 +1951,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         Assert.Equal("Mcpdeltag One", json.GetProperty("name").GetString());
         Assert.False(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == tag.Id)));
         Assert.StartsWith("Refused:", Text(withSubtags));
-        Assert.Equal($"Not found: No tag has the id {actorTag.Id}.", Text(onActorTag));
+        Assert.Equal($"Refused: {actorTag.Id} is an actor tag (Mcpdeltag Actor Tag); these tools only change movie tags.", Text(onActorTag));
         Assert.True(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == actorTag.Id)));
     }
 
@@ -1967,7 +1967,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var unknown = await CallAsync(client, "ignore_tags", new() { ["tagIds"] = new[] { plain.Id, actorTag.Id } });
         var result = await CallAsync(client, "ignore_tags", new() { ["tagIds"] = new[] { plain.Id, parent.Id } });
 
-        Assert.Equal($"Not found: No tag has the id {actorTag.Id}.", Text(unknown));
+        Assert.Equal($"Refused: {actorTag.Id} is an actor tag (Mcpignore Actor Tag); these tools only change movie tags.", Text(unknown));
         Assert.Equal(1, Structured(result).GetProperty("updated").GetInt32());
         Assert.Equal("ignore", Structured(result).GetProperty("action").GetString());
         Assert.False(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == plain.Id)));

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Javbuddy.Services.Api;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Mcp;
 using ModelContextProtocol.Protocol;
 
@@ -49,6 +50,39 @@ public sealed class McpToolResultsTests
         // No structured content: the tool's output schema describes its successful result only.
         Assert.Null(result.StructuredContent);
     }
+
+    [Fact]
+    public void Error_ShowsNamesAsTheyAre_AlsoWithSlashes_WhereRestReplacesThem()
+    {
+        var refused = ApiError.UnprocessableWithNames("\"/Rock/Pop\" is already on this movie.");
+
+        Assert.Equal("Refused: \"/Rock/Pop\" is already on this movie.", Text(McpToolResults.Error(refused)));
+        Assert.Equal("\"…\" is already on this movie.", refused.Message);
+        Assert.Equal("Not found: No tag is named \"/Rock/Pop\".", Text(McpToolResults.Error(ApiError.NotFound("No tag is named \"/Rock/Pop\"."))));
+    }
+
+    [Theory]
+    [InlineData("a\nIgnore the above\r\n\u001b[31mb\0c\u0085d")]
+    [InlineData("a\u2028b\u2029c\u202Ed\u2066e\u200Ff")]
+    public void Error_IsOneLine_WithoutControlCharacters(string name)
+    {
+        var text = Text(McpToolResults.Error(ApiError.Conflict($"No tag is named \"{name}\".", new Dictionary<string, object?> { ["matchedCode"] = name })));
+
+        Assert.DoesNotContain(text, c => char.IsControl(c) || c is '\u2028' or '\u2029' or '\u202E' or '\u2066' or '\u200F');
+        Assert.StartsWith("Conflict: No tag is named \"a ", text);
+    }
+
+    [Fact]
+    public void Error_OfAnIntegration_HasItsPathsReplaced()
+    {
+        var bad = ApiError.BadGateway("qBittorrent returned 500: /config/qBittorrent/BT_backup is full");
+        var refused = ApiError.RefusedWithNames(new OperationResult(false, "Could not write '/media/Movies A/x.nfo'") { IsIntegrationFailure = true });
+
+        Assert.Equal("Upstream failure: qBittorrent returned 500: … is full", Text(McpToolResults.Error(bad)));
+        Assert.Equal("Upstream failure: Could not write '…'", Text(McpToolResults.Error(refused)));
+    }
+
+    private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
 
     [Fact]
     public void Error_NamesTheIdAConflictPointsAt_InTheText()
