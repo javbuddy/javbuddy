@@ -24,19 +24,19 @@
     @switch (activeKey)
     {
         case "javinizer":
-            <JavinizerConnectionSection />
+            <JavinizerConnectionSection OnSaved="@(() => CloseSavedAsync("javinizer"))" />
             break;
         case "prowlarr":
-            <ProwlarrConnectionSection />
+            <ProwlarrConnectionSection OnSaved="@(() => CloseSavedAsync("prowlarr"))" />
             break;
         case "jellyfin":
-            <JellyfinConnectionSection />
+            <JellyfinConnectionSection OnSaved="@(() => CloseSavedAsync("jellyfin"))" />
             break;
         case "qbittorrent":
-            <QBittorrentConnectionSection />
+            <QBittorrentConnectionSection OnSaved="@(() => CloseSavedAsync("qbittorrent"))" />
             break;
         case "flaresolverr":
-            <FlareSolverrConnectionSection />
+            <FlareSolverrConnectionSection OnSaved="@(() => CloseSavedAsync("flaresolverr"))" />
             break;
         case "pathmappings":
             <PathMappingsSection />
@@ -94,6 +94,13 @@
     {
         activeKey = null;
         // Re-fetch so the grid reflects anything saved while the drawer was open.
+        statuses = await ConnectionStatusService.GetStatusesAsync();
+    }
+
+    // A save can finish after its drawer was closed and another one opened, which must stay open.
+    private async Task CloseSavedAsync(string key)
+    {
+        if (activeKey == key) activeKey = null;
         statuses = await ConnectionStatusService.GetStatusesAsync();
     }
 }

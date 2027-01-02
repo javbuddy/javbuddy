@@ -4,6 +4,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -57,6 +58,21 @@ public class ConnectionSettingsFormTests
         Assert.NotNull(fields.Error);
         Assert.False(connection.Saved);
         Assert.False(connection.Testing);
+    }
+
+    [Fact]
+    public async Task TheSaveButton_RaisesSavedOnlyAfterASave()
+    {
+        var (connection, fields) = await LoadedAsync();
+        var onSaved = new EventCallback(null, () => calls.Add("saved"));
+        fields.Settings!.BaseUrl = "prowlarr:9696";
+
+        await connection.SaveAsync(onSaved);
+        Assert.Empty(calls);
+
+        fields.Settings.BaseUrl = "http://typed:9696";
+        await connection.SaveAsync(onSaved);
+        Assert.Equal(["save http://typed:9696", "saved"], calls);
     }
 
     [Fact]

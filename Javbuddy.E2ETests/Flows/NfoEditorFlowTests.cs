@@ -84,7 +84,7 @@ public class NfoEditorFlowTests : IAsyncLifetime
         await Expect(modal).ToContainTextAsync("e2e-edit-marker");
 
         await modal.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
-        await Expect(modal.Locator(".alert-success")).ToBeVisibleAsync();
+        await Expect(modal).ToHaveCountAsync(0);
 
         var nfoPath = Path.Combine(scratchRoot, "E2E-NFO-1", "E2E-NFO-1.nfo");
         var savedContent = await File.ReadAllTextAsync(nfoPath);
@@ -93,6 +93,8 @@ public class NfoEditorFlowTests : IAsyncLifetime
         Assert.False(File.Exists(nfoPath + ".bak"));
 
         // History shows that pre-edit version diffed against the file, and restores it.
+        await OpenNfoEditorAsync(page);
+        await Expect(modal).ToContainTextAsync("e2e-edit-marker");
         await modal.GetByRole(AriaRole.Button, new() { Name = "History" }).ClickAsync();
         await Expect(modal.Locator(".modal-shell-title")).ToHaveTextAsync(".nfo History");
         await Expect(modal.Locator("select.nfo-history-select option")).ToHaveCountAsync(1);

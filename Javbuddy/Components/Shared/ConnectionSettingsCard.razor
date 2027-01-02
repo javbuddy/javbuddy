@@ -51,14 +51,17 @@
                 {
                     <DataAnnotationsValidator />
                 }
-                @FormFields
-                <button class="btn btn-primary" type="submit" disabled="@(EnvConfigured && AllFieldsLocked)">Save</button>
-                @if (ShowTestButton)
-                {
-                    <button class="btn btn-outline-secondary" type="button" @onclick="TestAsync" disabled="@Testing">
-                        @(Testing ? "Testing…" : "Test connection")
-                    </button>
-                }
+                @* Locked while it saves: what is typed then would be lost when the drawer closes. *@
+                <fieldset disabled="@saving">
+                    @FormFields
+                    <button class="btn btn-primary" type="submit" disabled="@(Testing || (EnvConfigured && AllFieldsLocked))">Save</button>
+                    @if (ShowTestButton)
+                    {
+                        <button class="btn btn-outline-secondary" type="button" @onclick="TestAsync" disabled="@Testing">
+                            @(Testing ? "Testing…" : "Test connection")
+                        </button>
+                    }
+                </fieldset>
             </EditForm>
 
             @if (Error is not null)
@@ -100,8 +103,14 @@
     // A Save or Test that threw (a locked database, an unreachable host), instead of ending the circuit.
     private string? actionError;
 
-    private Task SaveAsync() =>
-        UiGuard.RunAsync(() => OnSave.InvokeAsync(), Logger, e => actionError = e, "Could not save the settings");
+    private bool saving;
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        await UiGuard.RunAsync(() => OnSave.InvokeAsync(), Logger, e => actionError = e, "Could not save the settings");
+        saving = false;
+    }
 
     private Task TestAsync() =>
         UiGuard.RunAsync(() => OnTest.InvokeAsync(), Logger, e => actionError = e, "Could not test the connection");
