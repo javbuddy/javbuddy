@@ -421,6 +421,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/movies/query", "post")]
     [InlineData("/api/v1/movies/options", "get")]
     [InlineData("/api/v1/movies/missing", "get")]
+    [InlineData("/api/v1/movies/cleanup-queue", "get")]
     [InlineData("/api/v1/movies/lookup", "get")]
     [InlineData("/api/v1/movies/by-code/{code}", "get")]
     [InlineData("/api/v1/movies/{id}", "get")]

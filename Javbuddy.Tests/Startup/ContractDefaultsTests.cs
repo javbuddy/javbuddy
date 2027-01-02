@@ -47,6 +47,7 @@ public sealed class ContractDefaultsFixture : IAsyncLifetime
                 FileAddedAt = start.AddDays(i * 5 % Movies),
                 MetaReleaseDate = start.AddYears(-1).AddDays(i),
                 LocalFileSizeBytes = 1000 + i,
+                LastReviewedAt = i % 4 == 0 ? start : null,
                 MediaVideoBitRateKbps = 100 + i,
                 MetaRuntimeMinutes = 60 + i,
                 IsFavorite = true,
@@ -181,6 +182,7 @@ public sealed partial class ContractDefaultsTests(ContractDefaultsFixture fixtur
             }
         }
         Assert.Contains("/api/v1/clips sort", tried);
+        Assert.Contains("/api/v1/movies/cleanup-queue unreviewedOnly", tried);
         Assert.Contains("/api/v1/tags sort", tried);
         Assert.Contains("/api/v1/catalog/releases includeDeleted", tried);
     }
@@ -323,6 +325,7 @@ public sealed partial class ContractDefaultsTests(ContractDefaultsFixture fixtur
     /// sorts as the tags' route does.)</summary>
     [Theory]
     [InlineData("list_movies", "/api/v1/movies")]
+    [InlineData("list_cleanup_queue", "/api/v1/movies/cleanup-queue")]
     [InlineData("find_clips", "/api/v1/clips")]
     [InlineData("list_tags", "/api/v1/tags")]
     [InlineData("list_actor_tags", "/api/v1/tags")]

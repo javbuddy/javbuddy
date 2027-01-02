@@ -47,7 +47,7 @@ public sealed class McpWatchHistoryTests : IDisposable
     private McpMovieTools Movies(IConfiguration configuration, IMovieGridQueryService? grid = null) => new(
         Substitute.For<ISearchService>(), Substitute.For<ILibraryCodeStatusService>(), Substitute.For<ILibraryCodeMatcher>(), Substitute.For<IMovieLookupService>(),
         details, grid ?? TestServices.MovieGridQueryService(factory), Substitute.For<IMovieClipService>(), Substitute.For<ISceneWallQueryService>(),
-        Substitute.For<INfoSyncService>(), Substitute.For<ITagService>(), actors, settings, configuration);
+        Substitute.For<INfoSyncService>(), Substitute.For<IMovieCleanupService>(), Substitute.For<ITagService>(), actors, settings, configuration);
 
     private McpStatisticsTools Statistics(IConfiguration configuration)
     {

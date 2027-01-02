@@ -38,6 +38,14 @@ public sealed record CleanupActorItem(string Name, int? ActorId, bool HasImage, 
 /// apexes carries it, so it can't be removed here.</summary>
 public sealed record CleanupTagItem(int Id, string Name, string? ParentName, bool NeedsReview, bool IsImplicit = false);
 
+/// <summary>A movie in the Cleanup queue, with the columns <see cref="IMovieCleanupService.GetQueuePageAsync"/> reads, its
+/// cast's names as the review card shows them, and the size of the queue up to and including it. A movie without a known size
+/// counts as 0.</summary>
+public sealed record CleanupQueueRow(Movie Movie, IReadOnlyList<string> CastNames, long CumulativeSizeBytes);
+
+/// <summary>One page of the Cleanup queue, and the number and size of all its movies.</summary>
+public sealed record CleanupQueuePage(IReadOnlyList<CleanupQueueRow> Rows, int TotalCount, long TotalSizeBytes);
+
 public interface IMovieCleanupService
 {
     /// <summary>Loads the IDs of every eligible movie (Status == Got, not blacklisted, not currently
@@ -50,6 +58,10 @@ public interface IMovieCleanupService
     /// With <paramref name="unreviewedOnly"/> true (the default for Review mode)
     /// the queue contains only movies whose <c>LastReviewedAt</c> is null.</summary>
     Task<List<int>> BuildQueueAsync(CleanupOrder order, int? actorId = null, CleanupMode mode = CleanupMode.Cleanup, bool unreviewedOnly = false, CancellationToken ct = default);
+
+    /// <summary>One page of the queue <see cref="BuildQueueAsync"/> gives for Cleanup mode, to look at: no session is started or
+    /// changed. For <see cref="CleanupOrder.LargestFirst"/> and <see cref="CleanupOrder.OldestAdded"/>.</summary>
+    Task<CleanupQueuePage> GetQueuePageAsync(CleanupOrder order, int? actorId, bool unreviewedOnly, int skip, int take, CancellationToken ct = default);
 
     /// <summary>Loads one queued movie for its review card, or null if it no longer exists.</summary>
     Task<Movie?> GetQueueMovieAsync(int movieId, CancellationToken ct = default);
@@ -217,14 +229,61 @@ public sealed class MovieCleanupService(
     public async Task<List<int>> BuildQueueAsync(CleanupOrder order, int? actorId = null, CleanupMode mode = CleanupMode.Cleanup, bool unreviewedOnly = false, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return [.. (await LoadQueueAsync(db, order, actorId, mode, unreviewedOnly, ct)).Select(m => m.Id)];
+    }
+
+    public async Task<CleanupQueuePage> GetQueuePageAsync(CleanupOrder order, int? actorId, bool unreviewedOnly, int skip, int take, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var queue = await LoadQueueAsync(db, order, actorId, CleanupMode.Cleanup, unreviewedOnly, ct);
+        var page = queue.Skip(skip).Take(take).ToList();
+        var totalSize = queue.Sum(m => m.SizeBytes ?? 0);
+        if (page.Count == 0) return new CleanupQueuePage([], queue.Count, totalSize);
+
+        var ids = page.Select(m => m.Id).ToList();
+        var movies = await db.Movies
+            .AsNoTracking()
+            .Where(m => ids.Contains(m.Id))
+            .Select(m => new Movie
+            {
+                Id = m.Id,
+                Code = m.Code,
+                Title = m.Title,
+                MetaTitle = m.MetaTitle,
+                FileAddedAt = m.FileAddedAt,
+                CreatedAt = m.CreatedAt,
+                LastReviewedAt = m.LastReviewedAt,
+            })
+            .ToDictionaryAsync(m => m.Id, ct);
+        var linkedActors = await LoadLinkedActorsAsync(db, ids, ct);
+
+        var rows = new List<CleanupQueueRow>();
+        var size = queue.Take(skip).Sum(m => m.SizeBytes ?? 0);
+        foreach (var candidate in page)
+        {
+            size += candidate.SizeBytes ?? 0;
+            // Deleted since the queue was read.
+            if (!movies.TryGetValue(candidate.Id, out var movie)) continue;
+
+            // The size that was added up, should it have changed in between.
+            movie.LocalFileSizeBytes = candidate.SizeBytes;
+            rows.Add(new CleanupQueueRow(movie, [.. ResolveCast(candidate.MetaActresses, [.. linkedActors[candidate.Id]]).Select(c => c.Name)], size));
+        }
+        return new CleanupQueuePage(rows, queue.Count, totalSize);
+    }
+
+    /// <summary>The whole queue, in order. In the two orders <see cref="GetQueuePageAsync"/> is for, ties are broken by id, so
+    /// that a queue read a page at a time neither repeats nor skips a movie.</summary>
+    private async Task<List<QueueCandidate>> LoadQueueAsync(AppDbContext db, CleanupOrder order, int? actorId, CleanupMode mode, bool unreviewedOnly, CancellationToken ct)
+    {
         var eligible = EligibleMovies(db, actorId, mode, unreviewedOnly);
 
-        var candidates = order switch
+        return order switch
         {
             CleanupOrder.OldestAdded => await ApplyFavoriteExclusionAsync(
-                db, await ToCandidates(eligible.OrderBy(m => EF.Property<DateTime>(m, Movie.DateAddedColumn))).ToListAsync(ct), actorId, mode, ct),
+                db, await ToCandidates(eligible.OrderBy(m => EF.Property<DateTime>(m, Movie.DateAddedColumn)).ThenBy(m => m.Id)).ToListAsync(ct), actorId, mode, ct),
             CleanupOrder.LargestFirst => await ApplyFavoriteExclusionAsync(
-                db, await ToCandidates(eligible.OrderByDescending(m => m.LocalFileSizeBytes ?? 0)).ToListAsync(ct), actorId, mode, ct),
+                db, await ToCandidates(eligible.OrderByDescending(m => m.LocalFileSizeBytes ?? 0).ThenBy(m => m.Id)).ToListAsync(ct), actorId, mode, ct),
             // ThenBy(Code) breaks ties deterministically — without it, two movies with the same
             // first actress would order however SQLite happened to return the unordered base
             // query, which isn't specified.
@@ -241,8 +300,6 @@ public sealed class MovieCleanupService(
             // sufficient here.
             _ => Shuffle(await ApplyFavoriteExclusionAsync(db, await ToCandidates(eligible).ToListAsync(ct), actorId, mode, ct)),
         };
-
-        return candidates.Select(m => m.Id).ToList();
     }
 
     public async Task<Movie?> GetQueueMovieAsync(int movieId, CancellationToken ct = default)
@@ -285,15 +342,33 @@ public sealed class MovieCleanupService(
 
     public async Task<List<CleanupActorItem>> GetMovieActorsAsync(int movieId, string? metaActresses, CancellationToken ct = default)
     {
-        var castNames = ActorMatching.SplitNames(metaActresses).ToList();
-
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var linkedActors = await db.MovieActors
+        var linkedActors = (await LoadLinkedActorsAsync(db, [movieId], ct))[movieId].ToList();
+
+        var actorIds = linkedActors.Select(a => a.Lookup.Id).ToList();
+        var actorImages = await db.ActorImages
             .AsNoTracking()
-            .Where(ma => ma.MovieId == movieId)
+            .Where(ai => ai.Variant == "thumb" && actorIds.Contains(ai.ActorId))
+            .Select(ai => ai.ActorId)
+            .ToHashSetAsync(ct);
+
+        return [.. ResolveCast(metaActresses, linkedActors).Select(c => c with { HasImage = c.ActorId is { } id && actorImages.Contains(id) })];
+    }
+
+    /// <summary>An actor linked to a movie, with every name the cast text can have for them.</summary>
+    private sealed record LinkedActor(int MovieId, ActorMatching.ActorLookup Lookup, bool IsPlaceholder);
+
+    private static async Task<ILookup<int, LinkedActor>> LoadLinkedActorsAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
+    {
+        var links = await db.MovieActors
+            .AsNoTracking()
+            .Where(ma => movieIds.Contains(ma.MovieId))
+            .OrderBy(ma => ma.MovieId)
+            .ThenBy(ma => ma.ActorId)
             .AsSingleQuery()
             .Select(ma => new
             {
+                ma.MovieId,
                 ma.Actor.Id,
                 ma.Actor.FirstName,
                 ma.Actor.LastName,
@@ -305,57 +380,44 @@ public sealed class MovieCleanupService(
             })
             .ToListAsync(ct);
 
-        var linkedLookups = linkedActors.Select(a => new ActorMatching.ActorLookup(
-            a.Id,
-            ActorDisplayName.For(a.FirstName, a.LastName, a.PlaceholderMovieId),
-            // A placeholder is never in the cast text, so it has no other name to match by.
-            a.PlaceholderMovieId == null && !string.IsNullOrWhiteSpace(a.LastName) ? $"{a.FirstName} {a.LastName}" : null,
-            a.JapaneseNameKanji,
-            a.JapaneseNameKana,
-            a.R18DevName,
-            a.Aliases)).ToList();
-        var placeholderIds = linkedActors.Where(a => a.PlaceholderMovieId != null).Select(a => a.Id).ToHashSet();
+        return links.ToLookup(a => a.MovieId, a => new LinkedActor(
+            a.MovieId,
+            new ActorMatching.ActorLookup(
+                a.Id,
+                ActorDisplayName.For(a.FirstName, a.LastName, a.PlaceholderMovieId),
+                // A placeholder is never in the cast text, so it has no other name to match by.
+                a.PlaceholderMovieId == null && !string.IsNullOrWhiteSpace(a.LastName) ? $"{a.FirstName} {a.LastName}" : null,
+                a.JapaneseNameKanji,
+                a.JapaneseNameKana,
+                a.R18DevName,
+                a.Aliases),
+            a.PlaceholderMovieId != null));
+    }
 
-        var actorIds = linkedLookups.Select(a => a.Id).ToList();
-        var actorImages = await db.ActorImages
-            .AsNoTracking()
-            .Where(ai => ai.Variant == "thumb" && actorIds.Contains(ai.ActorId))
-            .Select(ai => ai.ActorId)
-            .ToHashSetAsync(ct);
-
-        if (castNames.Count == 0)
-        {
-            return linkedLookups.Select(a =>
-                new CleanupActorItem(a.DisplayName, a.Id, actorImages.Contains(a.Id), placeholderIds.Contains(a.Id))).ToList();
-        }
-
-        var castIndex = new ActorMatching.ActorIndex(linkedLookups);
+    /// <summary>A movie's cast as the review card shows it, without the images: the names of its cast text, each as the linked
+    /// actor it matches is called, then the linked actors that aren't in the text.</summary>
+    private static List<CleanupActorItem> ResolveCast(string? metaActresses, IReadOnlyList<LinkedActor> linkedActors)
+    {
+        var castIndex = new ActorMatching.ActorIndex([.. linkedActors.Select(a => a.Lookup)]);
         var result = new List<CleanupActorItem>();
         var includedActorIds = new HashSet<int>();
 
-        foreach (var name in castNames)
+        foreach (var name in ActorMatching.SplitNames(metaActresses))
         {
-            var match = castIndex.FindMatch(name);
-
-            if (match is not null)
+            if (castIndex.FindMatch(name) is { } match)
             {
                 includedActorIds.Add(match.Id);
-                result.Add(new CleanupActorItem(match.DisplayName, match.Id, actorImages.Contains(match.Id)));
+                result.Add(new CleanupActorItem(match.DisplayName, match.Id, HasImage: false));
             }
             else
             {
-                result.Add(new CleanupActorItem(name, null, false));
+                result.Add(new CleanupActorItem(name, null, HasImage: false));
             }
         }
 
-        foreach (var actor in linkedLookups)
-        {
-            if (!includedActorIds.Contains(actor.Id))
-            {
-                result.Add(new CleanupActorItem(actor.DisplayName, actor.Id, actorImages.Contains(actor.Id), placeholderIds.Contains(actor.Id)));
-            }
-        }
-
+        result.AddRange(linkedActors
+            .Where(a => !includedActorIds.Contains(a.Lookup.Id))
+            .Select(a => new CleanupActorItem(a.Lookup.DisplayName, a.Lookup.Id, HasImage: false, a.IsPlaceholder)));
         return result;
     }
 
@@ -440,12 +502,12 @@ public sealed class MovieCleanupService(
     /// queue and Review mode reach them on purpose.</summary>
     private static bool ExcludesFavorites(int? actorId, CleanupMode mode) => actorId is null && mode == CleanupMode.Cleanup;
 
-    /// <summary>The only columns queue ordering and favorite exclusion read, so building or pruning a
+    /// <summary>The only columns queue ordering, favorite exclusion and the queue's size read, so building or pruning a
     /// library-sized queue doesn't materialize every movie's full row.</summary>
-    private sealed record QueueCandidate(int Id, string? Code, string? MetaActresses);
+    private sealed record QueueCandidate(int Id, string? Code, string? MetaActresses, long? SizeBytes);
 
     private static IQueryable<QueueCandidate> ToCandidates(IQueryable<Movie> movies) =>
-        movies.Select(m => new QueueCandidate(m.Id, m.Code, m.MetaActresses));
+        movies.Select(m => new QueueCandidate(m.Id, m.Code, m.MetaActresses, m.LocalFileSizeBytes));
 
     private static async Task<List<QueueCandidate>> ApplyFavoriteExclusionAsync(AppDbContext db, List<QueueCandidate> movies, int? actorId, CleanupMode mode, CancellationToken ct) =>
         ExcludesFavorites(actorId, mode) ? ExcludeFavoriteMetaActresses(movies, await GetFavoriteActorsAsync(db, ct)) : movies;

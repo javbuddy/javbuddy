@@ -9,6 +9,7 @@ Ask in your own words; the assistant picks the tools. For example:
 - **"Which movies on my wanted list are already out?"** It asks for the wanted movies released up to today, which takes one call. The server doesn't tell it the date, so the assistant has to know which day it is.
 - **"Which movies have an `.nfo` file that doesn't match Javbuddy?"** It lists them by the difference last recorded, so run a library rescan first to have it up to date.
 - **"How big is my library, and what takes the most space?"** The same figures as on **System > Statistics**, such as the largest movies, the space each library takes and what removing scenes has freed.
+- **"What could I delete to free 200 GB?"** It goes through the same movies as the **Cleanup** page, largest first, and adds up their sizes. It only makes the list: you delete the files on the Cleanup page. It can snooze the movies you want to keep for now.
 - **"Which studios do I have the most movies from?"** It also works for genres and video codecs.
 - **"Show me my favorite scenes with the tag Rooftop."** The same works for highlights and apexes, for an actor, and for movies.
 - **"Fetch the metadata of ABCD-123 and show me what differs. Then take only the release date and the cast."** Fetching changes nothing. Only the fields you choose are applied.
@@ -37,6 +38,11 @@ Some things have no tool, so you do them in the web UI:
   - Each release has the code found in its title (`parsedCode`), whether that is this movie's (`matchesMovie`) and its `resolution`: `2160p` (also for 4K and UHD), `1080p` (also for FHD), `720p` or `480p`. Each is empty (`null`) when the title doesn't say. When a title has several codes, the first one counts.
 - `list_movies` takes a studio or genre as `list_filter_options` lists it: a studio's whole name, in any case, or a genre's, which is `Parent##Name` for a subtag. One that no movie has is an error that names up to five similar ones. Each comes with the number of movies `list_movies` finds for it without another filter. `list_filter_options` lists the video codecs too, but no tool filters by them; in the JSON API, `codecs` in the filter of `POST /movies/query` takes them.
 - Each movie `list_movies` returns has its size, runtime, `.nfo` drift and whether it is downloading. A downloading movie's `status` is still `wanted`. The `.nfo` drift, also as the filter `nfoDrift`, is the one last recorded; `get_movie_nfo_status` looks at the file itself.
+- `list_cleanup_queue` lists the movies the **Cleanup** page would go through, in the same order: the ones you own that are neither snoozed nor blacklisted. A favorite actor's movies are left out, unless you ask for the movies of one actor.
+  - `order` is `largest` or `oldest`, by the date in `addedAt`. Movies with the same size or date come by id. The page's other two orders aren't offered.
+  - `cumulativeSizeBytes` is the size of the queue from its start up to and including that movie, also on a later page. `totalSizeBytes` is the size of the whole queue. A movie whose size isn't known has an empty `sizeBytes` (`null`) and counts as 0.
+  - `castNames` has at most 10 names, as the page shows them; `castCount` says how many there are. `get_movie` doesn't cut the cast, but leaves out an identified actor linked to the movie whom its cast text doesn't name.
+  - It changes nothing, and a review you have under way on the page stays as it is. `review_movie` can snooze or blacklist a movie. The queue then moves up, so list again from the start, or lower `skip` by the number of movies taken out. No tool deletes the files: `delete_movie` only removes the movie from Javbuddy.
 - `list_tasks` with a task's `slug` returns only that task and its last two runs. Its JSON stays under 2 KB with a normal history. Without it, the answer has every task and the last 30 runs. A wrong slug, here and in `run_task`, is an error that lists the right ones.
 - `get_catalog_release` also lists the newest 10 other releases of the same series (`related`), each with its library status, and says how many there are in all (`relatedTotal`). A release without a series has none.
 - `get_library_statistics` returns the figures of one tab of **System > Statistics** (`area`), in the field named after it:
@@ -94,6 +100,7 @@ Some things have no tool, so you do them in the web UI:
 | `lookup_movie` | A release's metadata by code (title, studio, release date, cast, cover) without adding it: from the r18.dev dump, else javinizer-go. | read |
 | `list_movies` | The library's movies matching the filters, one page at a time (as the Movies page lists them). | read |
 | `list_filter_options` | The studios, genres or video codecs of the library's movies, with how many movies have each, most used first, one page at a time. | read |
+| `list_cleanup_queue` | The owned movies the Cleanup page would go through to decide what to delete, with their sizes, one page at a time. | read |
 | `get_movie` | One movie with its metadata, tags, cast, versions (files) and flags, by movieId or by code. | read |
 | `get_movie_nfo_status` | The movie's .nfo file checked against Javbuddy's metadata (nfoDrift: which side changed; and conflicts), with the .nfo Javbuddy would write. | read |
 | `get_movie_clips` | A movie's scenes, highlights and apexes, with their time ranges, tags (own, inherited, rolled up), actors and media URLs. | read |

@@ -6274,6 +6274,152 @@
         "type": "object"
       }
     },
+    "list_cleanup_queue": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "properties": {
+          "actorId": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "actorName": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "order": {
+            "default": null,
+            "enum": [
+              "largest",
+              "oldest",
+              null
+            ],
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "skip": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "take": {
+            "default": 25,
+            "maximum": 100,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "unreviewedOnly": {
+            "default": null,
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_cleanup_queue",
+      "outputSchema": {
+        "properties": {
+          "items": {
+            "items": {
+              "properties": {
+                "addedAt": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "castCount": {
+                  "type": "integer"
+                },
+                "castNames": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "cumulativeSizeBytes": {
+                  "type": "integer"
+                },
+                "id": {
+                  "type": "integer"
+                },
+                "lastReviewedAt": {
+                  "format": "date-time",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "sizeBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "title": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "addedAt",
+                "castCount",
+                "castNames",
+                "code",
+                "cumulativeSizeBytes",
+                "id",
+                "lastReviewedAt",
+                "sizeBytes",
+                "title"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "skip": {
+            "type": "integer"
+          },
+          "take": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "totalSizeBytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "skip",
+          "take",
+          "total",
+          "totalSizeBytes"
+        ],
+        "type": "object"
+      }
+    },
     "list_client_torrents": {
       "annotations": {
         "destructiveHint": false,

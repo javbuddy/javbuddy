@@ -47,6 +47,21 @@ public static class ApiMovieOperations
         "added", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast",
     };
 
+    public const string DefaultCleanupOrder = "largest";
+
+    /// <summary>GET /movies/cleanup-queue without <c>unreviewedOnly</c>: reviewed movies too, as on the Cleanup page.</summary>
+    public const bool CleanupUnreviewedOnlyByDefault = false;
+
+    /// <summary>The most cast names a movie in the Cleanup queue comes with: a compilation can have a hundred.</summary>
+    public const int MaxCleanupCastNames = 10;
+
+    /// <summary>The Cleanup page's queue orders the API offers. Random isn't one, since each page would be of another order.</summary>
+    public static readonly IReadOnlyDictionary<string, CleanupOrder> CleanupOrders = new Dictionary<string, CleanupOrder>(StringComparer.Ordinal)
+    {
+        ["largest"] = CleanupOrder.LargestFirst,
+        ["oldest"] = CleanupOrder.OldestAdded,
+    };
+
     /// <summary>The library status of each code, in order (1 to <see cref="MaxStatusCodes"/> codes, none null).</summary>
     public static async Task<ApiOutcome<CodeStatusResponse>> GetStatusesAsync(IReadOnlyList<string>? codes, ILibraryCodeStatusService statuses, CancellationToken ct)
     {
@@ -302,6 +317,28 @@ public static class ApiMovieOperations
         }
         var page = await grid.GetMissingPageAsync(desc ?? MissingDescendingByDefault, resolvedSkip, resolvedTake, ct: ct);
         return ApiOutcome.Ok(new Page<MissingMovie>([.. page.Movies.Select(m => ApiMappers.ToMissingMovie(m))], page.TotalCount, resolvedSkip, resolvedTake));
+    }
+
+    /// <summary>One page of the Cleanup page's queue: the same movies in the same order. Changes nothing, also not a review
+    /// session under way there. An actor id nothing has is invalid.</summary>
+    public static async Task<ApiOutcome<CleanupQueue>> GetCleanupQueueAsync(string? order, int? actorId, bool? unreviewedOnly, int? skip, int? take, IMovieCleanupService cleanup, IActorService actors, CancellationToken ct)
+    {
+        ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
+        if (!CleanupOrders.TryGetValue(string.IsNullOrWhiteSpace(order) ? DefaultCleanupOrder : order.Trim().ToLowerInvariant(), out var queueOrder))
+        {
+            errors["order"] = [$"order must be {string.Join(" or ", CleanupOrders.Keys)}."];
+        }
+        if (actorId is { } id && !await actors.ExistsAsync(id, ct))
+        {
+            errors["actorId"] = [UnknownIds("actor", [id])];
+        }
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
+        }
+
+        var page = await cleanup.GetQueuePageAsync(queueOrder, actorId, unreviewedOnly ?? CleanupUnreviewedOnlyByDefault, resolvedSkip, resolvedTake, ct);
+        return ApiOutcome.Ok(new CleanupQueue([.. page.Rows.Select(ApiMappers.ToCleanupQueueMovie)], page.TotalCount, resolvedSkip, resolvedTake, page.TotalSizeBytes));
     }
 
     /// <summary>A release's metadata by code without adding it: r18.dev first, else javinizer-go. Only a

@@ -111,6 +111,18 @@ public static partial class ApiMappers
         DateOf(movie.MetaReleaseDate),
         MovieWebUrl(movie.Code));
 
+    /// <summary>From <see cref="IMovieCleanupService.GetQueuePageAsync"/>'s projection.</summary>
+    public static CleanupQueueMovie ToCleanupQueueMovie(CleanupQueueRow row) => new(
+        row.Movie.Id,
+        row.Movie.Code,
+        TitleOf(row.Movie),
+        [.. row.CastNames.Take(ApiMovieOperations.MaxCleanupCastNames)],
+        row.CastNames.Count,
+        row.Movie.LocalFileSizeBytes,
+        Utc(row.Movie.FileAddedAt ?? row.Movie.CreatedAt),
+        Utc(row.Movie.LastReviewedAt),
+        row.CumulativeSizeBytes);
+
     /// <summary>A movie read with its files and tags (<see cref="IMovieDetailQueryService.GetByIdAsync"/>).</summary>
     public static MovieDetail ToMovieDetail(Movie movie, IEnumerable<MovieCastEntry> cast, string? jellyfinUrl, string? matchedCode) => new(
         movie.Id,
