@@ -651,6 +651,35 @@ public class NfoEditorFlowTests : IAsyncLifetime
     }
 
     /// <summary>Edit .nfo lives in Movie Detail's Tools menu.</summary>
+    /// <summary>The page is left while the call that creates Monaco's editor is on its way, so its element is gone.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LeavingWhileTheEditorIsCreated_KeepsTheCircuitAlive_AndReleasesIt(bool diff)
+    {
+        var code = diff ? "E2E-NFO-LEAVEDIFF" : "E2E-NFO-LEAVE";
+        await File.WriteAllTextAsync(Path.Combine(Directory.CreateDirectory(Path.Combine(scratchRoot, code)).FullName, $"{code}.nfo"), "<movie><title>E2E Left Movie</title></movie>");
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code);
+        await DbSeeding.SeedLocalLibraryRootPathAsync(fixture.App.Services, scratchRoot);
+        var page = await fixture.NewPageAsync();
+
+        await LeavingWhileAScriptStartsFlowTests.AssertCircuitSurvivesLeavingAsync(
+            page,
+            $"/movies/{movie.Code}",
+            diff ? "blazorMonaco.editor.createDiffEditor" : "blazorMonaco.editor.create",
+            async page =>
+            {
+                await OpenNfoEditorAsync(page);
+                if (!diff) return;
+                var modal = page.Locator(".modal-shell-panel");
+                await modal.Locator(".view-lines").ClickAsync();
+                await page.Keyboard.TypeAsync(" ");
+                await modal.GetByRole(AriaRole.Button, new() { Name = "View diff" }).ClickAsync();
+            });
+
+        await ExpectMonacoModelCountAsync(page, 0);
+    }
+
     private static async Task OpenNfoEditorAsync(IPage page)
     {
         // After an enhanced navigation the page is server-rendered before its handlers are attached; the toolbar

@@ -422,18 +422,7 @@ else
             : (ElementReference?)null;
         focusAlbumName = focusAfterSelecting = false;
         if (target is not { } element) return;
-        try
-        {
-            await element.FocusAsync(preventScroll: true);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-        catch (JSException ex)
-        {
-            // It left the page meanwhile.
-            Logger.LogDebug(ex, "Could not move the focus");
-        }
+        await element.TryFocusAsync(preventScroll: true);
     }
 
     private void SetGallery(ActorPhotoGalleryData loaded)

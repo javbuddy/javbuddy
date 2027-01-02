@@ -74,6 +74,7 @@ One row per product area.
 | `DeleteConfirmDialog.razor` | `DeleteConfirmDialogTests.cs` |
 | `DropdownMenuButton.razor` | `DropdownMenuButtonTests.cs` |
 | `DropdownToggleItem.razor` | `DropdownToggleItemTests.cs` |
+| `ElementFocus.cs` | `ElementFocusTests.cs` |
 | `EnvFieldForm.cs` | via `ConnectionSettingsFormTests.cs` |
 | `FavoriteHeartIcon.razor` | no test |
 | `FilterButtonOption.cs` | via `StatusFilterButtonGroupTests.cs` |
@@ -96,7 +97,6 @@ One row per product area.
 | `JavinizerDestinationAccessWarning.razor` | `JavinizerDestinationAccessWarningTests.cs` |
 | `JellyfinIcon.razor` | no test |
 | `JsModule.cs` | `JsModuleTests.cs` |
-| `ElementFocus.cs` | `ElementFocusTests.cs` |
 | `KeepFocus.razor` | via `TorrentSortFlowTests` (E2E) |
 | `KeyboardShortcut.cs` | via `ShortcutsInfoTests.cs` |
 | `MarkerJumps.cs` | `MarkerJumpsTests.cs` |

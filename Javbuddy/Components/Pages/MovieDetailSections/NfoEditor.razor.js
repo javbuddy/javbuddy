@@ -43,6 +43,7 @@ async function loadMonaco() {
     // chunks have run.
     await new Promise((resolve, reject) => window.require(['vs/editor/editor.main'], resolve, reject));
     await css;
+    ignoreMissingEditors();
 
     // A throwaway editor makes Monaco fetch the XML tokenizer and worker and apply a theme, which
     // generates the <style class="monaco-colors"> restoreMonacoHead() tracks — so it has to exist
@@ -52,6 +53,20 @@ async function loadMonaco() {
     document.body.appendChild(el);
     monaco.editor.create(el, { value: '<a></a>', language: 'xml', automaticLayout: false }).dispose();
     el.remove();
+}
+
+// BlazorMonaco's components create their editor on document.getElementById(id) and then add listeners to it. When the user
+// left the page or closed the dialog while one of those calls was on its way, the element is gone or disposeEditor has
+// released the editor, and the error would end the circuit of the page just opened. Nothing in .NET can catch it.
+function ignoreMissingEditors() {
+    const api = window.blazorMonaco.editor;
+    const onlyWhen = (exists, name) => {
+        const original = api[name];
+        api[name] = (id, ...rest) => exists(id) ? original.call(api, id, ...rest) : undefined;
+    };
+    onlyWhen(id => document.getElementById(id), 'create');
+    onlyWhen(id => document.getElementById(id), 'createDiffEditor');
+    onlyWhen(findEditor, 'setEventListener');
 }
 
 // Blazor's enhanced navigation rebuilds <head> from the newly rendered page, dropping every node
