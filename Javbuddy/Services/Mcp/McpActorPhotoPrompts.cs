@@ -8,9 +8,9 @@ using ModelContextProtocol.Server;
 
 namespace Javbuddy.Services.Mcp;
 
-/// <summary>The MCP prompt for an actor's pictures: what the assistant has to do so that the user can upload a folder of
-/// their own, which no tool can. It only returns text, and looks nothing up. The text never holds a key: the script reads
-/// Api__Key from the user's shell. <see cref="McpPromptArgumentFilter"/> refuses a missing required argument before it gets
+/// <summary>The MCP prompt for an actor's pictures: what the assistant has to do to upload a folder of the user's own, which
+/// no tool can. It asks the user for Api__Key and runs the script itself, or hands it over where it can't run one. The
+/// prompt only returns text, and looks nothing up. The text never holds a key: the script reads it from the shell. <see cref="McpPromptArgumentFilter"/> refuses a missing required argument before it gets
 /// here.</summary>
 [McpServerPromptType]
 public sealed class McpActorPhotoPrompts(IHttpContextAccessor httpContext, IConfiguration configuration, ImageUploadSettings settings)
@@ -19,7 +19,7 @@ public sealed class McpActorPhotoPrompts(IHttpContextAccessor httpContext, IConf
     private static readonly JsonSerializerOptions ValueOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     [McpServerPrompt(Name = "upload_actor_photos", Title = "Upload photos to an actor")]
-    [Description("Upload a folder of images and clips from your computer to an actor's photo gallery. The assistant prepares it and gives you a script to run yourself.")]
+    [Description("Upload a folder of images and clips from your computer to an actor's photo gallery. The assistant asks you for the API key and uploads them, or gives you a script if it can't.")]
     public string UploadActorPhotos(
         [Description("The actor's name.")] string actor,
         [Description("The folder on your computer that holds the images and clips.")] string folder,
@@ -62,16 +62,19 @@ public sealed class McpActorPhotoPrompts(IHttpContextAccessor httpContext, IConf
             2. {(hasAlbum
                 ? "Look for the album in get_actor_photos, ignoring case. If it isn't there, create it with create_actor_album. Remember how many photos it holds (photoCount)."
                 : "Call get_actor_photos and remember how many photos the gallery holds in all (photos.total).")}
-            3. List the images and clips in the folder: the files ending in jpg, jpeg, png, webp, gif, mp4 or webm, in upper or lower case, without hidden files and subfolders. Show me how many there are. If you can't read the folder, leave the count out and go on.
-            4. Give me the script below to run myself. Replace only these three values, and change nothing else:
+            3. List the images and clips in the folder: the files ending in jpg, jpeg, png, webp, gif, mp4 or webm, in upper or lower case, without hidden files and subfolders.
+            4. Fill in the script below. Replace only these three values, and change nothing else:
                - {ActorPhotoUploadScript.ActorPlaceholder}: the actor's id.
                - {ActorPhotoUploadScript.AlbumPlaceholder}: {(hasAlbum ? "the album's id." : "nothing, so that the line is album=''.")}
                - {ActorPhotoUploadScript.FolderPlaceholder}: the folder's whole path, with my home folder written out instead of ~. Quote it for the shell, and any file name you put in a command: keep the single quotes around it, and write each ' in it as '\''.
-               Tell me to save it as a file, to set {ActorPhotoUploadScript.KeyVariable} as its first lines say, and to run the file with bash. It needs bash and curl 7.76 or newer. On Windows without bash, I can upload the files on {actorPage} instead.
                It sends at most {settings.MaxBatchFiles} files and {ApiActorPhotoOperations.PhotosRequestLimit(settings) / (1024 * 1024)} MB in a request. It leaves out images over {settings.MaxSizeMb} MB and names them. It stops at the first request that fails and says which one.
-            5. Once I say it is done, call get_actor_photos again and compare the number of photos with the one from step 2. Tell me if it didn't grow by the number of files. If a request failed, the ones before it are in the gallery: don't let me send those files again.
+            5. Tell me the actor, the album and how many files you found, and ask me for the key of Javbuddy's JSON API (Api__Key). My answer with the key is the go-ahead. If {ActorPhotoUploadScript.KeyVariable} is already set in your shell (check that without printing it), use that one and only ask me whether to go ahead.
+            6. Save the script as a file outside the folder and run it with bash, with the key in {ActorPhotoUploadScript.KeyVariable} for this one command. It needs bash and curl 7.76 or newer. A large upload can take long: run it so that it isn't cut off. Delete the script's file afterwards.
+            7. Call get_actor_photos again and compare the number of photos with the one from step 2. Tell me how many were uploaded, which files were left out, and if the numbers don't match. If a request failed, tell me what the script said. The requests before it are in the gallery: never send those files again, and ask me before you move any of my files or run the script again.
 
-            The script needs the key of Javbuddy's JSON API (Api__Key), which I hold. It reads it from {ActorPhotoUploadScript.KeyVariable} in my own shell. Never ask me for that key, never look for it, and never use the key from your MCP configuration for it. Never run the script yourself, even if you could.
+            About the key: use it only for this upload. Never write it into the script or another file, and never repeat it in an answer. Never look for it in files or settings, and never use the key from your MCP configuration for it.
+
+            If you can't run commands on the computer that has the folder, don't ask me for the key. Give me the filled-in script instead of steps 5 and 6, and tell me to save it as a file, to set {ActorPhotoUploadScript.KeyVariable} as its first lines say, and to run it with bash. Go on with step 7 once I say it is done. On a computer without bash, I can upload the files on {actorPage}.
 
             ```bash
             {ActorPhotoUploadScript.Render(address, settings)}

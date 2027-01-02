@@ -452,9 +452,16 @@ This adds it for the current project only; with `--scope user` you have it in al
 
 #### Uploading local photos from an assistant
 
-The server can't read files on the assistant's machine, and no MCP tool uploads files. A folder of images goes into an actor's gallery from the actor's page in the web UI, or through the JSON API's multipart route. That route needs `Api__Key`, which you hold, not the assistant: it refuses `Mcp__Key`. The `add_actor_photo` tool tells the assistant to leave the upload to you rather than use a key from its MCP configuration on the JSON API.
+The server can't read files on the assistant's machine, and no MCP tool uploads files. A folder of images goes into an actor's gallery from the actor's page in the web UI, or through the JSON API's multipart route. That route needs `Api__Key`: it refuses `Mcp__Key`. On its own, the assistant leaves the upload to you: the `add_actor_photo` tool tells it not to use a key from its MCP configuration on the JSON API.
 
-**With the prompt.** The MCP server has a prompt for this, `upload_actor_photos` ("Upload photos to an actor"). You start it yourself in your assistant's app. It takes the actor's name (`actor`), the folder on your computer (`folder`) and, if you want one, the name of an album (`album`). The assistant then finds the actor, finds or creates the album, counts the files and gives you the script below, filled in with your server's address and limits. You run the script yourself. When it is done, tell the assistant, and it checks that all photos arrived. While `Api__Key` isn't set, the JSON API is off, and the assistant sends you to the actor's page instead.
+**With the prompt.** The MCP server has a prompt for this, `upload_actor_photos` ("Upload photos to an actor"). You start it yourself in your assistant's app. It takes the actor's name (`actor`), the folder on your computer (`folder`) and, if you want one, the name of an album (`album`). The assistant then finds the actor, finds or creates the album, counts the files and asks you for `Api__Key`. With your answer it runs the script below, filled in with your server's address and limits, and checks that all photos arrived. If it can't run commands on the computer with the folder, it doesn't ask for the key and gives you the script to run yourself. While `Api__Key` isn't set, the JSON API is off, and the assistant sends you to the actor's page instead.
+
+Think about the key before you type it into the chat. `Api__Key` opens the whole JSON API, including deleting movie folders, whatever `Mcp__AllowDestructive` says. The chat keeps it, and the assistant's provider gets it. The assistant is told to use it only for this upload and never to save or repeat it, but Javbuddy can't make sure of that. Two ways around it:
+
+- Set the key in the terminal before you start the assistant there: `read -rs JAVBUDDY_API_KEY && export JAVBUDDY_API_KEY`. The assistant then uses that one and only asks whether to go ahead. The key stays out of the chat, but every command the assistant runs in that session can read it.
+- Tell the assistant to give you the script, and run it yourself.
+
+If a key should no longer be used, set a new `Api__Key` and restart Javbuddy.
 
 Not every app shows the prompts of an MCP server:
 

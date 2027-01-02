@@ -102,7 +102,7 @@ A prompt is a ready-made request that you start yourself in your assistant's app
 | `folder` | yes | The folder on your computer. Its subfolders are left out. |
 | `album` | no | The album's name. If there is none with that name, the assistant creates it. Without it, the photos go into no album. |
 
-The assistant finds the actor and the album, gives you a script to run yourself, and afterwards checks that all photos arrived. The script needs `Api__Key`, which it reads from your own shell: the assistant is told never to ask for it or look for it. Without `Api__Key`, you are sent to the actor's page in the web UI.
+The assistant finds the actor and the album, tells you how many files it found, asks you for `Api__Key` and runs the upload. Afterwards it checks that all photos arrived. If it can't run commands on your computer, it gives you the script to run yourself. A key you type into the chat also goes to the assistant's provider, and it opens the whole JSON API: [set it in your shell instead](configuration.md#uploading-local-photos-from-an-assistant) if you don't want that. Without `Api__Key` on the server, you are sent to the actor's page in the web UI.
 
 In Claude Code, the prompt is `/mcp__javbuddy__upload_actor_photos`, if you named the server `javbuddy`. Not every app shows prompts: Copilot sessions in VS Code don't. [Uploading local photos from an assistant](configuration.md#uploading-local-photos-from-an-assistant) has the details and the script.
 
