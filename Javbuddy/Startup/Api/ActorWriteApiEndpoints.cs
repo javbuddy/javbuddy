@@ -67,7 +67,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapPost("/{id:int}/merge", MergeAsync)
             .WithSummary("Merge the actor into another one; answers the actor merged into")
-            .WithDescription("As the Merge dialog does: the target keeps its profile and fills in what it lacks from this actor, takes this actor's names as aliases and their movies, and this actor is deleted. updateNfoOnDisk (default false) also rewrites the name in their movies' .nfo files. Merging an actor into itself, or into an unidentified performer, is a 422; an unknown target a 404.")
+            .WithDescription("As the Merge dialog does: the target keeps its profile, fills in what it lacks from this actor, and takes this actor's names as aliases, their movies and their photos; this actor is deleted. The target is also marked as a favorite, retired or transgender if this actor was, as both are the same person. An unidentified performer's name, profile and marks aren't taken over. updateNfoOnDisk (default false) also rewrites the name in their movies' .nfo files. Merging an actor into itself, or into an unidentified performer, is a 422; an unknown target a 404.")
             .Accepts<ActorMergeRequest>("application/json")
             .Produces<ActorDetail>()
             .ProducesValidationProblem()

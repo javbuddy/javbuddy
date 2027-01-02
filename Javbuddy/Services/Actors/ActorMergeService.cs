@@ -177,8 +177,13 @@ public sealed class ActorMergeService(
 
         // 1. Consolidate metadata into target where target fields are missing. An unidentified performer carries only
         // tags and a photo, so there is nothing of theirs to copy over (and nothing they might wrongly overwrite).
+        var newMarks = default(ActorMarks);
         if (!source.IsPlaceholder)
         {
+            newMarks = new ActorMarks(
+                Favorite: source.IsFavorite && !target.IsFavorite,
+                Retired: source.IsRetired && !target.IsRetired,
+                Transgender: source.IsTransgender && !target.IsTransgender);
             if (string.IsNullOrWhiteSpace(target.JapaneseNameKanji) && !string.IsNullOrWhiteSpace(source.JapaneseNameKanji))
             {
                 target.JapaneseNameKanji = source.JapaneseNameKanji.Trim();
@@ -198,7 +203,7 @@ public sealed class ActorMergeService(
                 target.JellyfinPersonId = source.JellyfinPersonId.Trim();
                 target.JellyfinServerId = source.JellyfinServerId;
             }
-            if (!target.IsFavorite && source.IsFavorite)
+            if (newMarks.Favorite)
             {
                 target.IsFavorite = true;
                 target.FavoritedAt = source.FavoritedAt ?? timeProvider.GetUtcNow().UtcDateTime;
@@ -361,7 +366,7 @@ public sealed class ActorMergeService(
             await nfoSyncService.SyncActorAsync(target.Id, sourceCandidateNames, ct);
         }
 
-        return ActorOperationResult.Ok(target);
+        return ActorOperationResult.Ok(target) with { NewMarks = newMarks };
     }
 
     private static async Task MoveGalleryAsync(AppDbContext db, int sourceActorId, int targetActorId, CancellationToken ct)

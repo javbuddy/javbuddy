@@ -141,11 +141,17 @@ public sealed record ActorOperationResult(bool Success, string? ErrorMessage = n
     /// count them.</summary>
     public int? LinkedMovies { get; init; }
 
+    /// <summary>What a merge marked the target as, which it wasn't before.</summary>
+    public ActorMarks NewMarks { get; init; }
+
     public static ActorOperationResult Ok(Actor actor) => new(true, null, actor);
     public static ActorOperationResult OkWithWarning(Actor actor, string warning) => new(true, null, actor, warning);
     public static ActorOperationResult Fail(string error) => new(false, error, null);
     public static ActorOperationResult Duplicate(int existingActorId, string error) => new(false, error, null) { DuplicateOfId = existingActorId };
 }
+
+/// <summary>The marks a merge gives the target when either actor has them.</summary>
+public readonly record struct ActorMarks(bool Favorite, bool Retired, bool Transgender);
 
 /// <summary>What setting an actor's r18.dev name would do: why it's refused, or how many movies' casts have the name as a
 /// credit that becomes the actor's main name for good.</summary>

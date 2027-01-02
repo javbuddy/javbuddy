@@ -864,6 +864,27 @@ public class ActorServiceTests
     }
 
     [Fact]
+    public async Task MergeAsync_ReturnsOnlyTheMarksItSwitchedOn()
+    {
+        using var factory = new TestDbContextFactory();
+        var source = new Actor { FirstName = "Source", IsFavorite = true, IsRetired = true };
+        var target = new Actor { FirstName = "Target", IsRetired = true, IsTransgender = true };
+        var plain = new Actor { FirstName = "Plain" };
+        await factory.AddRangeAsync(source, target, plain);
+        var merges = TestServices.ActorMergeService(factory);
+
+        var switched = await merges.MergeAsync(source.Id, target.Id);
+        var unchanged = await merges.MergeAsync(plain.Id, target.Id);
+
+        Assert.Equal(new ActorMarks(Favorite: true, Retired: false, Transgender: false), switched.NewMarks);
+        Assert.True(unchanged.Success);
+        Assert.Equal(default, unchanged.NewMarks);
+        await using var check = await factory.CreateDbContextAsync();
+        var merged = await check.Actors.SingleAsync();
+        Assert.Equal((true, true, true), (merged.IsFavorite, merged.IsRetired, merged.IsTransgender));
+    }
+
+    [Fact]
     public async Task MergeAsync_ConsolidatesMetadata_Aliases_Relations_AndDeletesSource()
     {
         using var factory = new TestDbContextFactory();

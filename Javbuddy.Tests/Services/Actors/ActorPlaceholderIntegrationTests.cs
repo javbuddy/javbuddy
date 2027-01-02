@@ -161,6 +161,7 @@ public class ActorPlaceholderIntegrationTests
         {
             var placeholder = await db.Actors.FindAsync(placeholderId);
             placeholder!.IsFavorite = true;
+            placeholder.IsRetired = true;
             placeholder.HeightCm = 150;
             placeholder.JapaneseNameKanji = "素人";
             var target = new Actor { FirstName = "Yui", LastName = "Hatano" };
@@ -169,11 +170,14 @@ public class ActorPlaceholderIntegrationTests
             targetId = target.Id;
         }
 
-        await TestServices.ActorMergeService(factory).MergeAsync(placeholderId, targetId);
+        var result = await TestServices.ActorMergeService(factory).MergeAsync(placeholderId, targetId);
 
+        Assert.True(result.Success);
+        Assert.Equal(default, result.NewMarks);
         await using var check = await factory.CreateDbContextAsync();
         var merged = await check.Actors.SingleAsync();
         Assert.False(merged.IsFavorite);
+        Assert.False(merged.IsRetired);
         Assert.Null(merged.HeightCm);
         Assert.Null(merged.JapaneseNameKanji);
     }
