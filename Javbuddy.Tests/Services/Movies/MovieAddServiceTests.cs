@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
@@ -39,7 +40,9 @@ public class MovieAddServiceTests
         ILibraryCodeMatcher? matcher = null,
         IR18DevDumpStore? dump = null,
         MovieAddLock? addLock = null,
-        INfoSyncService? nfoSync = null)
+        INfoSyncService? nfoSync = null,
+        MovieAddLookups? lookups = null,
+        TimeProvider? timeProvider = null)
     {
         if (jellyfinClient is null)
         {
@@ -65,7 +68,7 @@ public class MovieAddServiceTests
         notifier ??= TestServices.MovieChangeNotifier();
         matcher ??= new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
         return new MovieAddService(factory, jellyfinClient, localLibraryClient, localLibraryClient, localLibraryClient, nfoSync ?? Substitute.For<INfoSyncService>(), javinizerClient, notifier, matcher,
-            dump ?? NoDump(), addLock ?? new MovieAddLock(), NullLogger<MovieAddService>.Instance, TimeProvider.System);
+            dump ?? NoDump(), addLock ?? new MovieAddLock(), lookups ?? new MovieAddLookups(), NullLogger<MovieAddService>.Instance, timeProvider ?? TimeProvider.System);
     }
 
     [Fact]
@@ -303,12 +306,15 @@ public class MovieAddServiceTests
             await db.SaveChangesAsync();
         }
 
-        var outcome = await CreateService(factory, notifier: notifier, matcher: matcher).AddIfNotTrackedAsync("abc-123");
+        var lookups = new MovieAddLookups();
+        var outcome = await CreateService(factory, notifier: notifier, matcher: matcher, lookups: lookups).AddIfNotTrackedAsync("abc-123");
 
         Assert.Null(outcome.Added);
         Assert.Equal(existingId, outcome.Existing?.Id);
         await using var readDb = await factory.CreateDbContextAsync();
         Assert.Single(await readDb.Movies.ToListAsync());
+        Assert.Null(outcome.Warning);
+        Assert.Null(lookups.Find("ABC-123"));
         // The refused add leaves the delete history alone.
         Assert.Single(await readDb.DeletedMovies.ToListAsync());
     }
@@ -596,5 +602,331 @@ public class MovieAddServiceTests
 
         Assert.Equal([MovieStatus.Missing, MovieStatus.Got], seen);
         Assert.Equal(MovieStatus.Got, (await matcher.MatchAsync("ABC-123")).Tracked?.Status);
+    }
+
+    /// <summary>What the calls of one app share, with a clock for the wait and a javinizer-go that answers when the test
+    /// says so. Each call gets a service of its own, as each request does.</summary>
+    private sealed class TwoAdds : IDisposable
+    {
+        private readonly TestDbContextFactory factory;
+        private readonly MovieChangeNotifier notifier = TestServices.MovieChangeNotifier();
+        private readonly LibraryCodeMatcher matcher;
+        private readonly MovieAddLock addLock = new();
+        private readonly ITestLocalLibrary? library;
+        private readonly IJavinizerClient javinizer = Substitute.For<IJavinizerClient>();
+        private readonly SemaphoreSlim asked = new(0);
+
+        public TwoAdds(TestDbContextFactory factory, ITestLocalLibrary? library = null)
+        {
+            (this.factory, this.library) = (factory, library);
+            matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
+            javinizer.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(call =>
+            {
+                asked.Release();
+                return Answer.Task.WaitAsync(call.Arg<CancellationToken>());
+            });
+        }
+
+        public MovieAddLookups Lookups { get; } = new();
+
+        public SignalingFakeTimeProvider Clock { get; } = new();
+
+        public TaskCompletionSource<JavinizerScrapeResult> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public static JavinizerScrapeResult Found => new(true, new MovieViewDto { Title = "Scraped Title" }, null);
+
+        public static JavinizerScrapeResult Nothing => new(false, null, "nothing");
+
+        public MovieAddService Service() =>
+            CreateService(factory, localLibraryClient: library, javinizerClient: javinizer, notifier: notifier, matcher: matcher, addLock: addLock, lookups: Lookups, timeProvider: Clock);
+
+        public Task<MovieAddOutcome> AddAsync(string code, CancellationToken ct = default) => Service().AddIfNotTrackedAsync(code, ct);
+
+        /// <summary>Completes once one more add asks javinizer-go.</summary>
+        public async Task LookingUpAsync() => Assert.True(await asked.WaitAsync(TimeSpan.FromSeconds(30)));
+
+        /// <summary>The first add, once it is looking the movie up, and a second one, once it is waiting for that.</summary>
+        public async Task<(Task<MovieAddOutcome> First, Task<MovieAddOutcome> Second)> StartAsync(CancellationToken first = default, CancellationToken second = default)
+        {
+            var adding = AddAsync("ABC-123", first);
+            await LookingUpAsync();
+            var waiting = AddAsync("abc00123", second);
+            await Clock.WaitForTimerAsync();
+            Assert.False(waiting.IsCompleted);
+            return (adding, waiting);
+        }
+
+        public void Delete()
+        {
+            using (var db = factory.CreateDbContext())
+            {
+                db.Movies.Remove(db.Movies.Single());
+                db.SaveChanges();
+            }
+            notifier.NotifyChanged();
+        }
+
+        public void Dispose() => factory.Dispose();
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_AddedTwiceAtOnce_TheSecondWaitsForTheLookup()
+    {
+        var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var adds = new TwoAdds(factory);
+        var (first, second) = await adds.StartAsync();
+
+        adds.Answer.SetResult(TwoAdds.Found);
+
+        var outcome = await second;
+        // As soon as the second add answers, the metadata is there.
+        await using (var db = await factory.CreateDbContextAsync()) Assert.Equal("Scraped Title", (await db.Movies.SingleAsync()).MetaTitle);
+        Assert.Null(outcome.Added);
+        Assert.Null(outcome.Warning);
+        Assert.Equal((await first).Added!.Movie.Id, outcome.Existing!.Id);
+        Assert.Null(adds.Lookups.Find("ABC-123"));
+        // Nobody waits any more.
+        Assert.NotNull((await adds.AddAsync("ABC-123")).Existing);
+        Assert.False(await adds.Clock.TryWaitForTimerAsync(TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_TheLookupMadeTheMovieGot_TheSecondAddSaysSo()
+    {
+        var factory = TestDbContextFactory.WithConnectionPerContext();
+        var found = new TaskCompletionSource<LocalLookupResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            asked.TrySetResult();
+            return found.Task;
+        });
+        library.RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            await factory.AddAsync(new MovieFile { MovieId = call.Arg<int>(), FileName = "ABC-123.mp4", IsPrimary = true });
+            return new OperationResult(true, null);
+        });
+        using var adds = new TwoAdds(factory, library);
+        var first = adds.AddAsync("ABC-123");
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var second = adds.AddAsync("ABC-123");
+        await adds.Clock.WaitForTimerAsync();
+
+        found.SetResult(new LocalLookupResult(true, "/media/ABC-123", new LocalMovieMetadata { Title = "Local Title", VideoFileName = "ABC-123.mp4", VideoFileSizeBytes = 5 }, null));
+
+        Assert.Equal(MovieStatus.Got, (await second).Existing!.Status);
+        Assert.Equal(MovieStatus.Got, (await first).Added!.Movie.Status);
+    }
+
+    [Theory]
+    [InlineData("finds nothing")]
+    [InlineData("throws")]
+    [InlineData("is cancelled")]
+    public async Task AddIfNotTrackedAsync_TheLookupFails_TheSecondAddReturnsTheMovie(string how)
+    {
+        using var adds = new TwoAdds(TestDbContextFactory.WithConnectionPerContext());
+        using var cancel = new CancellationTokenSource();
+        var (first, second) = await adds.StartAsync(first: cancel.Token);
+
+        if (how == "is cancelled") await cancel.CancelAsync();
+        else if (how == "throws") adds.Answer.SetException(new InvalidOperationException("lookup exploded"));
+        else adds.Answer.SetResult(TwoAdds.Nothing);
+
+        var outcome = await second;
+        Assert.Equal(("ABC-123", MovieStatus.Missing), (outcome.Existing!.Code, outcome.Existing.Status));
+        Assert.Null(outcome.Warning);
+        Assert.Null(adds.Lookups.Find("ABC-123"));
+        if (how == "is cancelled") await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        else if (how == "throws") await Assert.ThrowsAsync<InvalidOperationException>(() => first);
+        else Assert.False((await first).Added!.MetadataFound);
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_TheWaitRunsOut_ReturnsTheMovieWithAWarning()
+    {
+        using var adds = new TwoAdds(TestDbContextFactory.WithConnectionPerContext());
+        var (first, second) = await adds.StartAsync();
+
+        adds.Clock.Advance(MovieAddService.LookupWait - TimeSpan.FromSeconds(1));
+        Assert.False(second.IsCompleted);
+        adds.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        var outcome = await second;
+        Assert.Equal("ABC-123", outcome.Existing!.Code);
+        Assert.Equal(MovieAddService.StillLookedUp, outcome.Warning);
+        Assert.False(first.IsCompleted);
+        adds.Answer.SetResult(TwoAdds.Found);
+        Assert.True((await first).Added!.MetadataFound);
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_CancellingTheSecondAdd_LeavesTheFirstAlone()
+    {
+        using var adds = new TwoAdds(TestDbContextFactory.WithConnectionPerContext());
+        using var cancel = new CancellationTokenSource();
+        var (first, second) = await adds.StartAsync(second: cancel.Token);
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        Assert.False(first.IsCompleted);
+        adds.Answer.SetResult(TwoAdds.Found);
+        Assert.True((await first).Added!.MetadataFound);
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_DeletedDuringTheLookup_TheSecondAddAddsItAgain()
+    {
+        var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var adds = new TwoAdds(factory);
+        var (first, second) = await adds.StartAsync();
+
+        adds.Delete();
+        adds.Answer.SetResult(TwoAdds.Found);
+
+        var added = (await second).Added!;
+        Assert.NotEqual((await first).Added!.Movie.Id, added.Movie.Id);
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = await db.Movies.SingleAsync();
+        Assert.Equal((added.Movie.Id, "Scraped Title"), (movie.Id, movie.MetaTitle));
+    }
+
+    /// <summary>The time the first wait took isn't there again for the second one.</summary>
+    [Fact]
+    public async Task AddIfNotTrackedAsync_DeletedAndAddedAgainDuringTheWait_DoesNotStartTheWaitOver()
+    {
+        using var adds = new TwoAdds(TestDbContextFactory.WithConnectionPerContext());
+        var (first, second) = await adds.StartAsync();
+        adds.Delete();
+        var third = adds.AddAsync("ABC-123");
+        await adds.LookingUpAsync();
+
+        adds.Clock.Advance(MovieAddService.LookupWait);
+
+        var outcome = await second.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(MovieAddService.StillLookedUp, outcome.Warning);
+        adds.Answer.SetResult(TwoAdds.Found);
+        await first;
+        Assert.Equal((await third).Added!.Movie.Id, outcome.Existing!.Id);
+    }
+
+    /// <summary>A release no metadata source has yet: the studio's details that Discover saves are there for the second add,
+    /// whichever way it came.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AddWithFallbackAsync_DiscoverAddsAtOnce_TheSecondSeesTheStudiosDetails(bool secondIsDiscover)
+    {
+        // Holds back the save of the studio's details, as a busy database would.
+        var nextSave = new BeforeNextSave();
+        var factory = TestDbContextFactory.WithConnectionPerContext(nextSave);
+        using var adds = new TwoAdds(factory);
+        var candidate = await factory.AddAsync(new DiscoveredMovieCandidate { Code = "ABC-123", Title = "Studio Title", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New });
+        var saving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var save = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        nextSave.Do(
+            () =>
+            {
+                saving.SetResult();
+                return save.Task;
+            },
+            db => db.ChangeTracker.Entries<Movie>().Any(entry => entry.Entity.MetaTitle == "Studio Title"));
+        Task<MovieAddOutcome> DiscoverAsync() => TestServices.MovieDiscoveryService([], factory, adds.Service(), adds.Clock).AddCandidateAsync(candidate.Id);
+        var first = DiscoverAsync();
+        await adds.LookingUpAsync();
+        var second = secondIsDiscover ? DiscoverAsync() : adds.AddAsync("abc123");
+        await adds.Clock.WaitForTimerAsync();
+
+        adds.Answer.SetResult(TwoAdds.Nothing);
+        await saving.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.NotNull(adds.Lookups.Find("ABC-123"));
+        Assert.False(second.IsCompleted);
+        save.SetResult();
+
+        var existing = (await second).Existing!;
+        await using (var db = await factory.CreateDbContextAsync()) Assert.Equal((existing.Id, "Studio Title"), await TitleAsync(db));
+        Assert.Equal(existing.Id, (await first).Added!.Movie.Id);
+
+        static async Task<(int, string?)> TitleAsync(AppDbContext db)
+        {
+            var movie = await db.Movies.SingleAsync();
+            return (movie.Id, movie.MetaTitle);
+        }
+    }
+
+    [Fact]
+    public async Task AddWithFallbackAsync_TheFallbackFails_KeepsTheMovie_AndNobodyWaitsOn()
+    {
+        var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var adds = new TwoAdds(factory);
+        var first = adds.Service().AddWithFallbackAsync("ABC-123", (_, _) => throw new IOException("The disk is full."));
+        await adds.LookingUpAsync();
+        var second = adds.AddAsync("ABC-123");
+        await adds.Clock.WaitForTimerAsync();
+
+        adds.Answer.SetResult(TwoAdds.Nothing);
+
+        await Assert.ThrowsAsync<IOException>(() => first);
+        Assert.Null((await second).Warning);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal((await second).Existing!.Id, (await db.Movies.SingleAsync()).Id);
+        Assert.Null(adds.Lookups.Find("ABC-123"));
+    }
+
+    [Fact]
+    public async Task AddWithFallbackAsync_TheMovieExists_LeavesItAlone()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new Movie { Code = "ABC-123" });
+        var ran = false;
+
+        var outcome = await CreateService(factory).AddWithFallbackAsync("ABC-123", (_, _) =>
+        {
+            ran = true;
+            return Task.CompletedTask;
+        });
+
+        Assert.NotNull(outcome.Existing);
+        Assert.False(ran);
+    }
+
+    /// <summary>Whoever can see the movie can see that it is being looked up.</summary>
+    [Fact]
+    public async Task AddIfNotTrackedAsync_RegistersTheLookup_BeforeTheMovieIsSaved()
+    {
+        var nextSave = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(nextSave);
+        var lookups = new MovieAddLookups();
+        Task? running = null;
+        nextSave.Do(
+            () =>
+            {
+                running = lookups.Find("ABC-123");
+                return Task.CompletedTask;
+            },
+            db => db.ChangeTracker.Entries<Movie>().Any(entry => entry.State == EntityState.Added));
+
+        await CreateService(factory, lookups: lookups).AddIfNotTrackedAsync("abc123");
+
+        Assert.NotNull(running);
+        Assert.True(running.IsCompletedSuccessfully);
+        Assert.Null(lookups.Find("ABC-123"));
+    }
+
+    [Fact]
+    public async Task MovieAddLookups_AnEarlierLookupEnding_LeavesTheOneThatReplacedIt()
+    {
+        var lookups = new MovieAddLookups();
+        var earlier = lookups.Start("ABC-123");
+        var waiting = lookups.Find("ABC-123")!;
+        var later = lookups.Start("ABC-123");
+
+        earlier.Dispose();
+
+        await waiting;
+        Assert.False(lookups.Find("ABC-123")!.IsCompleted);
+        later.Dispose();
+        Assert.Null(lookups.Find("ABC-123"));
     }
 }

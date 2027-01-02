@@ -535,6 +535,8 @@ else
         var code = outcome.Movie.Code;
         if (string.Equals(code, RouteCode, StringComparison.OrdinalIgnoreCase))
         {
+            // First: a failed reload has its own notice, which matters more.
+            if (outcome.Warning is { } warning) OnNotice(new MovieNotice(warning, IsWarning: true));
             await ReloadAfterAddAsync();
         }
         // A movie tracked all along under another form of the code: the preview and the dialog say so and link to it.

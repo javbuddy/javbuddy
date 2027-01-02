@@ -19,7 +19,7 @@
             }
         </div>
 
-        <AlreadyInLibraryNotice Movie="existing" />
+        <AlreadyInLibraryNotice Outcome="lastAdd" />
         @if (addError is not null)
         {
             <div class="alert alert-danger">@addError</div>
@@ -50,8 +50,8 @@
     private R18DevRelatedReleases? shown;
     private readonly HashSet<string> addingCodes = new(StringComparer.OrdinalIgnoreCase);
     private string? addError;
-    // The tracked movie the last added release turned out to be.
-    private Movie? existing;
+    // For a release that turned out to be a tracked movie.
+    private MovieAddOutcome? lastAdd;
     private bool showSearchModal;
     private string? searchCode;
 
@@ -61,7 +61,7 @@
         shown = Related;
         rows = Related.Rows.ToList();
         addError = null;
-        existing = null;
+        lastAdd = null;
     }
 
     private void OpenSearchModal(string code)
@@ -73,11 +73,11 @@
     private async Task AddAsync(string code)
     {
         if (!addingCodes.Add(code)) return;
-        existing = null;
+        lastAdd = null;
         await UiGuard.RunAsync(async () =>
         {
             var outcome = await MovieAddService.AddIfNotTrackedAsync(code);
-            existing = outcome.Existing;
+            lastAdd = outcome;
             ApplyAdded(outcome.Movie);
         }, Logger, e => addError = e, $"Couldn't add {code}");
         addingCodes.Remove(code);

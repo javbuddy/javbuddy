@@ -22,7 +22,7 @@
     </button>
 </div>
 
-<AlreadyInLibraryNotice Movie="existing" CssClass="py-2" />
+<AlreadyInLibraryNotice Outcome="lastAdd" CssClass="py-2" />
 @if (previewAddError is not null)
 {
     <div class="alert alert-danger py-2 movie-cover-save-notice" role="alert">@previewAddError</div>
@@ -51,12 +51,12 @@
 
     private bool addingPreview;
     private string? previewAddError;
-    private Movie? existing;
+    private MovieAddOutcome? lastAdd;
 
     private async Task AddToLibrary()
     {
         addingPreview = true;
-        existing = null;
+        lastAdd = null;
         MovieAddOutcome? outcome = null;
         var added = await UiGuard.RunAsync(async () => outcome = await MovieAddService.AddIfNotTrackedAsync(Preview.DvdId),
             Logger, e => previewAddError = e, $"Couldn't add {Preview.DvdId} to the library");
@@ -66,7 +66,7 @@
         // (added elsewhere since the page opened), the reload shows the movie.
         if (outcome!.Existing is { } tracked && !string.Equals(tracked.Code, Preview.DvdId, StringComparison.OrdinalIgnoreCase))
         {
-            existing = tracked;
+            lastAdd = outcome;
             return;
         }
 

@@ -265,7 +265,7 @@ public sealed class UnreadableNfoTests : IDisposable
         jellyfin.LookupMovieAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaServerLookupResult(true, [], null));
         var notifier = TestServices.MovieChangeNotifier();
         var matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
-        var add = new MovieAddService(factory, jellyfin, library, library, library, nfoSync, javinizer, notifier, matcher, MovieAddServiceTests.NoDump(), new MovieAddLock(), NullLogger<MovieAddService>.Instance, TimeProvider.System);
+        var add = new MovieAddService(factory, jellyfin, library, library, library, nfoSync, javinizer, notifier, matcher, MovieAddServiceTests.NoDump(), new MovieAddLock(), new MovieAddLookups(), NullLogger<MovieAddService>.Instance, TimeProvider.System);
 
         using (AddFolder("malformed"))
         {

@@ -1,4 +1,7 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
+using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MovieDiscovery;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.Services.Movies;
@@ -303,14 +306,14 @@ public class MovieDiscoveryServiceTests
         var candidateId = candidate.Id;
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
+        movieAddService.AddWithFallbackAsync("SIVR-501", Arg.Any<Func<Movie, CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .Returns(Added(new Movie { Code = "SIVR-501" }, true, null));
 
         var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
         await service.AddCandidateAsync(candidateId);
 
-        await movieAddService.Received(1).AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>());
+        await movieAddService.Received(1).AddWithFallbackAsync("SIVR-501", Arg.Any<Func<Movie, CancellationToken, Task>>(), Arg.Any<CancellationToken>());
 
         await using var db2 = await factory.CreateDbContextAsync();
         var updated = await db2.DiscoveredMovieCandidates.SingleAsync(c => c.Id == candidateId);
@@ -333,24 +336,15 @@ public class MovieDiscoveryServiceTests
             Status = DiscoveredMovieStatus.New,
         };
 
-        // Simulates what the real IMovieAddService.AddIfNotTrackedAsync already persisted before
-        // returning MetadataFound: false — a bare Movie row with no metadata yet.
-        var movie = new Movie { Code = "SIVR-501" };
-        await factory.AddRangeAsync(candidate, movie);
+        await factory.AddAsync(candidate);
 
-        var candidateId = candidate.Id;
-        var movieId = movie.Id;
+        // javinizer-go finds nothing.
+        var service = TestServices.MovieDiscoveryService([], factory, MovieAddServiceTests.CreateService(factory), TimeProvider.System);
 
-        var movieAddService = Substitute.For<IMovieAddService>();
-        movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
-            .Returns(Added(new Movie { Id = movieId, Code = "SIVR-501" }, false, "no metadata found"));
-
-        var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
-
-        await service.AddCandidateAsync(candidateId);
+        Assert.False((await service.AddCandidateAsync(candidate.Id)).Added!.MetadataFound);
 
         await using var db2 = await factory.CreateDbContextAsync();
-        var updated = await db2.Movies.SingleAsync(m => m.Id == movieId);
+        var updated = await db2.Movies.SingleAsync();
         Assert.Equal("Candidate Title", updated.MetaTitle);
         Assert.Equal("S1 NO.1 STYLE", updated.MetaStudio);
         Assert.Equal(new DateTime(2026, 12, 1), updated.MetaReleaseDate);
@@ -366,7 +360,6 @@ public class MovieDiscoveryServiceTests
     {
         using var factory = new TestDbContextFactory();
         int candidateId;
-        int movieId;
         int femaleActorId;
         int maleActorId;
         await using (var db = await factory.CreateDbContextAsync())
@@ -389,22 +382,14 @@ public class MovieDiscoveryServiceTests
                 Status = DiscoveredMovieStatus.New,
             };
             db.DiscoveredMovieCandidates.Add(candidate);
-
-            var movie = new Movie { Code = "SIVR-501" };
-            db.Movies.Add(movie);
             await db.SaveChangesAsync();
 
             candidateId = candidate.Id;
-            movieId = movie.Id;
         }
 
-        var movieAddService = Substitute.For<IMovieAddService>();
-        movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
-            .Returns(Added(new Movie { Id = movieId, Code = "SIVR-501" }, false, "no metadata found"));
+        var service = TestServices.MovieDiscoveryService([], factory, MovieAddServiceTests.CreateService(factory), TimeProvider.System);
 
-        var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
-
-        await service.AddCandidateAsync(candidateId);
+        var movieId = (await service.AddCandidateAsync(candidateId)).Added!.Movie.Id;
 
         await using var db2 = await factory.CreateDbContextAsync();
         var links = await db2.MovieActors.Where(ma => ma.MovieId == movieId).ToListAsync();
@@ -431,23 +416,36 @@ public class MovieDiscoveryServiceTests
             Status = DiscoveredMovieStatus.New,
         };
 
-        var movie = new Movie { Code = "SIVR-501", MetaTitle = "Real javinizer-go Title" };
-        await factory.AddRangeAsync(candidate, movie);
+        await factory.AddAsync(candidate);
+        var javinizer = Substitute.For<IJavinizerClient>();
+        javinizer.ScrapeAsync("SIVR-501", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Real javinizer-go Title" }, null));
 
-        var candidateId = candidate.Id;
-        var movieId = movie.Id;
+        var service = TestServices.MovieDiscoveryService([], factory, MovieAddServiceTests.CreateService(factory, javinizerClient: javinizer), TimeProvider.System);
 
-        var movieAddService = Substitute.For<IMovieAddService>();
-        movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
-            .Returns(Added(new Movie { Id = movieId, Code = "SIVR-501" }, true, null));
-
-        var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
-
-        await service.AddCandidateAsync(candidateId);
+        await service.AddCandidateAsync(candidate.Id);
 
         await using var db2 = await factory.CreateDbContextAsync();
-        var updated = await db2.Movies.SingleAsync(m => m.Id == movieId);
-        Assert.Equal("Real javinizer-go Title", updated.MetaTitle);
+        Assert.Equal("Real javinizer-go Title", (await db2.Movies.SingleAsync()).MetaTitle);
+    }
+
+    /// <summary>A folder whose .nfo can't be read counts as a lookup without metadata; one without an .nfo doesn't.</summary>
+    [Theory]
+    [InlineData("it isn't valid XML", "Candidate Title")]
+    [InlineData(null, null)]
+    public async Task AddCandidateAsync_ALibraryFolderWithoutMetadata_GetsTheCandidatesOnlyWhenItsNfoIsUnreadable(string? nfoReadError, string? title)
+    {
+        using var factory = new TestDbContextFactory();
+        var candidate = new DiscoveredMovieCandidate { Code = "SIVR-501", Title = "Candidate Title", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New };
+        await factory.AddAsync(candidate);
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.TryGetMetadataAsync("SIVR-501", Arg.Any<CancellationToken>())
+            .Returns(new LocalLookupResult(true, "/media/SIVR-501", new LocalMovieMetadata { IsGenerated = true, NfoReadError = nfoReadError }, null));
+        library.RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
+
+        await TestServices.MovieDiscoveryService([], factory, MovieAddServiceTests.CreateService(factory, localLibraryClient: library), TimeProvider.System).AddCandidateAsync(candidate.Id);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(title, (await db.Movies.SingleAsync()).MetaTitle);
     }
 
     [Fact]
@@ -501,7 +499,7 @@ public class MovieDiscoveryServiceTests
 
         var existing = new Movie { Id = 42, Code = "SIVR-777", Status = MovieStatus.Got };
         var movieAddService = Substitute.For<IMovieAddService>();
-        movieAddService.AddIfNotTrackedAsync("SIVR-777", Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, existing));
+        movieAddService.AddWithFallbackAsync("SIVR-777", Arg.Any<Func<Movie, CancellationToken, Task>>(), Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, existing));
         var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
         var outcome = await service.AddCandidateAsync(candidateId);

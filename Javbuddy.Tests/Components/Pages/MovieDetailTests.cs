@@ -1164,6 +1164,29 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.Equal(address, new Uri(Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri).AbsolutePath);
     }
 
+    [Fact]
+    public async Task PreviewMovie_ThatAnotherAddIsStillLookingUp_ShowsTheMovieAndSaysSo()
+    {
+        var dumpStore = Substitute.For<IR18DevDumpStore>();
+        dumpStore.GetMovieByCodeAsync("MGMJ-077", Arg.Any<CancellationToken>())
+            .Returns(new R18DevMovieDetail("MGMJ-077", "Preview Title", null, "Preview Description", null, 120,
+                null, null, null, null, null, null, [], [], null, [], []));
+        using var factory = SetUpServices(r18DevDumpStore: dumpStore);
+        await factory.AddAsync(new R18DevSettings { Enabled = true });
+        Services.GetRequiredService<IMovieAddService>().AddIfNotTrackedAsync("MGMJ-077", Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                var movie = new Movie { Code = "MGMJ-077" };
+                factory.Add(movie);
+                return new MovieAddOutcome(null, movie) { Warning = MovieAddService.StillLookedUp };
+            });
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "MGMJ-077"));
+
+        await cut.FindAll("button.page-toolbar-btn").Single(b => b.TextContent.Contains("Add to Library")).ClickAsync();
+
+        cut.WaitForAssertion(() => Assert.Contains(MovieAddService.StillLookedUp, cut.Find(".alert-warning").TextContent));
+    }
+
     // The movie has replaced the preview by the time the reload fails, so the page says it, not the preview.
     [Fact]
     public async Task PreviewMovie_WhoseReloadFailsAfterAdding_SaysThatItWasAdded()
