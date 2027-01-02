@@ -236,4 +236,165 @@ public class TagRuleServiceTests
         Assert.Equal(["Alpha", "Zeta"], rules.Select(r => r.SourceValue));
         Assert.All(rules, r => Assert.Equal("Solo", r.TargetTagName));
     }
+
+    // ---- both kinds together ----
+
+    private static IEnumerable<string> Names(TagRulePage page) => page.Rules.Select(r => $"{(r.Target is null ? "ignored" : "replacement")} {r.Value}");
+
+    [Fact]
+    public async Task GetRulesPageAsync_PagesOverBothKinds_IgnoredFirst_ThenByNameAndId()
+    {
+        using var factory = new TestDbContextFactory();
+        var target = await factory.AddAsync(new Tag { Name = "Target" });
+        // One at a time, so that the ids follow this order.
+        foreach (var (value, mode) in new[] { ("beta", TagMatchMode.Exact), ("Gamma", TagMatchMode.CaseInsensitive), ("BETA", TagMatchMode.Exact), ("Alpha", TagMatchMode.CaseInsensitive) })
+        {
+            await factory.AddAsync(new IgnoredTag { Value = value, MatchMode = mode });
+            await factory.AddAsync(new TagReplacementRule { SourceValue = value, MatchMode = mode, TargetTagId = target.Id });
+        }
+        var service = TestServices.TagRuleService(factory);
+        string[] expected =
+        [
+            "ignored Alpha", "ignored beta", "ignored BETA", "ignored Gamma",
+            "replacement Alpha", "replacement beta", "replacement BETA", "replacement Gamma",
+        ];
+
+        for (var take = 1; take <= 9; take++)
+        {
+            var listed = new List<string>();
+            for (var skip = 0; skip < 10; skip += take)
+            {
+                var page = await service.GetRulesPageAsync(TagRuleFilter.All, null, skip, take);
+                Assert.Equal(8, page.TotalCount);
+                Assert.Equal(expected.Skip(skip).Take(take), Names(page));
+                listed.AddRange(Names(page));
+            }
+            Assert.Equal(expected, listed);
+        }
+        var ignored = await service.GetRulesPageAsync(TagRuleFilter.Ignored, null, 1, 2);
+        var replacements = await service.GetRulesPageAsync(TagRuleFilter.Replacement, null, 3, 2);
+        Assert.Equal((4, 4), (ignored.TotalCount, replacements.TotalCount));
+        Assert.Equal(expected[1..3], Names(ignored));
+        Assert.Equal(expected[7..], Names(replacements));
+    }
+
+    [Theory]
+    [InlineData("SOLO", "ignored Solo 100%", "replacement Solowork", "replacement Alone")]
+    [InlineData("  solo 1 ", "ignored Solo 100%")]
+    [InlineData("%", "ignored Solo 100%")]
+    [InlineData("_", "ignored HD_Video")]
+    [InlineData("\\")]
+    // A target's parent, as list_tags finds its subtags.
+    [InlineData("hair", "replacement Flowing")]
+    [InlineData("ひか", "ignored ひかり")]
+    // Kana and width are kept apart, as everywhere else.
+    [InlineData("ヒカ")]
+    [InlineData(" ", "ignored HD_Video", "ignored Solo 100%", "ignored ひかり", "replacement Alone", "replacement Flowing", "replacement Solowork")]
+    public async Task GetRulesPageAsync_SearchesTheNameAndTheTarget(string search, params string[] expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var (solo, hair) = (new Tag { Name = "Solo" }, new Tag { Name = "Hair" });
+        await factory.AddRangeAsync(
+            new IgnoredTag { Value = "Solo 100%" }, new IgnoredTag { Value = "HD_Video" }, new IgnoredTag { Value = "ひかり" },
+            new TagReplacementRule { SourceValue = "Solowork", TargetTag = new Tag { Name = "Single" } },
+            new TagReplacementRule { SourceValue = "Alone", TargetTag = solo },
+            new TagReplacementRule { SourceValue = "Flowing", TargetTag = new Tag { Name = "Long", ParentTag = hair } });
+
+        var page = await TestServices.TagRuleService(factory).GetRulesPageAsync(TagRuleFilter.All, search, 0, 50);
+
+        Assert.Equal(expected.Order(), Names(page).Order());
+        Assert.Equal(expected.Length, page.TotalCount);
+    }
+
+    [Fact]
+    public async Task ARemoval_ReturnsTheRule_AndLeavesTheOneOfTheOtherKindWithTheSameId()
+    {
+        using var factory = new TestDbContextFactory();
+        var ignored = await factory.AddAsync(new IgnoredTag { Value = "Sample", MatchMode = TagMatchMode.Exact });
+        var rule = await factory.AddAsync(new TagReplacementRule { SourceValue = "Flowing", TargetTag = new Tag { Name = "Long", ParentTag = new Tag { Name = "Hair" } } });
+        var other = await factory.AddAsync(new TagReplacementRule { SourceValue = "Other", TargetTagId = rule.TargetTagId });
+        Assert.Equal(ignored.Id, rule.Id);
+        var service = TestServices.TagRuleService(factory);
+
+        Assert.Null(await service.RemoveIgnoredTagAsync(other.Id));
+        Assert.Equal(new TagRuleRow(ignored.Id, "Sample", TagMatchMode.Exact, null), await service.RemoveIgnoredTagAsync(ignored.Id));
+        Assert.Equal(["replacement Flowing", "replacement Other"], Names(await service.GetRulesPageAsync(TagRuleFilter.All, null, 0, 50)));
+        Assert.Null(await service.RemoveIgnoredTagAsync(ignored.Id));
+        Assert.Equal(
+            new TagRuleRow(rule.Id, "Flowing", TagMatchMode.CaseInsensitive, new TagRuleTarget(rule.TargetTagId, "Long", "Hair")),
+            await service.DeleteReplacementRuleAsync(rule.Id));
+        Assert.Null(await service.DeleteReplacementRuleAsync(rule.Id));
+        Assert.Equal(["replacement Other"], Names(await service.GetRulesPageAsync(TagRuleFilter.All, null, 0, 50)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OfSeveralRemovalsOfARuleAtTheSameMoment_OneSucceeds(bool isIgnored)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        var id = await AddRuleAsync(factory, isIgnored);
+        var service = TestServices.TagRuleService(factory);
+
+        var removed = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => RemoveAsync(service, isIgnored, id))));
+
+        Assert.Equal("Sample", Assert.Single(removed.OfType<TagRuleRow>()).Value);
+    }
+
+    /// <summary>The lock keeps removals of this process apart. This one is from outside it, between the read and the
+    /// delete.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARuleDeletedElsewhereRightBeforeTheDelete_IsNotReportedAsRemoved(bool isIgnored)
+    {
+        var table = isIgnored ? "IgnoredTags" : "TagReplacementRules";
+        var beforeDelete = new BeforeDeleteInterceptor(table);
+        using var factory = TestDbContextFactory.WithConnectionPerContext(beforeDelete);
+        var id = await AddRuleAsync(factory, isIgnored);
+        var ran = false;
+        beforeDelete.Action = () =>
+        {
+            ran = true;
+            using var db = factory.CreateDbContext();
+            if (isIgnored) db.IgnoredTags.ExecuteDelete();
+            else db.TagReplacementRules.ExecuteDelete();
+        };
+
+        Assert.Null(await RemoveAsync(TestServices.TagRuleService(factory), isIgnored, id));
+        Assert.True(ran);
+    }
+
+    private static async Task<int> AddRuleAsync(TestDbContextFactory factory, bool isIgnored) => isIgnored
+        ? (await factory.AddAsync(new IgnoredTag { Value = "Sample" })).Id
+        : (await factory.AddAsync(new TagReplacementRule { SourceValue = "Sample", TargetTag = new Tag { Name = "Target" } })).Id;
+
+    private static Task<TagRuleRow?> RemoveAsync(TagRuleService service, bool isIgnored, int id) =>
+        isIgnored ? service.RemoveIgnoredTagAsync(id) : service.DeleteReplacementRuleAsync(id);
+
+    /// <summary>What the docs say about a removal: something else can still keep the tag away.</summary>
+    [Theory]
+    [InlineData("another ignored name", null)]
+    [InlineData("a replacement", "Target")]
+    [InlineData("the setting for non-Latin names", null)]
+    [InlineData("nothing", "サンプル")]
+    public async Task AfterARemoval_MetadataAddsTheTagAgain_UnlessSomethingElseStillAppliesToTheName(string other, string? expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-123" });
+        var ignored = await factory.AddAsync(new IgnoredTag { Value = "サンプル" });
+        if (other == "another ignored name") await factory.AddAsync(new IgnoredTag { Value = "サンプル", MatchMode = TagMatchMode.Exact });
+        if (other == "a replacement") await factory.AddAsync(new TagReplacementRule { SourceValue = "サンプル", TargetTag = new Tag { Name = "Target" } });
+        var service = TestServices.TagRuleService(factory);
+        await service.SetAutoIgnoreNonLatinAsync(other == "the setting for non-Latin names");
+
+        Assert.NotNull(await service.RemoveIgnoredTagAsync(ignored.Id));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await TagNormalization.ApplyToMovieAsync(db, await db.Movies.SingleAsync(m => m.Id == movie.Id), ["サンプル"]);
+        }
+
+        await using var read = await factory.CreateDbContextAsync();
+        Assert.Equal(expected, (await read.Movies.SingleAsync()).MetaGenres);
+    }
 }

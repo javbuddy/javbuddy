@@ -16,6 +16,7 @@ Ask in your own words; the assistant picks the tools. For example:
 - **"Do I have ABCD-123, ABCD-124 or ABCD-125?"** It can check up to 500 codes at once.
 - **"What is downloading, and how long will it take?"**
 - **"Which new tags are waiting for my review?"**
+- **"Why does no import add the tag Rooftop any more? Let it through again."** It lists the names metadata may not add as tags and the ones replaced with another tag, and can remove such a rule.
 - **"Rescan my library and tell me when it's done."** It starts the task and then looks at that task alone until the run has ended.
 - **"Which of my movies haven't I watched yet, and what did I watch in May?"** Only when you allow it: this needs [`Mcp__AllowWatchHistory=true`](configuration.md#mcp-server). Without it, no tool says what was watched.
 - **"Add the actor Jane Example."** It takes only the name and looks nothing up. Movies that already credit the name are linked.
@@ -44,6 +45,11 @@ Some things have no tool, so you do them in the web UI:
   - `cumulativeSizeBytes` is the size of the queue from its start up to and including that movie, also on a later page. `totalSizeBytes` is the size of the whole queue. A movie whose size isn't known has an empty `sizeBytes` (`null`) and counts as 0.
   - `castNames` has at most 10 names, as the page shows them; `castCount` says how many there are. `get_movie` doesn't cut the cast, but leaves out an identified actor linked to the movie whom its cast text doesn't name.
   - It changes nothing, and a review you have under way on the page stays as it is. `review_movie` can snooze or blacklist a movie. The queue then moves up, so list again from the start, or lower `skip` by the number of movies taken out. No tool deletes the files: `delete_movie` only removes the movie from Javbuddy.
+- `list_tag_rules` lists the rules of **Movies > Tags**, under Ignored Tags and Replacement Rules. `remove_tag_rule` removes one, by its `kind` and `ruleId`; an ignored name and a replacement can have the same `ruleId`.
+  - A rule is for a whole name, never a pattern. `matchMode` says whether its case counts: `exact` or `caseInsensitive`. `query` looks in the rule's name, in the name of the tag a replacement adds and in that tag's parent.
+  - Removing a rule only affects metadata read from then on. Tags already taken off movies don't come back by themselves, but the next import of a movie's genres can add them. A rescan is only enough for a movie without genres whose metadata didn't come from its library folder. For any other movie, fetch the metadata and apply the field `genres`. A tag that was merged away isn't restored: an import that names it creates it anew.
+  - Something else can still keep the tag away: another rule for the same name, or the setting that ignores names in a non-Latin script, which isn't in the list.
+  - No tool adds a rule by itself. `ignore_tags` and `merge_tags` can make rules, and creating a tag takes its name off the ignore list.
 - `list_tasks` with a task's `slug` returns only that task and its last two runs. Its JSON stays under 2 KB with a normal history. Without it, the answer has every task and the last 30 runs. A wrong slug, here and in `run_task`, is an error that lists the right ones.
 - `get_catalog_release` also lists the newest 10 other releases of the same series (`related`), each with its library status, and says how many there are in all (`relatedTotal`). A release without a series has none.
 - `get_library_statistics` returns the figures of one tab of **System > Statistics** (`area`), in the field named after it:
@@ -136,6 +142,7 @@ Some things have no tool, so you do them in the web UI:
 | `get_actor_missing_releases` | An actor's r18.dev releases the library neither tracks nor deleted, newest first, one page at a time. | read |
 | `list_tags` | The library's tags (not actor tags, which list_actor_tags has) with how many movies and scenes carry each, and whether each is awaiting review, one page at a time. | read |
 | `list_actor_tags` | The library's actor tags (tags on one actor within a movie or clip, like a hair colour) with how many movies carry each, one page at a time. | read |
+| `list_tag_rules` | The rules for tags from metadata, one page at a time: ignored names, which metadata never adds as tags (ignore_tags makes these), and replacements, for which it adds another tag instead (merge_tags can make these). | read |
 | `approve_tags` | Approve up to 500 tags at once, so they're no longer awaiting review. | write |
 | `browse_catalog` | Browse the imported r18.dev catalog, newest first, each release with its library status as check_codes gives it (got, wanted, downloading, deleted or untracked), one page at a time. | read |
 | `get_catalog_release` | Everything the imported r18.dev catalog has on one release, its library status as check_codes gives it, and the other releases of its series. | read |
@@ -155,6 +162,7 @@ Some things have no tool, so you do them in the web UI:
 | `remove_actor_alias` | Take an alias off an actor, by the alias id get_actor lists. | write |
 | `create_tag` | Add a tag, approved; with parentTagId, as a subtag of an approved top-level tag. | write |
 | `update_tag` | Rename a tag or change its parent. | write |
+| `remove_tag_rule` | Remove a tag rule, an ignored name or a replacement, by the kind and ruleId list_tag_rules lists. | write |
 
 ### Actor photos
 

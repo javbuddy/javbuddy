@@ -5,8 +5,9 @@ namespace Javbuddy.Services.Mcp;
 
 // The closed-set tool arguments that have no API-owned enum, because the REST routes take them as query strings. Each
 // member's name is the exact value the REST route takes, so a tool's input schema lists the same values (as "enum")
-// that the route documents. Where an API enum exists (ApiMovieStatus, ApiContentType, ClipType, FilterOptionKind, JavinizerField) the
-// tools take it directly. McpEnumArguments checks every enum argument against the schema before a tool runs.
+// that the route documents. Where an API enum exists (ApiMovieStatus, ApiContentType, ClipType, FilterOptionKind,
+// TagRuleKind, JavinizerField) the tools take it directly. McpEnumArguments checks every enum argument against the schema
+// before a tool runs.
 
 /// <summary>list_movies' sorts: the REST <c>sort</c> of GET /movies (<see cref="ApiMovieOperations.SortFields"/>).</summary>
 [JsonConverter(typeof(ApiEnumConverter<McpMovieSort>))]

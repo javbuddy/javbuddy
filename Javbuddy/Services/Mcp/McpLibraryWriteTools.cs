@@ -8,13 +8,14 @@ using ModelContextProtocol.Server;
 
 namespace Javbuddy.Services.Mcp;
 
-/// <summary>MCP write tools for actors and tags. The edits overwrite values without an undo, so they are hinted
-/// destructive, as is taking an alias off. Each acts through the same service and shared operation
+/// <summary>MCP write tools for actors, tags and tag rules. The edits overwrite values without an undo, so they are hinted
+/// destructive, as are taking an alias off and removing a tag rule. Each acts through the same service and shared operation
 /// (<see cref="ApiActorOperations"/>, <see cref="ApiTagOperations"/>) as the REST write route it mirrors, and answers
-/// the actor or tag afterwards. None deletes anything or writes an .nfo file itself: renaming an actor updates the cast
-/// of their movies in Javbuddy, and the .nfo only follows when automatic drift resolution allows it.</summary>
+/// the actor or tag afterwards, or the rule it removed. None deletes an actor, a tag or a file, or writes an
+/// .nfo file itself: renaming an actor updates the cast of their movies in Javbuddy, and the .nfo only follows when automatic
+/// drift resolution allows it.</summary>
 [McpServerToolType]
-public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
+public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags, ITagRuleService tagRules)
 {
     private static string ActorSummary(ActorDetail actor) => $"{McpSummary.Name(actor.Name)} (id {actor.Id}).";
 
@@ -159,4 +160,19 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
             await ApiTagOperations.PatchAsync(current, JsonSerializer.SerializeToElement(body), tags, ct),
             t => $"The tag is now {TagSummary(t)}");
     }
+
+    // Only a rule goes: no tag, movie or file changes. So it's on by default, unlike the tools that make the rules.
+    [McpServerTool(Name = "remove_tag_rule", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(TagRuleItem))]
+    [Description("Remove a tag rule, an ignored name or a replacement, by the kind and ruleId list_tag_rules lists. Only metadata read from then on goes without it: tags already taken off movies don't come back by themselves, and a merged tag isn't restored. Another rule for the same name still applies, as does the setting that ignores names in a non-Latin script. Returns the removed rule, which can be added again on the Tags page.")]
+    public async Task<CallToolResult> RemoveTagRule(
+        [Description("The rule's kind: ignored or replacement.")] TagRuleKind kind,
+        [Description("The rule's id within its kind (ruleId in list_tag_rules).")] int ruleId,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiTagOperations.RemoveRuleAsync(kind, ruleId, tagRules, ct),
+            r => (r.TargetTagLabel is { } target
+                    ? $"Removed the rule that replaced {McpSummary.Name(r.Name)} with {McpSummary.Name(target)}."
+                    : $"Removed the rule that ignored {McpSummary.Name(r.Name)}.")
+                + " This only affects metadata read from now on: tags already taken off movies don't come back by themselves.");
 }

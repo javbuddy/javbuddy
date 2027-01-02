@@ -3,9 +3,9 @@ using Javbuddy.Services.Tags;
 
 namespace Javbuddy.Services.Api;
 
-/// <summary>The library's tags: the operations behind the REST tag routes and the MCP tag tools. An unknown tag, or an
-/// actor tag (which /tags doesn't list), is <see cref="ApiErrorKind.NotFound"/>; a name another tag has is
-/// <see cref="ApiErrorKind.Conflict"/> naming that tag (<c>tagId</c>), and a service that refuses
+/// <summary>The library's tags and the rules for them: the operations behind the REST tag routes and the MCP tag tools.
+/// An unknown tag, or an actor tag (which /tags doesn't list), is <see cref="ApiErrorKind.NotFound"/>; a name another tag
+/// has is <see cref="ApiErrorKind.Conflict"/> naming that tag (<c>tagId</c>), and a service that refuses
 /// <see cref="ApiErrorKind.Unprocessable"/> with its reason.</summary>
 public static class ApiTagOperations
 {
@@ -286,6 +286,50 @@ public static class ApiTagOperations
         if (ids.Count == 0) return null;
         var known = (await tags.GetTagsAsync(ct: ct)).Select(t => t.Id).ToHashSet();
         return ids.Where(id => !known.Contains(id)).Select(id => (int?)id).FirstOrDefault();
+    }
+
+    /// <summary>One page of the tag rules (<see cref="ITagRuleService.GetRulesPageAsync"/>), of one
+    /// <paramref name="kind"/> or, without it, of both.</summary>
+    public static async Task<ApiOutcome<Page<TagRuleItem>>> ListRulesAsync(string? kind, string? q, int? skip, int? take, ITagRuleService rules, CancellationToken ct)
+    {
+        ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
+        var filter = TagRuleFilter.All;
+        if (!string.IsNullOrWhiteSpace(kind))
+        {
+            if (ApiEnum.TryParse(kind, out TagRuleKind known))
+            {
+                filter = known == TagRuleKind.Ignored ? TagRuleFilter.Ignored : TagRuleFilter.Replacement;
+            }
+            else
+            {
+                errors["kind"] = [$"kind must be {string.Join(" or ", ApiEnum.Names<TagRuleKind>())}."];
+            }
+        }
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
+        }
+        var page = await rules.GetRulesPageAsync(filter, Search(q), resolvedSkip, resolvedTake, ct);
+        return ApiOutcome.Ok(new Page<TagRuleItem>([.. page.Rules.Select(ApiMappers.ToTagRuleItem)], page.TotalCount, resolvedSkip, resolvedTake));
+    }
+
+    /// <summary><see cref="RemoveRuleAsync(TagRuleKind, int, ITagRuleService, CancellationToken)"/> of the kind named
+    /// <paramref name="kind"/>, spelled exactly; any other name is not found.</summary>
+    public static async Task<ApiOutcome<TagRuleItem>> RemoveRuleAsync(string kind, int ruleId, ITagRuleService rules, CancellationToken ct) =>
+        ApiEnum.TryParseExact(kind, out TagRuleKind known)
+            ? await RemoveRuleAsync(known, ruleId, rules, ct)
+            : ApiError.NotFound($"No kind of tag rule has the name \"{kind}\". The kinds are {string.Join(" and ", ApiEnum.Names<TagRuleKind>())}.");
+
+    /// <summary>Removes the rule, which changes no tag and no movie: only metadata read from then on goes without it. An id the
+    /// kind doesn't have, or no longer, is not found. The rule that was removed.</summary>
+    public static async Task<ApiOutcome<TagRuleItem>> RemoveRuleAsync(TagRuleKind kind, int ruleId, ITagRuleService rules, CancellationToken ct)
+    {
+        var removed = kind == TagRuleKind.Ignored
+            ? await rules.RemoveIgnoredTagAsync(ruleId, ct)
+            : await rules.DeleteReplacementRuleAsync(ruleId, ct);
+        return removed is not null
+            ? ApiOutcome.Ok(ApiMappers.ToTagRuleItem(removed))
+            : ApiError.NotFound($"No rule of the kind \"{ApiEnum.Name(kind)}\" has the id {ruleId}. Each kind has its own ids.");
     }
 
     /// <summary>Adds an error unless <paramref name="tagIds"/> holds 1 to <paramref name="maxTags"/> ids.</summary>

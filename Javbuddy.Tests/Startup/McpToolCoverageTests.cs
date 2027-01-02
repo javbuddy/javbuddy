@@ -37,7 +37,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
     private static string NextCode() => $"MCPC-{Interlocked.Increment(ref sequence) + 100}";
 
     private sealed record Library(
-        int MovieId, string Code, int FileId, int ActorId, string ActorName, int TagId, int CandidateId, int PhotoId, int AlbumId, int DownloadId);
+        int MovieId, string Code, int FileId, int ActorId, string ActorName, int TagId, int CandidateId, int PhotoId, int AlbumId, int DownloadId, int IgnoredRuleId);
 
     // ---- reads ----
 
@@ -78,6 +78,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         ["get_actor_photos"] = new() { ["actorId"] = l.ActorId },
         ["list_tags"] = [],
         ["list_actor_tags"] = [],
+        ["list_tag_rules"] = [],
         ["browse_catalog"] = [],
         ["get_catalog_release"] = new() { ["code"] = l.Code },
         ["list_discovery_candidates"] = [],
@@ -198,6 +199,8 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
                 return new(new() { ["name"] = NextCode() }, new() { ["name"] = " " }, "Invalid arguments:");
             case "update_tag":
                 return new(new() { ["tagId"] = l.TagId, ["name"] = NextCode() }, new() { ["tagId"] = Unknown, ["name"] = "Nothing" });
+            case "remove_tag_rule":
+                return new(new() { ["kind"] = "ignored", ["ruleId"] = l.IgnoredRuleId }, new() { ["kind"] = "replacement", ["ruleId"] = Unknown });
             case "add_actor_photo":
                 return new(
                     new() { ["actorId"] = l.ActorId, ["url"] = "https://pics.example/a.png" },
@@ -262,7 +265,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
     /// <summary>The tools whose summary shows no name, code or title: only counts, ids and Javbuddy's own words.</summary>
     private static readonly HashSet<string> NamesNothing =
     [
-        "check_codes", "list_movies", "list_filter_options", "list_cleanup_queue", "find_clips", "list_actors", "get_actor_missing_releases", "get_actor_photos", "list_tags", "list_actor_tags",
+        "check_codes", "list_movies", "list_filter_options", "list_cleanup_queue", "find_clips", "list_actors", "get_actor_missing_releases", "get_actor_photos", "list_tags", "list_actor_tags", "list_tag_rules",
         "browse_catalog", "list_discovery_candidates", "get_system_status", "list_tasks", "get_disk_space", "get_library_statistics", "fetch_movie_metadata",
         "get_download_queue", "get_queue_status", "get_download_history", "get_deleted_movies", "list_client_torrents", "get_watch_history",
         "rescan_movie", "bulk_update_movies", "approve_tags", "ignore_tags", "merge_tags", "add_actor_photo", "move_actor_photo", "run_task",
@@ -650,6 +653,8 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         await SeedAsync(new MovieActor { MovieId = movie.Id, ActorId = actor.Id });
         await SeedAsync(new MoviePlayback { MovieId = movie.Id, MovieCode = movie.Code, MovieSeconds = 600, StartedAt = DateTime.UtcNow, SecondsPlayed = 400 });
         await SeedAsync(new Tag { Name = $"Actor tag {code}{ending}", IsActorTag = true });
+        var ignored = await SeedAsync(new IgnoredTag { Value = $"Ignored {code}{ending}" });
+        await SeedAsync(new TagReplacementRule { SourceValue = $"Replaced {code}{ending}", TargetTagId = tag.Id });
         // One wanted movie, one finished and one queued download, and one deletion, so no list read is empty.
         var wantedCode = NextCode();
         var wanted = await SeedAsync(new Movie { Code = $"{wantedCode}{ending}", Status = MovieStatus.Missing });
@@ -668,7 +673,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         await using var client = await ConnectAsync();
         var album = await SeedAsync(new ActorAlbum { ActorId = actor.Id, Name = $"Seeded{ending}" });
         return new Library(
-            movie.Id, code, movie.MovieFiles.Single().Id, actor.Id, actor.DisplayName, tag.Id, candidate.Id, photoId, album.Id, queued.Id);
+            movie.Id, code, movie.MovieFiles.Single().Id, actor.Id, actor.DisplayName, tag.Id, candidate.Id, photoId, album.Id, queued.Id, ignored.Id);
     }
 
     /// <summary>What javinizer-go, Prowlarr, qBittorrent and the r18.dev catalog answer about

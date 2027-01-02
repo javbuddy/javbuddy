@@ -64,7 +64,7 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "ignore_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
-    [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene, and no longer added by metadata naming it. The genres are updated in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. A tag with subtags is skipped, and every id must name a tag list_tags lists, or nothing is ignored. Returns how many were ignored (updated), and the skipped ones with the reason.")]
+    [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene, and no longer added by metadata naming it. This leaves a rule for each name, which list_tag_rules lists and remove_tag_rule removes. The genres are updated in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. A tag with subtags is skipped, and every id must name a tag list_tags lists, or nothing is ignored. Returns how many were ignored (updated), and the skipped ones with the reason.")]
     public async Task<CallToolResult> IgnoreTags(
         [Description("The tags' ids (1-500).")] int[] tagIds,
         CancellationToken ct = default)
@@ -93,7 +93,7 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "merge_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
-    [Description("Merge up to 500 tags into one, as the Tags page's Merge does: their movies and scenes get the target instead, their subtags move to it, and they're deleted. The target among sourceTagIds is skipped. Every id must name a tag list_tags lists, or nothing is merged. Returns how many were merged.")]
+    [Description("Merge up to 500 tags into one, as the Tags page's Merge does: their movies and scenes get the target instead, their subtags move to it, and they're deleted. The target among sourceTagIds is skipped. Every id must name a tag list_tags lists, or nothing is merged. list_tag_rules lists the rules createReplacementRule adds, and remove_tag_rule removes one. Returns how many were merged.")]
     public async Task<CallToolResult> MergeTags(
         [Description("The ids of the tags to merge away (1-500; id in list_tags).")] int[] sourceTagIds,
         [Description("The id of the tag to keep (id in list_tags).")] int targetTagId,

@@ -423,6 +423,31 @@ public class MovieTagsTests : InteractiveBunitContext
         Assert.False(cut.FindAll("button").First(b => b.TextContent.Trim() == "Add").HasAttribute("disabled"));
     }
 
+    /// <summary>Somebody else, over the API perhaps, removed it first: the list just loads without it.</summary>
+    [Theory]
+    [InlineData("Replacement Rules")]
+    [InlineData("Ignored Tags")]
+    public void DeletingARuleThatIsGoneAlready_IsNoError(string panel)
+    {
+        var rules = Substitute.For<ITagRuleService>();
+        RegisterServices([Item(1, "Solo")], rules);
+        rules.GetReplacementRulesAsync(Arg.Any<CancellationToken>()).Returns([new TagReplacementRuleItem(4, "Solowork", TagMatchMode.Exact, 1, "Solo", Day)]);
+        rules.GetIgnoredTagsAsync(Arg.Any<CancellationToken>()).Returns([new IgnoredTagItem(4, "Sample", TagMatchMode.Exact, Day)]);
+        rules.DeleteReplacementRuleAsync(4, Arg.Any<CancellationToken>()).Returns((TagRuleRow?)null);
+        rules.RemoveIgnoredTagAsync(4, Arg.Any<CancellationToken>()).Returns((TagRuleRow?)null);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+        SwitchRail(cut, panel);
+
+        var delete = cut.WaitForElement(".tags-panel tbody button");
+        rules.GetReplacementRulesAsync(Arg.Any<CancellationToken>()).Returns([]);
+        rules.GetIgnoredTagsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        delete.Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("yet.", cut.Find(".tags-panel p.text-muted").TextContent));
+        Assert.Empty(cut.FindAll(".alert"));
+    }
+
     [Fact]
     public void WithNoRulesOrIgnoredTags_ThePanelsSaySo()
     {

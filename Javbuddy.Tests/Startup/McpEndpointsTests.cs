@@ -62,6 +62,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["get_actor_photos"] = (true, false, true, false),
             ["list_tags"] = (true, false, true, false),
             ["list_actor_tags"] = (true, false, true, false),
+            ["list_tag_rules"] = (true, false, true, false),
             ["browse_catalog"] = (true, false, true, false),
             ["get_catalog_release"] = (true, false, true, false),
             ["list_discovery_candidates"] = (true, false, true, false),
@@ -97,6 +98,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["remove_actor_alias"] = (false, true, true, false),
             ["create_tag"] = (false, false, true, false),
             ["update_tag"] = (false, true, true, false),
+            ["remove_tag_rule"] = (false, true, true, false),
             ["add_actor_photo"] = (false, false, false, true),
             ["set_actor_portrait"] = (false, true, true, true),
             ["create_actor_album"] = (false, false, true, false),
@@ -138,7 +140,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     /// remove data without an undo. Ignoring tags, which deletes them, is ignore_tags, offered only with <c>Mcp__AllowDestructive=true</c>.</summary>
     public static readonly IReadOnlyList<string> DefaultDestructiveHinted =
     [
-        "apply_movie_metadata", "bulk_update_movies", "remove_actor_alias", "rescan_movie", "run_task", "set_actor_portrait",
+        "apply_movie_metadata", "bulk_update_movies", "remove_actor_alias", "remove_tag_rule", "rescan_movie", "run_task", "set_actor_portrait",
         "unlink_actor", "untag_movie", "update_actor", "update_movie_metadata", "update_tag",
     ];
 
@@ -179,7 +181,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     /// <summary>What a tool's id arguments may name. An id of something new is added here.</summary>
-    private static readonly string[] IdThings = ["movie", "actor", "tag", "candidate", "download", "file", "album", "photo", "alias", "fetch", "release"];
+    private static readonly string[] IdThings = ["movie", "actor", "tag", "candidate", "download", "file", "album", "photo", "alias", "rule", "fetch", "release"];
 
     /// <summary>Asserts every id argument names its thing (movieId, sourceActorId, tagIds, never a bare id or ids), and
     /// that an argument taking a list has a plural name and one taking a single id a singular one.</summary>
@@ -444,6 +446,11 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
                 }
                 // remove_actor_alias takes a name off an actor; it deletes no actor and no file.
                 if (tool.Name == "remove_actor_alias" && word == "remove")
+                {
+                    continue;
+                }
+                // remove_tag_rule takes a rule off the list; it deletes no tag and no file.
+                if (tool.Name == "remove_tag_rule" && word == "remove")
                 {
                     continue;
                 }

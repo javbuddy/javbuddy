@@ -75,6 +75,8 @@ public class ApiEnumContractTests
         Assert.Equal("hasSubtitles", ApiEnum.Name(FeatureFilter.HasSubtitles));
         Assert.Equal(["javbuddyChanged", "externalEdit", "bothChanged", "unreadable"], ApiEnum.Names<NfoDriftFilter>());
         Assert.Equal(["any", "only", "exclude"], ApiEnum.Names<TransgenderChoice>());
+        Assert.Equal(["ignored", "replacement"], ApiEnum.Names<TagRuleKind>());
+        Assert.Equal(["exact", "caseInsensitive"], ApiEnum.Names<TagRuleMatchMode>());
         // An explicit member name still wins over the naming policy.
         Assert.Equal("r18dev", ApiEnum.Name(LookupSource.R18Dev));
     }
@@ -92,6 +94,9 @@ public class ApiEnumContractTests
         Assert.Equal(
             Enum.GetNames<DiscoveredMovieStatus>(),
             Enum.GetValues<DiscoveredMovieStatus>().Select(d => ApiMappers.ToApiDiscoverStatus(d).ToString()));
+        Assert.Equal(
+            Enum.GetNames<TagMatchMode>(),
+            Enum.GetValues<TagMatchMode>().Select(m => ApiMappers.ToTagRuleMatchMode(m).ToString()));
     }
 
     [Fact]

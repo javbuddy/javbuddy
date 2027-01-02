@@ -4,11 +4,12 @@ using Javbuddy.Services.Tags;
 namespace Javbuddy.Startup.Api;
 
 /// <summary>The <c>/api/v1/tags</c> writes: add, rename and nest, approve, ignore, merge and delete (one, or many with
-/// /bulk). Each acts through the same service the Tags page uses and the shared <see cref="ApiTagOperations"/> the MCP
-/// tools use. Ignoring, merging and deleting take the tag off every movie and scene and delete it; the movies' genres are
-/// updated in Javbuddy; no .nfo is rewritten by the request itself. An unknown tag, or an actor tag (which /tags doesn't list), is a 404; a
-/// name another tag has is a 409 naming that tag, and a service that refuses a 422 with its reason. Each answers with
-/// the tag as it is afterwards (a merge with the tag merged into), except ignore and delete, which answer 204.</summary>
+/// /bulk), and removing a tag rule. Each acts through the same service the Tags page uses and the shared <see
+/// cref="ApiTagOperations"/> the MCP tools use. Ignoring, merging and deleting take the tag off every movie and scene
+/// and delete it; the movies' genres are updated in Javbuddy; no .nfo is rewritten by the request itself. An unknown
+/// tag, or an actor tag (which /tags doesn't list), is a 404; a name another tag has is a 409 naming that tag, and a
+/// service that refuses a 422 with its reason. Each answers with the tag as it is afterwards (a merge with the tag
+/// merged into), except ignore, delete and removing a rule, which answer 204.</summary>
 public static class TagWriteApiEndpoints
 {
     public static void MapTagWriteApiEndpoints(this RouteGroupBuilder api)
@@ -42,14 +43,14 @@ public static class TagWriteApiEndpoints
 
         tags.MapPost("/{id:int}/ignore", IgnoreAsync)
             .WithSummary("Ignore the tag: delete it and keep metadata from adding it again")
-            .WithDescription("As Ignore on the Tags page: the tag comes off every movie and scene and is deleted, and metadata naming it no longer adds it. A tag with subtags is a 422.")
+            .WithDescription("As Ignore on the Tags page: the tag comes off every movie and scene and is deleted, and metadata naming it no longer adds it, until its rule is removed (DELETE /tags/rules/ignored/{ruleId}). A tag with subtags is a 422.")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         tags.MapPost("/{id:int}/merge", MergeAsync)
             .WithSummary("Merge the tag into another one; answers the tag merged into")
-            .WithDescription("As the Merge dialog does: the tag's movies and scenes get the target instead, its subtags move to the target, and it's deleted. createReplacementRule (default false) also makes metadata naming it add the target from now on. Merging a tag into itself is a 422; an unknown target, or an actor tag, a 404.")
+            .WithDescription("As the Merge dialog does: the tag's movies and scenes get the target instead, its subtags move to the target, and it's deleted. createReplacementRule (default false) also makes metadata naming it add the target from now on, until that rule is removed (DELETE /tags/rules/replacement/{ruleId}). Merging a tag into itself is a 422; an unknown target, or an actor tag, a 404.")
             .Accepts<TagMergeRequest>("application/json")
             .Produces<TagItem>()
             .ProducesValidationProblem()
@@ -63,9 +64,15 @@ public static class TagWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        tags.MapDelete("/rules/{kind}/{ruleId:int}", RemoveRuleAsync)
+            .WithSummary("Remove a tag rule: an ignored name or a replacement")
+            .WithDescription("Only metadata read from then on goes without the rule. No tag or movie changes: tags already taken off movies don't come back by themselves, and a tag merged away isn't restored. Another rule for the same name still applies, and so does the setting that ignores names in a non-Latin script. GET /tags/rules lists the rules with their kind and ruleId. An id that the kind doesn't have is a 404, also when a rule of the other kind has it, and so is another kind or one spelled in another case.")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         tags.MapPost("/bulk", BulkAsync)
             .WithSummary("Apply one action to up to 500 tags: approve, ignore or merge")
-            .WithDescription("approve counts only the tags that were awaiting review. ignore skips a tag with subtags: it isn't counted, and skipped lists it with the reason. merge needs targetTagId and skips the target if it's among tagIds; merging only the target into itself is a 422. Every id must name a tag /tags lists, else 404 and nothing changes.")
+            .WithDescription("approve counts only the tags that were awaiting review. ignore skips a tag with subtags: it isn't counted, and skipped lists it with the reason. Metadata naming an ignored tag no longer adds it, until its rule is removed (DELETE /tags/rules/ignored/{ruleId}). merge needs targetTagId and skips the target if it's among tagIds; merging only the target into itself is a 422. createReplacementRule adds rules that DELETE /tags/rules/replacement/{ruleId} removes. Every id must name a tag /tags lists, else 404 and nothing changes.")
             .Produces<TagBulkResult>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -96,6 +103,11 @@ public static class TagWriteApiEndpoints
 
     public static Task<IResult> DeleteAsync(int id, ITagService tags, CancellationToken ct) =>
         ApiTagOperations.DeleteAsync(id, tags, ct).ToResultAsync(_ => TypedResults.NoContent());
+
+    /// <param name="kind">The kind of the rule, spelled as listed.</param>
+    /// <param name="ruleId">The rule's id within its kind (ruleId in GET /tags/rules).</param>
+    public static Task<IResult> RemoveRuleAsync([ApiValues(typeof(TagRuleKind))] string kind, int ruleId, ITagRuleService rules, CancellationToken ct) =>
+        ApiTagOperations.RemoveRuleAsync(kind, ruleId, rules, ct).ToResultAsync(_ => TypedResults.NoContent());
 
     public static Task<IResult> BulkAsync(TagBulkRequest? request, ITagService tags, CancellationToken ct) =>
         ApiTagOperations.BulkAsync(request, ApiTagOperations.MaxBulkTags, tags, ct).ToResultAsync(TypedResults.Ok);

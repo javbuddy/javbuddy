@@ -79,6 +79,35 @@ public sealed record TagItem(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Creating the tag took it off the ignore list.")] bool? IgnoreLifted = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("After creating it: why metadata will not add it.")] string? Warning = null);
 
+/// <summary>The two kinds of tag rule: an <c>ignored</c> name, which metadata never adds as a tag, and a
+/// <c>replacement</c>, for which metadata adds another tag instead.</summary>
+[JsonConverter(typeof(ApiEnumConverter<TagRuleKind>))]
+public enum TagRuleKind
+{
+    [JsonStringEnumMemberName("ignored")] Ignored,
+    [JsonStringEnumMemberName("replacement")] Replacement,
+}
+
+/// <summary>How a tag rule compares its name with one in metadata, always the whole name: <c>exact</c> is the same name in
+/// the same case, <c>caseInsensitive</c> the same name in any case.</summary>
+[JsonConverter(typeof(ApiEnumConverter<TagRuleMatchMode>))]
+public enum TagRuleMatchMode
+{
+    [JsonStringEnumMemberName("exact")] Exact,
+    [JsonStringEnumMemberName("caseInsensitive")] CaseInsensitive,
+}
+
+/// <summary>A tag rule. <c>ruleId</c> is only unique within its <c>kind</c>. <c>name</c> is the name in metadata the rule is
+/// for, and <c>matchMode</c> how it's compared. Only a replacement has <c>targetTagId</c> and <c>targetTagLabel</c>, the tag
+/// metadata adds instead ("Parent › Name" for a subtag).</summary>
+public sealed record TagRuleItem(
+    TagRuleKind Kind,
+    [property: Description("Unique only within its kind.")] int RuleId,
+    [property: Description("The name in metadata the rule is for.")] string Name,
+    TagRuleMatchMode MatchMode,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Only for a replacement: the tag added instead.")] int? TargetTagId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TargetTagLabel = null);
+
 /// <summary>An actor tag: one for an actor within a movie or clip. <c>label</c> is "Parent › Name" for a subtag.
 /// <c>movieCount</c> counts the movies carrying it directly on an actor, in the movie or in one of its clips, each
 /// once.</summary>
