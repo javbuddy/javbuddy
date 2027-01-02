@@ -23,6 +23,17 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 
     private static string TagSummary(TagItem tag) => $"{McpSummary.Name(tag.Label)} (id {tag.Id}){(tag.NeedsReview ? ", awaiting review" : "")}.";
 
+    [McpServerTool(Name = "add_actor", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
+    [Description("Add an actor by name. Nothing is looked up online; update_actor fills in the profile. Movies whose cast credits the name, in either order, are linked to the actor, and their cast then shows it family name first. A name another actor has, as their name or an alias and in either order, is refused, naming that actor's id, and so is one with a comma or a semicolon. Adding a deleted actor again makes a new one, without the old profile, aliases and photos. Returns the actor afterwards, with how many movies were linked as linkedMovies.")]
+    public async Task<CallToolResult> AddActor(
+        [Description("The given name, not the whole name; or the only name of an actor with a single one.")] string firstName,
+        [Description("The family name; leave it out for a single name.")] string? lastName = null,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiActorOperations.CreateAsync(firstName, lastName, actors, ct),
+            a => $"Added {ActorSummary(a)} {NewlyLinked(a.LinkedMovies ?? 0)}");
+
     [McpServerTool(Name = "update_actor", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
     [Description("Change some of an actor's profile in Javbuddy. Only the fields given change; an empty string clears a text field or the birth date. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; an .nfo file is only written if the setting Resolve .nfo drift automatically allows it. A name another actor has, as their name or an alias, is refused, and so is a new first or last name with a comma or a semicolon. Returns the actor afterwards.")]

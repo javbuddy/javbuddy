@@ -38,13 +38,15 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     [Fact]
     public async Task Create_Is201_WithLocationAndTheActor()
     {
+        await SeedAsync(new Movie { Code = "ACTCREATE-001", MetaActresses = "Yua Actcreate" });
+
         var response = await factory.CreateApiClient().PostAsync("/api/v1/actors", Body("""{"firstName":" Yua ","lastName":"Actcreate"}"""));
 
         var actor = await response.JsonAsync(HttpStatusCode.Created);
         var id = actor.GetProperty("id").GetInt32();
         Assert.Equal($"/api/v1/actors/{id}", response.Headers.Location?.OriginalString);
         Assert.Equal("Actcreate Yua", actor.GetProperty("name").GetString());
-        Assert.Equal(0, actor.GetProperty("movieCount").GetInt32());
+        Assert.Equal((1, 1), (actor.GetProperty("linkedMovies").GetInt32(), actor.GetProperty("movieCount").GetInt32()));
         Assert.Equal("Yua", (await ReadActorAsync(id)).FirstName);
     }
 

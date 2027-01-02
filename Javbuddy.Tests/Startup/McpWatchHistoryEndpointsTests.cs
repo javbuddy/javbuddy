@@ -164,7 +164,7 @@ public sealed class McpWatchHistoryEndpointsTests
     }
 
     /// <summary>The same changes to the same library, once with plays of everything in it and once without: deleting a movie and
-    /// adding it again, merging and deleting actors and tags, and a rescan that imports a movie deleted before. All of these
+    /// adding it again, merging and deleting actors and tags, adding a deleted actor again, and a rescan that imports a movie deleted before. All of these
     /// touch the plays, and no answer tells.</summary>
     [Fact]
     public async Task WithTheSettingOff_NoChangesAnswerTellsWhatWasPlayed()
@@ -204,6 +204,7 @@ public sealed class McpWatchHistoryEndpointsTests
                 Status = MovieStatus.Got,
                 LocalFileSizeBytes = 1,
                 MediaDurationSeconds = 7200,
+                MetaActresses = "Actor Kept, Actor Merged, Actor Deleted",
                 Scenes = { new Scene { StartSeconds = 0, EndSeconds = 60 } },
                 Highlights = { new MovieHighlight { StartSeconds = 10, EndSeconds = 20 } },
             };
@@ -223,6 +224,8 @@ public sealed class McpWatchHistoryEndpointsTests
         await AskAsync("get_deleted_movies", []);
         await AskAsync("add_movie", new() { ["code"] = "WRITE-001" });
         await AskAsync("delete_actor", new() { ["actorId"] = actors[2].Id });
+        await AskAsync("add_actor", new() { ["firstName"] = "Deleted", ["lastName"] = "Actor" });
+        Assert.Contains("1 movie was newly linked.", answers[^1]);
         await AskAsync("ignore_tags", new() { ["tagIds"] = new[] { tags[2].Id } });
         await AskAsync("delete_tag", new() { ["tagId"] = tags[3].Id });
         // How far the run already is, is up to chance, so only its result is compared.

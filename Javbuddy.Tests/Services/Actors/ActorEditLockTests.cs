@@ -16,7 +16,7 @@ using ActorEdit = Javbuddy.Components.Pages.ActorEdit;
 namespace Javbuddy.Tests.Services.Actors;
 
 /// <summary>An actor edited, or merged again, while a merge is about to save: nothing reported as saved goes with the actor
-/// the merge deletes.</summary>
+/// the merge deletes. And a name taken while an actor is added with it.</summary>
 public sealed class ActorEditLockTests : IDisposable
 {
     private readonly BeforeNextSave nextSave = new();
@@ -95,6 +95,33 @@ public sealed class ActorEditLockTests : IDisposable
         Assert.True(merged.Success, merged.ErrorMessage);
         Assert.False(await edited!);
         await AssertOnlyActorHasAllAsync(target.Id, movie.Id, "Aaaa", "Old Alias");
+    }
+
+    /// <summary>Only the first of these is refused by the unique index.</summary>
+    [Theory]
+    [InlineData("same name")]
+    [InlineData("other order")]
+    [InlineData("alias")]
+    public async Task ANameTakenWhileAnActorIsAddedWithIt_IsRefused_WithThatActorsId(string taken)
+    {
+        var other = await factory.AddAsync(new Actor { FirstName = "Cccc" });
+        var actors = TestServices.ActorService(factory, actorLock: actorLock);
+        Task<ActorOperationResult>? second = null;
+        nextSave.Do(() => StartAsync(second = Task.Run(() => taken switch
+        {
+            "same name" => actors.CreateAsync("Aaaa", "Bbbb"),
+            "other order" => actors.CreateAsync("Bbbb", "Aaaa"),
+            _ => actors.AddAliasAsync(other.Id, "Aaaa Bbbb"),
+        })));
+
+        var added = await actors.CreateAsync("Aaaa", "Bbbb");
+
+        Assert.True(added.Success, added.ErrorMessage);
+        var refused = await second!;
+        Assert.Equal((false, added.Actor!.Id), (refused.Success, refused.DuplicateOfId));
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(2, await db.Actors.CountAsync());
+        Assert.False(await db.ActorAliases.AnyAsync());
     }
 
     /// <summary>Both start from the kept actor as they were before the merge, and wait for it.</summary>

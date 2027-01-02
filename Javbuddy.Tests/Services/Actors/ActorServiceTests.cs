@@ -476,6 +476,78 @@ public class ActorServiceTests
         Assert.Equal(1, await db.Actors.CountAsync());
     }
 
+    [Theory]
+    [InlineData("YUA", "mikami")]
+    [InlineData("Mikami", "Yua")]
+    [InlineData("Mikami Yua", null)]
+    [InlineData("yua mikami", null)]
+    [InlineData("三上", "悠亜")]
+    [InlineData("三上\u3000悠亜", null)]
+    [InlineData("Mikami\u3000Yuachan", null)] // an alias, with a full-width space
+    public async Task CreateAsync_RefusesAnotherActorsNames_InEitherOrder(string firstName, string? lastName)
+    {
+        using var factory = new TestDbContextFactory();
+        var holder = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", JapaneseNameKanji = "悠亜 三上", Aliases = { new ActorAlias { Name = "Mikami Yuachan" }, new ActorAlias { Name = "三上悠亜" } } });
+
+        var result = await TestServices.ActorService(factory).CreateAsync(firstName, lastName);
+
+        Assert.False(result.Success);
+        Assert.Equal(holder.Id, result.DuplicateOfId);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(1, await db.Actors.CountAsync());
+    }
+
+    [Fact]
+    public async Task CreateAsync_RefusesAnUnidentifiedPerformersName()
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-001" });
+        var service = TestServices.ActorService(factory);
+        var performer = (await service.CreatePlaceholderAsync(movie.Id)).Actor!;
+
+        Assert.Equal(performer.Id, (await service.CreateAsync(performer.FirstName, performer.LastName)).DuplicateOfId);
+        Assert.Equal(performer.Id, (await service.CreateAsync(performer.LastName!, performer.FirstName)).DuplicateOfId);
+    }
+
+    [Theory]
+    [InlineData(0, "Hatano Yui", "Mikami Yuachan", null)]
+    [InlineData(1, "Mikami Yua")]
+    [InlineData(2, "Yua Mikami", "Hatano Yui, mikami yua", "Hatano Yui")]
+    // Credited in both orders: one movie.
+    [InlineData(1, "Yua Mikami, Mikami Yua")]
+    public async Task CreateAsync_LinksAndCountsTheMoviesCreditingTheName(int linkedMovies, params string?[] casts)
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync([.. casts.Select((cast, i) => new Movie { Code = $"ABC-{i + 1:000}", MetaActresses = cast })]);
+
+        var result = await TestServices.ActorService(factory).CreateAsync("Yua", "Mikami");
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(linkedMovies, result.LinkedMovies);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(linkedMovies, await db.MovieActors.CountAsync(link => link.ActorId == result.Actor!.Id));
+        Assert.Equal(linkedMovies, await db.Movies.CountAsync(m => m.MetaActresses!.Contains("Mikami Yua") && !m.MetaActresses.Contains("Yuachan")));
+    }
+
+    [Fact]
+    public async Task CreateAsync_ADeletedActorsName_AddsANewOne_WithTheMoviesButNotTheAliasesOrTheFavoriteMark()
+    {
+        using var factory = new TestDbContextFactory();
+        var deleted = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", HeightCm = 159, IsFavorite = true, Aliases = { new ActorAlias { Name = "Momona Kito" } } });
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-001", MetaActresses = "Mikami Yua", MovieActors = { new MovieActor { ActorId = deleted.Id } } });
+        var service = TestServices.ActorService(factory);
+        await service.DeleteAsync(deleted.Id);
+
+        var result = await service.CreateAsync("Yua", "Mikami");
+
+        Assert.Equal(1, result.LinkedMovies);
+        Assert.NotEqual(deleted.Id, result.Actor!.Id);
+        await using var db = await factory.CreateDbContextAsync();
+        var added = await db.Actors.Include(a => a.Aliases).Include(a => a.MovieActors).SingleAsync();
+        Assert.Equal((null, false, 0), (added.HeightCm, added.IsFavorite, added.Aliases.Count));
+        Assert.Equal([movie.Id], added.MovieActors.Select(link => link.MovieId));
+    }
+
     [Fact]
     public async Task CreateAsync_RefusesTheNameARenamedActorKept()
     {

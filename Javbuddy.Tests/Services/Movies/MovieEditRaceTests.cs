@@ -73,6 +73,7 @@ public sealed class MovieEditRaceTests : IDisposable
         var stored = await ReadAsync(movie.Id);
         Assert.Equal("Aika, Rin", stored.MetaActresses);
         Assert.Equal([created.Actor!.Id], stored.MovieActors.Select(ma => ma.ActorId));
+        Assert.Equal(1, created.LinkedMovies);
         Assert.Equal("Rin", stored.UnmatchedActorNames);
     }
 

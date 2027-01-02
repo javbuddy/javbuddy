@@ -6,6 +6,19 @@ namespace Javbuddy.Services.Actors;
 /// aliases or favorite mark, a minnano-av.com import, a delete, removing all Jellyfin links, and every change of their portrait. An upload to the gallery
 /// only holds it for its save. An edit made from values read before waiting must be put over the actor as they are once it has
 /// the lock (<see cref="IActorService.UpdateAsync"/>), or it would undo what the merge filled in.
+/// <para>Adding an actor by name (<see cref="IActorService.CreateAsync"/>) holds it too, from the check of the name to the save.
+/// The unique index only refuses the same first and last name, not a name added at the same moment in the other order or as
+/// another actor's alias.</para>
+/// <para>Three writers of names don't take it, so a name they save at the same moment as another writer can end up with two
+/// actors:</para>
+/// <list type="bullet">
+/// <item>Importing actors from the movies' casts (<see cref="IActorDiscoveryService.ImportCandidatesAsync"/>, and
+/// <see cref="IActorDiscoveryService.ImportCastMemberAsync"/> through it) checks the new actors' names right before its save.</item>
+/// <item>The scan before it (<see cref="IActorDiscoveryService.ScanFromMoviesAsync"/>) fills in missing Japanese names of actors
+/// there are, without a check.</item>
+/// <item>Enrichment (<see cref="ActorEnrichment.IActorEnrichmentService.EnrichActorAsync"/>, also for a batch) checks the aliases
+/// it adds, but not the Japanese names and the r18.dev name.</item>
+/// </list>
 /// <para>All actors share it, so it must only be held for local work: download, decode and store a new original before taking
 /// it, and delete replaced files and save the movies' casts after letting go. Take it before opening a transaction (on SQLite
 /// the holder may be waiting for the write lock that transaction has), and no other in-process lock while holding it. A

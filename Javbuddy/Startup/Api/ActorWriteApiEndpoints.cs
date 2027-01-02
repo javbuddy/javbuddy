@@ -16,7 +16,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapPost("", CreateAsync)
             .WithSummary("Add an actor by name")
-            .WithDescription("Movies whose cast already credits the name are linked to the new actor. A name another actor has, as their name or an alias, is a 409 whose actorId names that actor. A name with a comma or a semicolon is a 422.")
+            .WithDescription("Movies whose cast already credits the name are linked to the new actor; linkedMovies says how many. A name another actor has, as their name or an alias and in either order, is a 409 whose actorId names that actor. A name with a comma or a semicolon is a 422.")
             .Produces<ActorDetail>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict)

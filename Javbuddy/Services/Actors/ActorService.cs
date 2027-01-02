@@ -258,6 +258,10 @@ public interface IActorService
     Task<OperationResult> SetFavoriteAsync(int actorId, bool isFavorite, CancellationToken ct = default);
     Task<bool> IsJellyfinEnabledAsync(CancellationToken ct = default);
     Task<ActorEnrichmentResult> RefreshMetadataAsync(int actorId, CancellationToken ct = default);
+
+    /// <summary>Adds an actor by name. The movies crediting it, in either order, are linked to them
+    /// (<see cref="ActorOperationResult.LinkedMovies"/>). Refused when another actor has the name, as one of their own or as an
+    /// alias, in either order.</summary>
     Task<ActorOperationResult> CreateAsync(string firstName, string? lastName, CancellationToken ct = default);
 
     /// <summary>Adds an unidentified performer ("amateur") to a movie's cast so actor tags and a photo can go on
@@ -685,6 +689,7 @@ public sealed class ActorService(
 
         var actor = new Actor { FirstName = first, LastName = last };
 
+        using var held = await actorLock.TakeAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var existingId = await db.Actors
             .Where(a => a.FirstName == first && a.LastName == last)
@@ -702,8 +707,10 @@ public sealed class ActorService(
 
         db.Actors.Add(actor);
         await db.SaveChangesAsync(CancellationToken.None);
-        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: CancellationToken.None);
-        return ActorOperationResult.Ok(actor);
+        held.Dispose();
+
+        var linkedMovies = await LinkMoviesAsync(db, actor.Id, linkedBefore: []);
+        return ActorOperationResult.Ok(actor) with { LinkedMovies = linkedMovies };
     }
 
     public async Task<ActorOperationResult> CreatePlaceholderAsync(int movieId, string? label = null, CancellationToken ct = default)
