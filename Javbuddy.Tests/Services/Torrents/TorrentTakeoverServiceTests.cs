@@ -25,7 +25,11 @@ public class TorrentTakeoverServiceTests
             Notifier.Changed += () => Notifications++;
         }
 
-        public TorrentTakeoverService Service => new(Client, Factory, MovieAddServiceTests.CreateService(Factory), Notifier);
+        public TorrentTakeoverLock TakeoverLock { get; } = new();
+
+        public TorrentTakeoverService Service => ServiceWith(MovieAddServiceTests.CreateService(Factory));
+
+        public TorrentTakeoverService ServiceWith(IMovieAddService adds) => new(Client, Factory, adds, TakeoverLock, Notifier);
 
         public void Live(params QBittorrentTorrentDto[] torrents) =>
             Client.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
@@ -275,7 +279,7 @@ public class TorrentTakeoverServiceTests
         f.Live(Finished("abc", "ABP-123"));
         var adds = MovieAddServiceTests.CreateService(f.Factory, localLibraryClient: TestLocalLibrary.Over(f.Factory, root.Path));
 
-        var result = await new TorrentTakeoverService(f.Client, f.Factory, adds, f.Notifier).TakeOverAsync("abc", "ABP-123");
+        var result = await f.ServiceWith(adds).TakeOverAsync("abc", "ABP-123");
 
         Assert.Equal((true, true, true, false), (result.Success, result.MovieAdded, result.AddedAsGot, result.AlreadyFollowed));
         await using var db = await f.Factory.CreateDbContextAsync();
@@ -384,6 +388,125 @@ public class TorrentTakeoverServiceTests
         Assert.Equal(1, await db.TorrentDownloads.CountAsync());
         Assert.False(await db.Movies.AnyAsync(m => m.Code == "ABP-123"));
         Assert.Equal(0, f.Notifications);
+    }
+
+    /// <summary>Runs an action once, in the first takeover that is about to add its movie: it has found no download yet and
+    /// saved none. On SQLite a call started there goes on until it waits or ends before the action gets it back.</summary>
+    private sealed class BeforeFirstAdd(TestDbContextFactory factory, Func<Task> action) : IMovieAddService
+    {
+        private readonly MovieAddService adds = MovieAddServiceTests.CreateService(factory);
+        private int calls;
+
+        public async Task<MovieAddOutcome> AddIfNotTrackedAsync(string code, CancellationToken ct = default)
+        {
+            if (Interlocked.Increment(ref calls) == 1) await action();
+            return await adds.AddIfNotTrackedAsync(code, ct);
+        }
+
+        public Task<MovieAddOutcome> AddWithFallbackAsync(string code, Func<Movie, CancellationToken, Task> withoutMetadata, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task TakeOverAsync_SeveralTimesAtOnce_TakesItOverOnce()
+    {
+        using var f = new Fixture();
+        f.Live(Finished("abc", "ABP-123"));
+        Task<TorrentTakeoverResult>[] others = [];
+        var othersWaited = false;
+        IMovieAddService adds = null!;
+        adds = new BeforeFirstAdd(f.Factory, () =>
+        {
+            others =
+            [
+                f.ServiceWith(adds).TakeOverAsync("abc", "ABP-123"),
+                f.ServiceWith(adds).TakeOverAsync("ABC", "abp123"),
+                f.ServiceWith(adds).TakeOverAsync("abc", "XYZ-999"),
+            ];
+            othersWaited = others.All(other => !other.IsCompleted);
+            return Task.CompletedTask;
+        });
+
+        var first = await f.ServiceWith(adds).TakeOverAsync("abc", "ABP-123");
+        var later = await Task.WhenAll(others);
+
+        Assert.True(othersWaited);
+        Assert.Equal((true, true, false), (first.Success, first.MovieAdded, first.AlreadyFollowed));
+        Assert.Equal(3, later.Length);
+        Assert.All(later, result => Assert.Equal(
+            (true, first.Download!.Id, false, true), (result.Success, result.Download!.Id, result.MovieAdded, result.AlreadyFollowed)));
+        Assert.Equal(1, f.Notifications);
+        await using var db = await f.Factory.CreateDbContextAsync();
+        Assert.Equal(first.Download!.Id, (await db.TorrentDownloads.SingleAsync()).Id);
+        // Nobody gets the movie of the call that came too late.
+        Assert.Equal("ABP-123", (await db.Movies.SingleAsync()).Code);
+    }
+
+    [Fact]
+    public async Task TakeOverAsync_AnotherTorrent_DoesntWait()
+    {
+        using var f = new Fixture();
+        f.Live(Finished("abc", "ABP-123"), Finished("def", "XYZ-999"));
+        TorrentTakeoverResult? other = null;
+        IMovieAddService adds = null!;
+        adds = new BeforeFirstAdd(f.Factory, async () =>
+            other = await f.ServiceWith(adds).TakeOverAsync("def", "XYZ-999").WaitAsync(TimeSpan.FromSeconds(30)));
+
+        var first = await f.ServiceWith(adds).TakeOverAsync("abc", "ABP-123");
+
+        Assert.Equal(("ABP-123", false), (first.Download!.MovieCode, first.AlreadyFollowed));
+        Assert.Equal(("XYZ-999", false), (other!.Download!.MovieCode, other.AlreadyFollowed));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TakeOverAsync_TheFirstCallFailsOrIsCancelled_TheNextOneTakesItOver(bool cancelled)
+    {
+        using var f = new Fixture();
+        f.Live(Finished("abc", "ABP-123"));
+        Exception failure = cancelled ? new OperationCanceledException() : new InvalidOperationException("The add failed.");
+        Task<TorrentTakeoverResult>? next = null;
+        var nextWaited = false;
+        IMovieAddService adds = null!;
+        adds = new BeforeFirstAdd(f.Factory, () =>
+        {
+            next = f.ServiceWith(adds).TakeOverAsync("abc", "XYZ-999");
+            nextWaited = !next.IsCompleted;
+            throw failure;
+        });
+
+        var thrown = await Record.ExceptionAsync(() => f.ServiceWith(adds).TakeOverAsync("abc", "ABP-123"));
+        var result = await next!;
+
+        Assert.Same(failure, thrown);
+        Assert.True(nextWaited);
+        Assert.Equal((true, true, false), (result.Success, result.MovieAdded, result.AlreadyFollowed));
+        await using var db = await f.Factory.CreateDbContextAsync();
+        Assert.Equal("XYZ-999", (await db.TorrentDownloads.SingleAsync()).MovieCode);
+    }
+
+    [Fact]
+    public async Task TakeOverAsync_AWaitingCallIsCancelled_LeavesTheOthersAlone()
+    {
+        using var caller = new CancellationTokenSource();
+        using var f = new Fixture();
+        f.Live(Finished("abc", "ABP-123"));
+        Task<TorrentTakeoverResult>? dropped = null, last = null;
+        IMovieAddService adds = null!;
+        adds = new BeforeFirstAdd(f.Factory, async () =>
+        {
+            dropped = f.ServiceWith(adds).TakeOverAsync("abc", "ABP-123", caller.Token);
+            last = f.ServiceWith(adds).TakeOverAsync("abc", "ABP-123");
+            await caller.CancelAsync();
+        });
+
+        var first = await f.ServiceWith(adds).TakeOverAsync("abc", "ABP-123");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dropped!);
+        Assert.Equal((first.Download!.Id, true), ((await last!).Download!.Id, (await last!).AlreadyFollowed));
+        await using var db = await f.Factory.CreateDbContextAsync();
+        Assert.Equal(1, await db.TorrentDownloads.CountAsync());
     }
 
     [Fact]

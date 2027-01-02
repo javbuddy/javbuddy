@@ -450,6 +450,7 @@ public static class ServiceRegistration
         services.AddSingleton<MovieFilterNavigationState>();
         services.AddSingleton<TorrentChangeNotifier>();
         services.AddSingleton<TorrentSyncMemory>();
+        services.AddSingleton<TorrentTakeoverLock>();
         services.AddSingleton<ScheduledTaskChangeNotifier>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<TaskActivityTracker>();
