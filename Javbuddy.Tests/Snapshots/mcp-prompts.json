@@ -1,0 +1,23 @@
+{
+  "prompts": {
+    "upload_actor_photos": {
+      "inputSchema": {
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "album": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "folder"
+        ]
+      }
+    }
+  }
+}

@@ -35,11 +35,11 @@ public class ApiAppFactory : WebApplicationFactory<Program>
         builder.UseSetting("Api:Key", ConfiguredKey);
     }
 
-    /// <summary>Connects an MCP client with <see cref="Key"/>, for every test that calls a tool. By default the client gives
+    /// <summary>Connects an MCP client with <paramref name="key"/>, for every test that calls a tool. By default the client gives
     /// its first request ("server/discover") 5 seconds, which a cold host on a busy machine overshoots; the client then reads
     /// the server's answer to the request it gave up on ("499") as a failed connect. So only one long limit applies here,
     /// short enough that a real hang fails its test before CI's --blame-hang-timeout (5 minutes) ends the whole run.</summary>
-    public async Task<McpClient> ConnectMcpAsync()
+    public async Task<McpClient> ConnectMcpAsync(string key = Key)
     {
         var limit = TimeSpan.FromMinutes(2);
         var http = CreateClient();
@@ -47,9 +47,9 @@ public class ApiAppFactory : WebApplicationFactory<Program>
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions
             {
-                Endpoint = new Uri(Server.BaseAddress, McpEndpoints.Route),
+                Endpoint = new Uri(http.BaseAddress!, McpEndpoints.Route),
                 TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = Key },
+                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = key },
             },
             http,
             loggerFactory: null,

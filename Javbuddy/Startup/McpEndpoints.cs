@@ -4,7 +4,7 @@ using Javbuddy.Services.Mcp;
 namespace Javbuddy.Startup;
 
 /// <summary>The MCP server at <c>/mcp</c>: a second adapter over the same services and contracts as the REST API, as
-/// task-shaped tools for an LLM client. Streamable HTTP, stateless, behind its own key scheme and policy: it accepts
+/// task-shaped tools for an LLM client, and a prompt. Streamable HTTP, stateless, behind its own key scheme and policy: it accepts
 /// <c>Mcp__Key</c> when that is set (and then only it), otherwise <c>Api__Key</c> (see
 /// <see cref="McpEnvConfig.GetEffectiveKey"/>). The REST API's policy never accepts <c>Mcp__Key</c>, so a client given
 /// only the MCP key can't reach the routes MCP withholds. Registered and mapped only when
@@ -55,6 +55,13 @@ public static class McpEndpoints
         typeof(McpWatchHistoryTools),
     ];
 
+    /// <summary>The prompts: texts the user starts from their assistant's app. They are always offered, since they change
+    /// nothing by themselves.</summary>
+    public static readonly IReadOnlyList<Type> PromptTypes =
+    [
+        typeof(McpActorPhotoPrompts),
+    ];
+
     /// <summary>Whether the request is for the MCP endpoint, which answers errors without the app's HTML pages.</summary>
     public static bool IsMcpRequest(HttpRequest request) => request.Path.StartsWithSegments(Route, StringComparison.OrdinalIgnoreCase);
 
@@ -98,14 +105,17 @@ public static class McpEndpoints
             // whichever filter or tool gives it (McpUnknownArgumentFilter).
             // Errors name the arguments of the tool that was called (McpErrorWording).
             // A save refused because database maintenance is running says so (McpMaintenanceFilter).
-            // Missing and wrong arguments are refused by name, all at once, before the tool runs (McpArgumentFilter).
+            // Missing and wrong arguments are refused by name, all at once, before the tool runs (McpArgumentFilter), and
+            // those of a prompt as well (McpPromptArgumentFilter).
             .WithRequestFilters(filters => filters
                 .AddCallToolFilter(McpUnknownArgumentFilter.Apply)
                 .AddCallToolFilter(McpErrorWording.Apply)
                 .AddCallToolFilter(McpMaintenanceFilter.Apply)
-                .AddCallToolFilter(McpArgumentFilter.Apply))
+                .AddCallToolFilter(McpArgumentFilter.Apply)
+                .AddGetPromptFilter(McpPromptArgumentFilter.Apply))
             // Named, so it binds to the overload taking tool types, not WithTools<T>(T target) with the list as T.
-            .WithTools(toolTypes: ToolTypes);
+            .WithTools(toolTypes: ToolTypes)
+            .WithPrompts(promptTypes: PromptTypes);
 
         if (allowDestructive && DestructiveToolTypes.Count > 0)
         {
