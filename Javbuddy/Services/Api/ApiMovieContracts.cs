@@ -115,7 +115,8 @@ public sealed record CleanupQueue(
     int Take,
     [property: Description("Of the whole queue.")] long TotalSizeBytes);
 
-/// <summary>A movie in the Cleanup queue. <c>castNames</c> are the first <see cref="ApiMovieOperations.MaxCleanupCastNames"/>
+/// <summary>A movie in the Cleanup queue. <c>isFavorite</c> is the movie's own mark: the queue leaves out a favorite actor's
+/// movies, but not favorite movies. <c>castNames</c> are the first <see cref="ApiMovieOperations.MaxCleanupCastNames"/>
 /// names of its cast, as on the Cleanup page, and <c>castCount</c> how many there are. /movies/{id} doesn't cut its cast, but
 /// leaves out an identified actor linked to the movie whom its cast text doesn't name. <c>sizeBytes</c> is the size of its
 /// versions (video files) together, null when it isn't known; it then counts as 0. <c>addedAt</c> is the date <c>order=oldest</c>
@@ -125,6 +126,7 @@ public sealed record CleanupQueueMovie(
     int Id,
     string Code,
     string? Title,
+    bool IsFavorite,
     [property: Description("The first 10 of castCount.")] IReadOnlyList<string> CastNames,
     int CastCount,
     [property: Description("All versions together. null: unknown, counts as 0.")] long? SizeBytes,

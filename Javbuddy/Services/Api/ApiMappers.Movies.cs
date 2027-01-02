@@ -116,6 +116,7 @@ public static partial class ApiMappers
         row.Movie.Id,
         row.Movie.Code,
         TitleOf(row.Movie),
+        row.Movie.IsFavorite,
         [.. row.CastNames.Take(ApiMovieOperations.MaxCleanupCastNames)],
         row.CastNames.Count,
         row.Movie.LocalFileSizeBytes,

@@ -47,9 +47,10 @@ public sealed class CleanupQueueEndpointsTests : IDisposable
         Assert.Equal(["items", "total", "skip", "take", "totalSizeBytes"], queue.EnumerateObject().Select(p => p.Name));
         Assert.Equal((7, 1, 2, 24_000_000_000), (queue.GetProperty("total").GetInt32(), queue.GetProperty("skip").GetInt32(), queue.GetProperty("take").GetInt32(), queue.GetProperty("totalSizeBytes").GetInt64()));
         Assert.Equal(
-            $$"""{"id":{{library.MovieIds["CLN-01"]}},"code":"CLN-01","title":null,"castNames":["Example Jane"],"castCount":1,"sizeBytes":5000000000,"addedAt":"2024-03-01T00:00:00Z","lastReviewedAt":"2024-06-01T00:00:00Z","cumulativeSizeBytes":14000000000}""",
+            $$"""{"id":{{library.MovieIds["CLN-01"]}},"code":"CLN-01","title":null,"isFavorite":true,"castNames":["Example Jane"],"castCount":1,"sizeBytes":5000000000,"addedAt":"2024-03-01T00:00:00Z","lastReviewedAt":"2024-06-01T00:00:00Z","cumulativeSizeBytes":14000000000}""",
             queue.GetProperty("items")[0].GetRawText());
         Assert.Equal(19_000_000_000, queue.GetProperty("items")[1].GetProperty("cumulativeSizeBytes").GetInt64());
+        Assert.False(queue.GetProperty("items")[1].GetProperty("isFavorite").GetBoolean());
     }
 
     [Fact]
@@ -115,7 +116,7 @@ public sealed class CleanupQueueEndpointsTests : IDisposable
         var random = await CallAsync(client, new() { ["order"] = "random" });
         var tooMany = await CallAsync(client, new() { ["take"] = 101 });
 
-        Assert.Equal("2 of 7 movies in the Cleanup queue (from 1). The whole queue is 24 GB, and 19 GB up to the last movie here.", Text(all));
+        Assert.Equal("2 of 7 movies in the Cleanup queue (from 1). The whole queue is 24 GB, and 19 GB up to the last movie here. 1 of these is a favorite.", Text(all));
         Assert.Equal(["CLN-07", "CLN-13"], Codes(Structured(named)));
         Assert.Equal(Structured(byId).GetRawText(), Structured(named).GetRawText());
         Assert.Equal("Not found: No actor matches \"Nobody\".", Text(nobody));
@@ -123,6 +124,22 @@ public sealed class CleanupQueueEndpointsTests : IDisposable
         Assert.Equal("Invalid arguments: Send either actorId or actorName, not both.", Text(both));
         Assert.Contains("order must be one of largest, oldest.", Text(random));
         Assert.Equal("Invalid arguments: take must be between 1 and 100. (arguments: take)", Text(tooMany));
+    }
+
+    [Fact]
+    public async Task TheTool_MarksFavoriteMovies_AndCountsThoseOfThePage()
+    {
+        await CleanupQueueLibrary.SeedAsync(Db);
+        await using var client = await app.ConnectMcpAsync();
+
+        var whole = await CallAsync(client, []);
+        var rest = await CallAsync(client, new() { ["skip"] = 2 });
+
+        Assert.Equal(["CLN-02", "CLN-01"], Structured(whole).GetProperty("items").EnumerateArray().Where(m => m.GetProperty("isFavorite").GetBoolean()).Select(m => m.GetProperty("code").GetString()));
+        Assert.EndsWith(" up to the last movie here. 2 of these are favorites.", Text(whole));
+        Assert.EndsWith(" up to the last movie here.", Text(rest));
+        var description = (await client.ListToolsAsync()).Single(t => t.Name == "list_cleanup_queue").Description;
+        Assert.Contains("Favorite movies are included and marked (isFavorite).", description);
     }
 
     [Fact]

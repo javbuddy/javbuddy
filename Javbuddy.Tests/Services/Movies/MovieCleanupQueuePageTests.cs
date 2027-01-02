@@ -83,6 +83,7 @@ public sealed class MovieCleanupQueuePageTests : IDisposable
             size += movie.LocalFileSizeBytes ?? 0;
             Assert.Equal((movie.Code, movie.LocalFileSizeBytes, size), (item.Code, item.SizeBytes, item.CumulativeSizeBytes));
             Assert.Equal((movie.FileAddedAt ?? movie.CreatedAt, movie.LastReviewedAt), (item.AddedAt, item.LastReviewedAt));
+            Assert.Equal(movie.IsFavorite, item.IsFavorite);
             Assert.Equal((await service.GetMovieActorsAsync(movie.Id, movie.MetaActresses)).Select(a => a.Name), item.CastNames);
             Assert.Equal(item.CastNames.Count, item.CastCount);
         }
@@ -106,6 +107,16 @@ public sealed class MovieCleanupQueuePageTests : IDisposable
         Assert.Null(queue.Items[1].Title);
         Assert.All(queue.Items, m => Assert.Equal(DateTimeKind.Utc, m.AddedAt.Kind));
         Assert.Equal(DateTimeKind.Utc, queue.Items[1].LastReviewedAt!.Value.Kind);
+    }
+
+    /// <summary>A favorite actor's movie isn't a favorite itself.</summary>
+    [Fact]
+    public async Task FavoriteMovies_AreInTheQueue_AndMarked()
+    {
+        var library = await CleanupQueueLibrary.SeedAsync(factory);
+
+        Assert.Equal(["CLN-02", "CLN-01"], (await ListAsync()).Items.Where(m => m.IsFavorite).Select(m => m.Code));
+        Assert.All((await ListAsync(actorId: library.FavoriteActorId)).Items, m => Assert.False(m.IsFavorite));
     }
 
     [Fact]

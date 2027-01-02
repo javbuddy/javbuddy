@@ -250,6 +250,7 @@ public sealed class MovieCleanupService(
                 Code = m.Code,
                 Title = m.Title,
                 MetaTitle = m.MetaTitle,
+                IsFavorite = m.IsFavorite,
                 FileAddedAt = m.FileAddedAt,
                 CreatedAt = m.CreatedAt,
                 LastReviewedAt = m.LastReviewedAt,
