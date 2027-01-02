@@ -39,6 +39,19 @@ public enum McpNfoDrift
     [JsonStringEnumMemberName("unreadable")] Unreadable,
 }
 
+/// <summary>get_library_statistics' areas: those of GET /statistics/{area} (<see cref="StatisticsArea"/>), and
+/// <c>watched</c>, which the JSON API doesn't have and which needs <c>Mcp__AllowWatchHistory</c>.</summary>
+[JsonConverter(typeof(ApiEnumConverter<McpStatisticsArea>))]
+public enum McpStatisticsArea
+{
+    [JsonStringEnumMemberName("overview")] Overview,
+    [JsonStringEnumMemberName("storage")] Storage,
+    [JsonStringEnumMemberName("library")] Library,
+    [JsonStringEnumMemberName("actors")] Actors,
+    [JsonStringEnumMemberName("scenes")] Scenes,
+    [JsonStringEnumMemberName("watched")] Watched,
+}
+
 /// <summary>find_clips' sorts: the REST <c>sort</c> of GET /clips (<see cref="ApiClipOperations.Sorts"/>).</summary>
 [JsonConverter(typeof(ApiEnumConverter<McpClipSort>))]
 public enum McpClipSort

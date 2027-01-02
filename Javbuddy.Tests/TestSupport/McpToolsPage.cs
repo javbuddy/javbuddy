@@ -27,19 +27,20 @@ internal static class McpToolsPage
         [typeof(McpDownloadDestructiveTools)] = "Grabbing releases and removing downloads",
         [typeof(McpLibraryDestructiveTools)] = "Deleting, merging and ignoring",
         [typeof(McpActorPhotoDestructiveTools)] = "Deleting actor photos",
+        [typeof(McpWatchHistoryTools)] = "Watch history",
     };
 
     /// <summary>Where a full stop doesn't end the sentence.</summary>
     private static readonly string[] Abbreviations = ["e.g.", "i.e.", "etc.", "incl.", "vs.", "approx.", "no."];
 
-    /// <param name="NeedsAllowDestructive">Whether the tool is only offered with <c>Mcp__AllowDestructive=true</c>.</param>
-    public sealed record Tool(string Name, string Description, bool ReadOnly, bool NeedsAllowDestructive);
+    /// <param name="NeededSetting">The setting the tool is only offered with (<c>Mcp__AllowDestructive</c>); null for none.</param>
+    public sealed record Tool(string Name, string Description, bool ReadOnly, string? NeededSetting);
 
     /// <summary>The tables, in the order the classes are registered and the tools are declared. Fails for a tool of no
     /// registered class and for a class without a heading.</summary>
     public static string Tables(IReadOnlyList<Tool> tools)
     {
-        var groups = McpEndpoints.ToolTypes.Concat(McpEndpoints.DestructiveToolTypes)
+        var groups = McpEndpoints.ToolTypes.Concat(McpEndpoints.DestructiveToolTypes).Concat(McpEndpoints.WatchHistoryToolTypes)
             .Select(type => (Type: type, Names: ToolNames(type)))
             .ToList();
         Assert.Equal(groups.SelectMany(g => g.Names).Order(), tools.Select(t => t.Name).Order());
@@ -60,7 +61,7 @@ internal static class McpToolsPage
 
     public static string Row(Tool tool)
     {
-        var access = tool.NeedsAllowDestructive ? "needs `Mcp__AllowDestructive`" : tool.ReadOnly ? "read" : "write";
+        var access = tool.NeededSetting is { } setting ? $"needs `{setting}`" : tool.ReadOnly ? "read" : "write";
         return $"| `{tool.Name}` | {Cell(FirstSentence(tool.Description))} | {access} |";
     }
 

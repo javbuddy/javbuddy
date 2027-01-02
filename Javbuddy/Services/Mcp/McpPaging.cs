@@ -19,11 +19,18 @@ public static class McpPaging
         { } value => ApiOutcome.Ok(value),
     };
 
-    /// <summary>A page listed with the resolved take, as <see cref="McpToolResults.FromPage{T}"/>, or the take's
-    /// error.</summary>
-    public static async Task<CallToolResult> PageAsync<T>(int? take, Func<int, Task<ApiOutcome<Page<T>>>> list, string what)
+    /// <summary>A page listed with the resolved take, as <see cref="McpToolResults.FromPage{T}(ApiOutcome{Page{T}}, string)"/>,
+    /// or the take's error.</summary>
+    public static Task<CallToolResult> PageAsync<T>(int? take, Func<int, Task<ApiOutcome<Page<T>>>> list, string what) =>
+        PageAsync(take, list, page => McpToolResults.FromPage(page, what));
+
+    /// <summary>The same as an <see cref="McpPage{T}"/>, which can have a note about the watch history.</summary>
+    public static Task<CallToolResult> PageAsync<T>(int? take, Func<int, Task<ApiOutcome<Page<T>>>> list, string what, string? watchHistoryNote) =>
+        PageAsync(take, list, page => McpToolResults.FromPage(page, what, watchHistoryNote));
+
+    private static async Task<CallToolResult> PageAsync<T>(int? take, Func<int, Task<ApiOutcome<Page<T>>>> list, Func<ApiOutcome<Page<T>>, CallToolResult> toResult)
     {
         var resolved = ResolveTake(take);
-        return !resolved.IsSuccess ? McpToolResults.Error(resolved.Error) : McpToolResults.FromPage(await list(resolved.Value), what);
+        return !resolved.IsSuccess ? McpToolResults.Error(resolved.Error) : toResult(await list(resolved.Value));
     }
 }

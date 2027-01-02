@@ -16,6 +16,7 @@ Ask in your own words; the assistant picks the tools. For example:
 - **"What is downloading, and how long will it take?"**
 - **"Which new tags are waiting for my review?"**
 - **"Rescan my library and tell me when it's done."** It starts the task and then looks at that task alone until the run has ended.
+- **"Which of my movies haven't I watched yet, and what did I watch in May?"** Only when you allow it: this needs [`Mcp__AllowWatchHistory=true`](configuration.md#mcp-server). Without it, no tool says what was watched.
 - **"Which releases of Jane Example am I missing?"** This needs the r18.dev dump, as does looking up a release and the others of its series.
 
 Some things have no tool, so you do them in the web UI:
@@ -44,6 +45,12 @@ Some things have no tool, so you do them in the web UI:
   - Percentages are left out too, because the numbers they come from are there. An average of nothing is empty (`null`).
   - Library folders have the names `get_disk_space` gives them, such as `Library 2`. `Other` stands for movies in none of the configured folders.
   - The figures are computed again once they are more than 5 minutes old. `computedAt` says when that was, so a movie you just added may not be counted yet.
+- With [`Mcp__AllowWatchHistory=true`](configuration.md#mcp-server), three tools say what was watched in Javbuddy's own players. Without it, `get_watch_history` isn't offered, and the two arguments are refused with a message that names the setting.
+  - `get_watch_history` lists the plays, newest first. A play is what the Watched tab counts as one: five minutes of a movie or half of it, or half of a clip. `startedAt` is in UTC, while the days in `from` and `to` are the server's, like the months on that tab (see `TZ` under [Container](configuration.md#container)). `title` is the movie's, also for a clip. A deleted movie's plays stay, with its code and an empty `movieId`.
+  - With `actorId`, it lists the plays that count for that actor in the statistics: movies with them in the cast, and the clips they are in.
+  - `list_movies` with `watched` `true` finds the movies with at least one play, of the movie or of one of its clips, and with `false` all the others.
+  - `get_library_statistics` with the area `watched` has the figures of the Watched tab. Its `moviesWatched` can be lower than what `list_movies` finds, because it only counts movies with a file, and not those of which only a clip was played. Its times also include what was too short for a play.
+  - While the watch history is switched off, each of them says so (`watchHistoryNote`) and still goes by what was recorded before.
 - An argument with a fixed set of values (a movie's status, a sort, a clip kind, a content type, ...) lists them as an `enum` in the tool's input schema, spelled as in the JSON API (`wanted`, `got`, `mostUsed`). The server also takes them in another case.
 - A write says what it really changed:
   - `bulk_update_movies` gives `changed`, `addedTagIds` and `removedTagIds` for each movie. Sending the `addedTagIds` as `removeTagIds` undoes the adding. Tags taken off can only be added again once they are approved, and then no longer pass down to the movie's clips.
@@ -58,7 +65,7 @@ Some things have no tool, so you do them in the web UI:
 
 ## All tools
 
-**Access** says what a tool needs: *read* changes nothing in Javbuddy, *write* changes something and is on by default, and the others are only offered when you set [`Mcp__AllowDestructive=true`](configuration.md#mcp-server).
+**Access** says what a tool needs: *read* changes nothing in Javbuddy, *write* changes something and is on by default, and the others are only offered when you set the setting named there to `true` ([`Mcp__AllowDestructive` or `Mcp__AllowWatchHistory`](configuration.md#mcp-server)).
 
 <!-- tools:start (made from the code, see "Contract snapshots" in CONTRIBUTING.md; don't edit by hand) -->
 
@@ -75,7 +82,7 @@ Some things have no tool, so you do them in the web UI:
 
 | Tool | What it does | Access |
 |---|---|---|
-| `get_library_statistics` | The library's figures for one area, as System > Statistics shows them: overview, storage, library, actors or scenes. | read |
+| `get_library_statistics` | The library's figures for one area, as System > Statistics shows them: overview, storage, library, actors, scenes or (with Mcp__AllowWatchHistory=true) watched. | read |
 
 ### Finding movies and scenes
 
@@ -187,5 +194,11 @@ Some things have no tool, so you do them in the web UI:
 | `delete_actor_photo` | Delete one of an actor's gallery photos, with the image Javbuddy stored for it. | needs `Mcp__AllowDestructive` |
 | `delete_actor_album` | Delete one of an actor's photo albums as the gallery's Delete Album does: the photos in it are deleted with it, not moved out. | needs `Mcp__AllowDestructive` |
 | `reset_actor_portrait` | Remove an actor's uploaded portrait, as the portrait dialog's Revert to Library Photo does, so the picture from their movies' library folders or their metadata shows again. | needs `Mcp__AllowDestructive` |
+
+### Watch history
+
+| Tool | What it does | Access |
+|---|---|---|
+| `get_watch_history` | What was watched in Javbuddy's own players: each play of a movie or clip, newest first, one page at a time. | needs `Mcp__AllowWatchHistory` |
 
 <!-- tools:end -->

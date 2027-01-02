@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Javbuddy.Models;
 using Javbuddy.Services.Api;
+using Javbuddy.Services.Playback;
+using Javbuddy.Services.Statistics;
 
 namespace Javbuddy.Services.Mcp;
 
@@ -41,6 +43,56 @@ public static class McpMappers
         McpNfoDrift.BothChanged => [ApiNfoDrift.BothChanged],
         McpNfoDrift.Unreadable => [ApiNfoDrift.Unreadable],
         _ => throw new ArgumentOutOfRangeException(nameof(drift), drift, null),
+    };
+
+    /// <summary>The area GET /statistics/{area} has under the same name; null for <c>watched</c>, which it doesn't have.</summary>
+    public static StatisticsArea? ToStatisticsArea(McpStatisticsArea area) => area switch
+    {
+        McpStatisticsArea.Overview => StatisticsArea.Overview,
+        McpStatisticsArea.Storage => StatisticsArea.Storage,
+        McpStatisticsArea.Library => StatisticsArea.Library,
+        McpStatisticsArea.Actors => StatisticsArea.Actors,
+        McpStatisticsArea.Scenes => StatisticsArea.Scenes,
+        McpStatisticsArea.Watched => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(area), area, null),
+    };
+
+    public static McpLibraryStatistics ToLibraryStatistics(McpStatisticsArea area, LibraryStatistics stats) =>
+        new(area, stats.ComputedAt, stats.Overview, stats.Storage, stats.Library, stats.Actors, stats.Scenes);
+
+    /// <summary>The figures the Watched tab shows, each list cut like the other areas'.</summary>
+    public static McpWatchedStatistics ToWatchedStatistics(WatchedStatistics stats)
+    {
+        return new(
+            stats.Seconds,
+            stats.ClipSeconds,
+            stats.Plays,
+            stats.ClipPlays,
+            stats.LocalMovies,
+            stats.Watched,
+            ApiMappers.Utc(stats.Since),
+            First(stats.Most.ByPlays, m => new McpWatchedMoviePlays(m.MovieId, m.Code, (int)m.Value)),
+            First(stats.Most.ByTime, m => new McpWatchedMovieTime(m.MovieId, m.Code, m.Value)),
+            First(stats.Clips.Scenes, ToClip),
+            First(stats.Clips.Highlights, ToClip),
+            First(stats.Clips.Apexes, ToClip),
+            First(stats.Actors.ByPlays, a => new McpWatchedActorPlays(a.Id, a.Name, (int)a.Value)),
+            First(stats.Actors.ByTime, a => new McpWatchedActorTime(a.Id, a.Name, a.Value)));
+
+        static McpWatchedClip ToClip(PlayedClip c) => new(c.Id, c.MovieId, c.Code, c.Title, c.StartSeconds, c.Plays);
+
+        static List<TTo> First<TFrom, TTo>(IEnumerable<TFrom> items, Func<TFrom, TTo> map) => [.. items.Take(ApiStatisticsOperations.MaxEntries).Select(map)];
+    }
+
+    public static McpPlay ToPlay(Play play) => new(play.Code, play.Title, play.MovieId, ToPlayKind(play.Kind), ApiMappers.Utc(play.StartedAt), play.Seconds);
+
+    public static McpPlayKind ToPlayKind(PlaybackKind kind) => kind switch
+    {
+        PlaybackKind.Movie => McpPlayKind.Movie,
+        PlaybackKind.Scene => McpPlayKind.Scene,
+        PlaybackKind.Highlight => McpPlayKind.Highlight,
+        PlaybackKind.Apex => McpPlayKind.Apex,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
     public static McpMovieState ToMovieState(MovieDetail movie) => new(

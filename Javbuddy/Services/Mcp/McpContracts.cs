@@ -112,3 +112,76 @@ public sealed record McpReleaseSearch(
 
 /// <summary>get_actor_photos: an actor's albums, all of them, and one page of their photos, newest first.</summary>
 public sealed record McpActorGallery(int ActorId, IReadOnlyList<ActorAlbumItem> Albums, Page<ActorPhotoItem> Photos);
+
+/// <summary>A <see cref="Page{T}"/> that can be about what was watched.</summary>
+public sealed record McpPage<T>(
+    IReadOnlyList<T> Items,
+    int Total,
+    int Skip,
+    int Take,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Only about what was watched: says that it isn't being recorded now.")] string? WatchHistoryNote = null);
+
+/// <summary>What a play was of.</summary>
+[JsonConverter(typeof(ApiEnumConverter<McpPlayKind>))]
+public enum McpPlayKind
+{
+    [JsonStringEnumMemberName("movie")] Movie,
+    [JsonStringEnumMemberName("scene")] Scene,
+    [JsonStringEnumMemberName("highlight")] Highlight,
+    [JsonStringEnumMemberName("apex")] Apex,
+}
+
+/// <summary>One play of get_watch_history. <c>title</c> is the movie's, also when a clip was played, and <c>movieId</c> is null
+/// when the movie was deleted.</summary>
+public sealed record McpPlay(
+    string Code,
+    [property: Description("The movie's, also for a clip.")] string? Title,
+    [property: Description("null: the movie was deleted.")] int? MovieId,
+    McpPlayKind Kind,
+    DateTime StartedAt,
+    double SecondsWatched);
+
+/// <summary>get_library_statistics: what GET /statistics/{area} answers (<see cref="LibraryStatistics"/>), and the area
+/// <c>watched</c>, which only this tool has.</summary>
+public sealed record McpLibraryStatistics(
+    McpStatisticsArea Area,
+    DateTime ComputedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatisticsOverview? Overview = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatisticsStorage? Storage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatisticsLibrary? Library = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatisticsActors? Actors = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatisticsScenes? Scenes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] McpWatchedStatistics? Watched = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Only with watched: says that it isn't being recorded now.")] string? WatchHistoryNote = null);
+
+/// <summary>What the Watched tab of System > Statistics shows, without its chart by month. The seconds include what was too
+/// short for a play; <c>secondsWatched</c> includes the <c>secondsInClips</c>. <c>moviesWatched</c> counts the movies with a
+/// file that were played themselves, not only a clip of them. An actor gets a movie's plays and time in full, a clip's only
+/// when they are in it.</summary>
+public sealed record McpWatchedStatistics(
+    [property: Description("Movies and clips, also what was too short for a play.")] double SecondsWatched,
+    double SecondsInClips,
+    int MoviePlays,
+    int ClipPlays,
+    int MoviesWithFile,
+    [property: Description("Of the movies with a file, those played themselves, not only a clip.")] int MoviesWatched,
+    DateTime? RecordedSince,
+    [property: Description("Without clip plays.")] IReadOnlyList<McpWatchedMoviePlays> TopMoviesByPlays,
+    [property: Description("With the time of their clips.")] IReadOnlyList<McpWatchedMovieTime> TopMoviesByTime,
+    IReadOnlyList<McpWatchedClip> TopScenes,
+    IReadOnlyList<McpWatchedClip> TopHighlights,
+    IReadOnlyList<McpWatchedClip> TopApexes,
+    [property: Description("Of movies and clips.")] IReadOnlyList<McpWatchedActorPlays> TopActorsByPlays,
+    IReadOnlyList<McpWatchedActorTime> TopActorsByTime);
+
+/// <summary><c>id</c> is null when the movie was deleted, here and in <see cref="McpWatchedMovieTime"/>.</summary>
+public sealed record McpWatchedMoviePlays([property: Description("null: deleted.")] int? Id, string Code, int Plays);
+
+public sealed record McpWatchedMovieTime([property: Description("null: deleted.")] int? Id, string Code, double SecondsWatched);
+
+/// <summary>A clip that still exists, with its movie's code and id.</summary>
+public sealed record McpWatchedClip(int Id, int MovieId, string Code, string Title, double StartSeconds, int Plays);
+
+public sealed record McpWatchedActorPlays(int Id, string Name, int Plays);
+
+public sealed record McpWatchedActorTime(int Id, string Name, double SecondsWatched);

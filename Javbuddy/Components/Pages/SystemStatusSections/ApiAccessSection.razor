@@ -45,6 +45,17 @@
                                 <text>Off. <code>Mcp__AllowDestructive=true</code> and a restart let the assistant delete, merge and ignore records, delete an actor's photos, grab releases and remove downloads.</text>
                             }
                         </dd>
+                        <dt>Watch history</dt>
+                        <dd class="api-access-watch-history">
+                            @if (McpEnvConfig.AllowWatchHistory(Configuration))
+                            {
+                                <text>On (<code>Mcp__AllowWatchHistory</code>). The assistant and its provider can see what was watched and when.</text>
+                            }
+                            else
+                            {
+                                <text>Off. <code>Mcp__AllowWatchHistory=true</code> and a restart let the assistant and its provider see what was watched and when.</text>
+                            }
+                        </dd>
                         @if (McpEnvConfig.OpensJsonApi(Configuration))
                         {
                             <dt>Key access</dt>

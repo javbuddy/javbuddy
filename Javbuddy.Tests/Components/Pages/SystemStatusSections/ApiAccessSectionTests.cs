@@ -108,6 +108,21 @@ public class ApiAccessSectionTests : BunitContext
     {
         var cut = RenderWith(("Mcp:Key", McpKey), ("Mcp:AllowDestructive", allowDestructive));
 
-        Assert.StartsWith(expected, string.Join(' ', cut.Find(".api-access-destructive").TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+        Assert.StartsWith(expected, TextOf(cut, ".api-access-destructive"));
+        Assert.StartsWith("Off.", TextOf(cut, ".api-access-watch-history"));
     }
+
+    [Theory]
+    [InlineData(null, "Off. Mcp__AllowWatchHistory=true and a restart let the assistant and its provider see what was watched and when.")]
+    [InlineData("true", "On (Mcp__AllowWatchHistory). The assistant and its provider can see what was watched and when.")]
+    public void SaysWhetherTheAssistantSeesTheWatchHistory(string? allowWatchHistory, string expected)
+    {
+        var cut = RenderWith(("Api:Key", ApiKey), ("Mcp:AllowWatchHistory", allowWatchHistory));
+
+        Assert.Equal(expected, TextOf(cut, ".api-access-watch-history"));
+        Assert.StartsWith("Off.", TextOf(cut, ".api-access-destructive"));
+    }
+
+    private static string TextOf(IRenderedComponent<ApiAccessSection> cut, string selector) =>
+        string.Join(' ', cut.Find(selector).TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

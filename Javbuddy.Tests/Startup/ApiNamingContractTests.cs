@@ -3,14 +3,15 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Javbuddy.Services.Api;
+using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Startup;
 
 /// <summary>The naming rules docs/compatibility.md and docs/architecture.md promise, checked over everything the
-/// OpenAPI document and the schemas of every MCP tool (the destructive ones included) say: enum values are camelCase,
+/// OpenAPI document and the schemas of every MCP tool (the ones that need a setting included) say: enum values are camelCase,
 /// and one thing has one field name.</summary>
-public sealed partial class ApiNamingContractTests(McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory factory)
-    : IClassFixture<McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory>
+public sealed partial class ApiNamingContractTests(McpAllSettingsAppFactory factory)
+    : IClassFixture<McpAllSettingsAppFactory>
 {
     /// <summary>Names a field or argument mustn't have, with the one used for the same thing.</summary>
     private static readonly IReadOnlyDictionary<string, string> RetiredNames = new Dictionary<string, string>

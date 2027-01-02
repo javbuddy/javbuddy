@@ -54,13 +54,25 @@ public class McpToolsAppFactory : ApiAppFactory
     }
 }
 
-/// <summary><see cref="McpToolsAppFactory"/> with <c>Mcp__AllowDestructive=true</c>, so that every tool there is can be
-/// called.</summary>
+/// <summary><see cref="McpToolsAppFactory"/> with <c>Mcp__AllowDestructive=true</c> and <c>Mcp__AllowWatchHistory=true</c>, so
+/// that every tool there is can be called, with every argument.</summary>
 public sealed class McpAllToolsAppFactory : McpToolsAppFactory
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
         builder.UseSetting("Mcp:AllowDestructive", "true");
+        builder.UseSetting("Mcp:AllowWatchHistory", "true");
+    }
+}
+
+/// <summary>The same settings over <see cref="FakeIntegrationsApiAppFactory"/>.</summary>
+public sealed class McpAllSettingsAppFactory : FakeIntegrationsApiAppFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Mcp:AllowDestructive", "true");
+        builder.UseSetting("Mcp:AllowWatchHistory", "true");
     }
 }

@@ -16,6 +16,15 @@ public sealed record MonthStat(DateTime Month, int Count, long Bytes = 0)
 
     public static DateTime Local(DateTime utc, TimeZoneInfo zone) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone);
 
+    /// <summary>The other way round: where a day or month that starts at <paramref name="local"/> begins. For a midnight that
+    /// comes twice when the clocks go back, that is the first one; for one they skip, the moment they go forward. Not
+    /// ConvertTimeToUtc, which takes the second and throws for a skipped one.</summary>
+    public static DateTime Utc(DateTime local, TimeZoneInfo zone)
+    {
+        var offset = zone.IsAmbiguousTime(local) ? zone.GetAmbiguousTimeOffsets(local).Max() : zone.GetUtcOffset(local);
+        return new DateTimeOffset(local, offset).UtcDateTime;
+    }
+
     /// <summary>The months in <paramref name="zone"/> that something happened in, added up. SQL can't tell them on both
     /// providers, so this is for rows already read.</summary>
     public static IEnumerable<MonthStat> PerMonth<T>(IEnumerable<T> items, Func<T, DateTime> utc, Func<T, long> bytes, TimeZoneInfo zone) =>

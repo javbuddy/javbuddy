@@ -47,6 +47,8 @@ public sealed record MovieGridFilter(
     // Both days included. Only the API and MCP filter by them.
     [property: JsonIgnore] DateOnly? ReleasedFrom = null,
     [property: JsonIgnore] DateOnly? ReleasedTo = null,
+    // Whether the movie or one of its clips was ever played. Only MCP filters by it.
+    [property: JsonIgnore] bool? MovieOrClipPlayed = null,
     // VrFormat values, with VrFormat.Flat for a video that has none.
     IReadOnlyCollection<string>? VrFormats = null,
     IReadOnlyCollection<string>? ExcludedLibraries = null);
@@ -611,6 +613,11 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         query = MovieFilterPredicates.WhereRanges(query, filter.Ranges, withoutReleaseDateIndex);
         query = MovieFilterPredicates.WhereReleased(query, filter.ReleasedFrom, filter.ReleasedTo, withoutReleaseDateIndex);
         query = WatchedQueries.Where(query, WatchedQueries.Movies(db), never: false, filter.Watched, timeProvider.GetUtcNow().UtcDateTime);
+        if (filter.MovieOrClipPlayed is { } played)
+        {
+            var playedIds = db.MoviePlaybacks.Where(p => p.MovieId != null).Where(PlaybackRules.IsAnyPlay).Select(p => p.MovieId!.Value);
+            query = played ? query.Where(m => playedIds.Contains(m.Id)) : query.Where(m => !playedIds.Contains(m.Id));
+        }
         query = MovieFilterPredicates.WhereNfoDriftKinds(query, filter.NfoDriftKinds);
         if (filter.ActorIds is { Count: > 0 } actorIds)
         {

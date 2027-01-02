@@ -21,6 +21,7 @@ internal static class IsolatedAppSettings
         "Mcp:Key",
         "Mcp:Enabled",
         "Mcp:AllowDestructive",
+        "Mcp:AllowWatchHistory",
         ForwardedHeadersSetup.EnabledKey,
         ForwardedHeadersSetup.FrameworkEnabledKey,
         "ImageUpload:MaxSizeMb",

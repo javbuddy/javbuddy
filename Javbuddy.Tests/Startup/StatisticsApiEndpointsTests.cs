@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Javbuddy.Data;
 using Javbuddy.Models;
@@ -7,7 +8,6 @@ using Javbuddy.Services.Api;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 
 namespace Javbuddy.Tests.Startup;
@@ -80,15 +80,15 @@ public sealed partial class StatisticsApiEndpointsTests(ApiAppFactory factory) :
         var missing = await CallAsync([]);
 
         Assert.Equal("storage", Assert.IsType<JsonElement>(upper.StructuredContent).GetProperty("area").GetString());
-        Assert.Equal("Invalid arguments: area must be one of overview, storage, library, actors, scenes. (arguments: area)", Assert.IsType<TextContentBlock>(unknown.Content[0]).Text);
+        Assert.Equal("Invalid arguments: area must be one of overview, storage, library, actors, scenes, watched. (arguments: area)", Assert.IsType<TextContentBlock>(unknown.Content[0]).Text);
         Assert.True(missing.IsError);
     }
 
     [GeneratedRegex("watch|viewed|viewing|play(s|ed|ing|back)?\\b", RegexOptions.IgnoreCase)]
     private static partial Regex AboutViewing();
 
-    /// <summary>What was played in Javbuddy is private, so nothing here as much as mentions it: not the route, its schemas, the
-    /// tool or the errors.</summary>
+    /// <summary>What was played in Javbuddy is private, so nothing here as much as mentions it: not the route, its schemas or the
+    /// errors. The tool has an area for it, behind a setting, and mentions it only there.</summary>
     [Fact]
     public async Task TheContract_DoesNotMentionViewingData()
     {
@@ -96,13 +96,20 @@ public sealed partial class StatisticsApiEndpointsTests(ApiAppFactory factory) :
         var schemas = document.GetProperty("components").GetProperty("schemas").EnumerateObject().Where(s => s.Name == "LibraryStatistics" || s.Name.StartsWith("Statistics", StringComparison.Ordinal)).ToList();
         await using var client = await factory.ConnectMcpAsync();
         var tool = (await client.ListToolsAsync(cancellationToken: CancellationToken.None)).Single(t => t.Name == "get_library_statistics").ProtocolTool;
+        var output = JsonNode.Parse(tool.OutputSchema!.Value.GetRawText())!;
+        Assert.True(output["properties"]!.AsObject().Remove("watched"));
+        Assert.True(output["properties"]!.AsObject().Remove("watchHistoryNote"));
+        // The value of area, which the result repeats.
+        var areas = output["properties"]!["area"]!["enum"]!.AsArray();
+        Assert.Equal([.. ApiEnum.Names<StatisticsArea>(), "watched"], areas.Select(a => (string)a!));
+        areas.RemoveAt(areas.Count - 1);
 
         Assert.True(schemas.Count > 10);
         string[] texts =
         [
             document.GetProperty("paths").GetProperty("/api/v1/statistics/{area}").GetRawText(),
             .. schemas.Select(s => s.Value.GetRawText()),
-            JsonSerializer.Serialize(tool, McpJsonUtilities.DefaultOptions),
+            output.ToJsonString(),
             await (await factory.CreateApiClient().GetAsync("/api/v1/statistics/nothing")).Content.ReadAsStringAsync(),
         ];
         Assert.All(texts, text => Assert.DoesNotMatch(AboutViewing(), text));

@@ -15,8 +15,9 @@ namespace Javbuddy.Tests.Startup;
 /// <summary>Holds /api/v1 and the MCP tools to the contract in docs/compatibility.md: a route, parameter, field, tool or
 /// argument that is renamed, removed or retyped, and a value, default or limit that changes, fails here. How to accept an intended change is in the failure message
 /// and in CONTRIBUTING.md, "Contract snapshots".</summary>
-public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory destructiveFactory)
-    : IClassFixture<ApiAppFactory>, IClassFixture<McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory>
+public sealed class ContractSnapshotTests(
+    ApiAppFactory factory, McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory destructiveFactory, McpAllSettingsAppFactory allSettingsFactory)
+    : IClassFixture<ApiAppFactory>, IClassFixture<McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory>, IClassFixture<McpAllSettingsAppFactory>
 {
     [Fact]
     public async Task OpenApiDocument_IsTheCommittedOne()
@@ -36,11 +37,12 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
     {
         var tools = await ToolsAsync(factory);
         var withDestructive = await ToolsAsync(destructiveFactory);
+        var withAll = await ToolsAsync(allSettingsFactory);
         // The limits only a tool's descriptions state go next to the argument they belong to, so a new tool or argument
         // brings its own along, and one on an argument that was there already shows as the restriction it is.
-        foreach (var limit in McpLimits(withDestructive))
+        foreach (var limit in McpLimits(withAll))
         {
-            foreach (var tool in tools.Concat(withDestructive).Where(t => t.Key == limit.Tool))
+            foreach (var tool in tools.Concat(withDestructive).Concat(withAll).Where(t => t.Key == limit.Tool))
             {
                 var argument = Arguments(tool.Value!)[limit.Argument]!.AsObject();
                 Assert.DoesNotContain(argument, member => member.Key is "maximum" or "maxItems" || (member.Key == "default" && member.Value is not null));
@@ -57,6 +59,7 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
         {
             ["tools"] = new JsonObject(tools),
             ["destructiveTools"] = new JsonObject(withDestructive.ExceptBy(tools.Select(t => t.Key), t => t.Key)),
+            ["watchHistoryTools"] = new JsonObject(withAll.ExceptBy(withDestructive.Select(t => t.Key), t => t.Key)),
         });
     }
 
@@ -66,11 +69,12 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
     public async Task McpToolsPage_ListsEveryTool()
     {
         var onByDefault = (await ToolsAsync(factory)).Select(t => t.Key).ToHashSet();
-        var tools = (await ToolsAsync(destructiveFactory)).Select(t => new McpToolsPage.Tool(
+        var withDestructive = (await ToolsAsync(destructiveFactory)).Select(t => t.Key).ToHashSet();
+        var tools = (await ToolsAsync(allSettingsFactory)).Select(t => new McpToolsPage.Tool(
             t.Key,
             (string)t.Value!["description"]!,
             (bool)t.Value["annotations"]!["readOnlyHint"]!,
-            NeedsAllowDestructive: !onByDefault.Contains(t.Key)));
+            NeededSetting: onByDefault.Contains(t.Key) ? null : withDestructive.Contains(t.Key) ? "Mcp__AllowDestructive" : "Mcp__AllowWatchHistory"));
 
         ContractSnapshot.VerifyPagePart("docs/mcp-tools.md", McpToolsPage.Start, McpToolsPage.End, McpToolsPage.Tables([.. tools]));
     }
@@ -154,8 +158,8 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
     [Fact]
     public async Task McpLimits_AreTheToolsOwn()
     {
-        var tools = await ToolsAsync(destructiveFactory);
-        await using var client = await destructiveFactory.ConnectMcpAsync();
+        var tools = await ToolsAsync(allSettingsFactory);
+        await using var client = await allSettingsFactory.ConnectMcpAsync();
 
         foreach (var (name, argument, max, fallback) in McpLimits(tools))
         {
@@ -181,9 +185,9 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
     [Fact]
     public async Task McpLists_WithALimit_AreAllListed()
     {
-        var tools = await ToolsAsync(destructiveFactory);
+        var tools = await ToolsAsync(allSettingsFactory);
         var limited = McpLimits(tools).Select(l => (l.Tool, l.Argument)).ToHashSet();
-        await using var client = await destructiveFactory.ConnectMcpAsync();
+        await using var client = await allSettingsFactory.ConnectMcpAsync();
         var tried = 0;
 
         foreach (var tool in tools)

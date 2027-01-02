@@ -3,6 +3,7 @@ using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
 using ModelContextProtocol.Protocol;
@@ -25,7 +26,9 @@ public sealed class McpMovieTools(
     ISceneWallQueryService wall,
     INfoSyncService nfo,
     ITagService tags,
-    IActorService actors)
+    IActorService actors,
+    IWatchHistorySettingsService watchHistory,
+    IConfiguration configuration)
 {
     [McpServerTool(Name = "search_library", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(SearchResponse))]
@@ -69,7 +72,7 @@ public sealed class McpMovieTools(
             r => $"{McpSummary.Name(r.Code)}: {McpSummary.Title(r.Title)}{(r.Tracked ? ", already in the library" : ", not in the library")}.");
 
     [McpServerTool(Name = "list_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(Page<MovieSummary>))]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpPage<MovieSummary>))]
     [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them). Wanted movies (tracked, not owned yet, downloading ones included) are status=wanted; for the oldest release first add sort=release and desc=false (undated ones come last). For the wanted movies that are already out, add releasedTo with today's date. list_filter_options has the studios and genres to filter by.")]
     public async Task<CallToolResult> ListMovies(
         [Description("wanted or got.")] ApiMovieStatus? status = null,
@@ -84,12 +87,14 @@ public sealed class McpMovieTools(
         [Description("Only movies released on this day or later, as 2024-05-01. Undated movies never match.")] string? releasedFrom = null,
         [Description("Only movies released on this day or earlier, as 2024-05-01. Undated movies never match.")] string? releasedTo = null,
         [Description("Only movies whose .nfo drift, as last recorded (by a rescan, for example), is this; any is every kind but none.")] McpNfoDrift? nfoDrift = null,
+        [Description("Needs Mcp__AllowWatchHistory=true, else the call is refused. true for movies that were played, or a clip of them; false for the others.")] bool? watched = null,
         [Description("added (default), code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast.")] McpMovieSort? sort = null,
         [Description("Descending. Left out, code and status sort ascending (A-Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.")] bool? desc = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default)
     {
+        if (watched is not null && McpWatchHistory.Refusal(configuration) is { } refusal) return McpToolResults.Error(refusal);
         var filter = await McpResolvers.ResolveFilterAsync(actorId, actorName, tagId, tagName, actors, tags, ct);
         if (!filter.IsSuccess) return McpToolResults.Error(filter.Error);
         return await McpPaging.PageAsync(
@@ -99,12 +104,13 @@ public sealed class McpMovieTools(
                 var page = await ApiMovieOperations.ListAsync(
                     new MovieListQuery(
                         McpResolvers.Name(status), query, studio, genre, filter.Value.ActorId, filter.Value.TagId, favorite, McpResolvers.Name(sort), desc, skip, t,
-                        releasedFrom, releasedTo, McpMappers.ToApiNfoDrifts(nfoDrift)),
+                        releasedFrom, releasedTo, McpMappers.ToApiNfoDrifts(nfoDrift), watched),
                     grid, actors, tags, ct);
                 // A studio or genre no movie has finds none, so there is nothing to look up for a page with movies.
                 return page is { IsSuccess: true, Value.Total: 0 } && await McpResolvers.CheckFilterNamesAsync(studio, genre, grid, ct) is { } unknown ? unknown : page;
             },
-            "movie");
+            "movie",
+            watched is null ? null : await McpWatchHistory.RecordingNoteAsync(watchHistory, ct));
     }
 
     [McpServerTool(Name = "list_filter_options", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,

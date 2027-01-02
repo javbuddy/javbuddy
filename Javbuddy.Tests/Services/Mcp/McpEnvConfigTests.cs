@@ -97,4 +97,19 @@ public sealed class McpEnvConfigTests
     [InlineData("maybe", false)]
     public void AllowDestructive_DefaultsOff(string? value, bool expected) =>
         Assert.Equal(expected, McpEnvConfig.AllowDestructive(TestConfig.Of(("Mcp:AllowDestructive", value))));
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("false", false)]
+    [InlineData("maybe", false)]
+    [InlineData("true", true)]
+    [InlineData("on", true)]
+    public void AllowWatchHistory_DefaultsOff_AndNeitherSettingBringsTheOther(string? value, bool expected)
+    {
+        Assert.Equal(expected, McpEnvConfig.AllowWatchHistory(TestConfig.Of(("Mcp:AllowWatchHistory", value))));
+        Assert.Equal(expected, McpWatchHistory.Refusal(TestConfig.Of(("Mcp:AllowWatchHistory", value))) is null);
+        Assert.False(McpEnvConfig.AllowDestructive(TestConfig.Of(("Mcp:AllowWatchHistory", value))));
+        Assert.False(McpEnvConfig.AllowWatchHistory(TestConfig.Of(("Mcp:AllowDestructive", "true"))));
+    }
 }

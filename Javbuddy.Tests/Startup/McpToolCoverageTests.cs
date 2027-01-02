@@ -24,12 +24,12 @@ namespace Javbuddy.Tests.Startup;
 /// <see cref="WriteTools_WorkAndRefuse"/>, and <see cref="EverySummary_IsOneLine_WithItsNamesCut"/>.</summary>
 public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClassFixture<McpAllToolsAppFactory>
 {
-    public static TheoryData<string> ReadTools => new(McpEndpointsTests.ExpectedTools.Where(t => t.Value.ReadOnly).Select(t => t.Key));
+    public static TheoryData<string> ReadTools => new(McpEndpointsTests.ExpectedTools.Concat(McpEndpointsTests.ExpectedWatchHistoryTools).Where(t => t.Value.ReadOnly).Select(t => t.Key));
 
     public static TheoryData<string> WriteTools => new(McpEndpointsTests.ExpectedTools.Concat(McpEndpointsTests.ExpectedDestructiveTools).Where(t => !t.Value.ReadOnly).Select(t => t.Key));
 
-    /// <summary>Every tool there is: the tool list tests hold these two against what the server offers.</summary>
-    public static TheoryData<string> AllTools => new(McpEndpointsTests.ExpectedTools.Concat(McpEndpointsTests.ExpectedDestructiveTools).Select(t => t.Key));
+    /// <summary>Every tool there is: the tool list tests hold these three against what the server offers.</summary>
+    public static TheoryData<string> AllTools => new(McpEndpointsTests.ExpectedTools.Concat(McpEndpointsTests.ExpectedDestructiveTools).Concat(McpEndpointsTests.ExpectedWatchHistoryTools).Select(t => t.Key));
 
     private static int sequence;
 
@@ -90,7 +90,24 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         ["get_download_history"] = [],
         ["get_deleted_movies"] = [],
         ["list_client_torrents"] = [],
+        ["get_watch_history"] = new() { ["movieId"] = l.MovieId },
     };
+
+    /// <summary>The same for the arguments about what was watched, whose answers have fields of their own.</summary>
+    [Theory]
+    [InlineData("list_movies", "watched", true)]
+    [InlineData("get_library_statistics", "area", "watched")]
+    public async Task WatchedArguments_AnswerWhatTheOutputSchemaDescribes(string tool, string argument, object value)
+    {
+        await SeedLibraryAsync();
+        await using var client = await ConnectAsync();
+
+        var schema = (await client.ListToolsAsync(cancellationToken: CancellationToken.None))
+            .Single(t => t.Name == tool).ProtocolTool.OutputSchema!.Value;
+        var content = Structured(await CallAsync(client, tool, new() { [argument] = value }));
+
+        AssertMatchesSchema(schema, schema, content, tool);
+    }
 
     // ---- writes ----
 
@@ -244,7 +261,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
     [
         "check_codes", "list_movies", "list_filter_options", "find_clips", "list_actors", "get_actor_missing_releases", "get_actor_photos", "list_tags", "list_actor_tags",
         "browse_catalog", "list_discovery_candidates", "get_system_status", "list_tasks", "get_disk_space", "get_library_statistics", "fetch_movie_metadata",
-        "get_download_queue", "get_queue_status", "get_download_history", "get_deleted_movies", "list_client_torrents",
+        "get_download_queue", "get_queue_status", "get_download_history", "get_deleted_movies", "list_client_torrents", "get_watch_history",
         "rescan_movie", "bulk_update_movies", "approve_tags", "ignore_tags", "merge_tags", "add_actor_photo", "move_actor_photo", "run_task",
         "dismiss_discovery_candidate", "remove_download",
     ];
@@ -627,6 +644,7 @@ public sealed class McpToolCoverageTests(McpAllToolsAppFactory factory) : IClass
         await SeedAsync(movie);
         await SeedAsync(candidate);
         await SeedAsync(new MovieActor { MovieId = movie.Id, ActorId = actor.Id });
+        await SeedAsync(new MoviePlayback { MovieId = movie.Id, MovieCode = movie.Code, MovieSeconds = 600, StartedAt = DateTime.UtcNow, SecondsPlayed = 400 });
         await SeedAsync(new Tag { Name = $"Actor tag {code}{ending}", IsActorTag = true });
         // One wanted movie, one finished and one queued download, and one deletion, so no list read is empty.
         var wantedCode = NextCode();

@@ -25,7 +25,7 @@ internal static class ContractSnapshot
     /// <summary>Objects whose members each stand on their own, so one more changes nothing for a client. A new member of
     /// any other object (a <c>maximum</c>, a <c>requestBody</c>) says something new about what was there already. So does a
     /// new status code: docs/compatibility.md allows one only for a request that wasn't accepted before.</summary>
-    private static readonly HashSet<string> Collections = ["paths", "schemas", "securitySchemes", "properties", "content", "tools", "destructiveTools", "descendingByDefault"];
+    private static readonly HashSet<string> Collections = ["paths", "schemas", "securitySchemes", "properties", "content", "tools", "destructiveTools", "watchHistoryTools", "descendingByDefault"];
 
     /// <summary>Limits on what a request may hold. Raising an upper one, lowering a lower one or dropping either takes
     /// nothing from a client; a new one on something that was there already does.</summary>

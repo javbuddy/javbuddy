@@ -22,4 +22,19 @@ public static class PlaybackRules
     public static readonly Expression<Func<MoviePlayback, bool>> IsClipPlay = p =>
         p.Kind != PlaybackKind.Movie
         && p.SecondsPlayed >= (p.ClipSeconds == null ? PlaySeconds : p.ClipSeconds / 2);
+
+    /// <summary>A play of a movie or of a clip: <see cref="IsPlay"/> or <see cref="IsClipPlay"/>.</summary>
+    public static readonly Expression<Func<MoviePlayback, bool>> IsAnyPlay = Either(IsPlay, IsClipPlay);
+
+    private static Expression<Func<MoviePlayback, bool>> Either(Expression<Func<MoviePlayback, bool>> one, Expression<Func<MoviePlayback, bool>> other)
+    {
+        var playback = one.Parameters[0];
+        return Expression.Lambda<Func<MoviePlayback, bool>>(
+            Expression.OrElse(one.Body, new ParameterReplacer(other.Parameters[0], playback).Visit(other.Body)), playback);
+    }
+
+    private sealed class ParameterReplacer(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : node;
+    }
 }
