@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace Javbuddy.Services.Api;
@@ -86,7 +87,7 @@ public sealed record TagBulkResult(
     TagBulkAction Action,
     int Updated,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TargetTagId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TagBulkSkipped>? Skipped = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Only from ignoring: the tags left alone.")] IReadOnlyList<TagBulkSkipped>? Skipped = null);
 
 /// <summary>A tag a bulk action left alone, and why.</summary>
 public sealed record TagBulkSkipped(int Id, string Reason);

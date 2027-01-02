@@ -41,9 +41,8 @@ internal static class ContractSnapshot
     {
         current = Normalize(current)!;
         var path = Path.Combine(RepositoryRoot.Find(), "Javbuddy.Tests", "Snapshots", fileName);
-        if (Environment.GetEnvironmentVariable(UpdateVariable) == "1")
+        if (IsUpdate())
         {
-            Assert.True(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")), $"{UpdateVariable} is set in CI, where snapshots are only compared.");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, current.ToJsonString(Written) + "\n");
             return;
@@ -55,6 +54,49 @@ internal static class ContractSnapshot
         {
             Assert.Fail(Message(fileName, Compare(committed, current)));
         }
+    }
+
+    /// <summary>As <see cref="Verify"/> for the part of a documentation page that is made from the contract: what stands
+    /// between <paramref name="start"/> and <paramref name="end"/>, each on a line of its own. The rest of the page is
+    /// written by hand and stays as it is.</summary>
+    /// <param name="page">The page's path in the repository.</param>
+    public static void VerifyPagePart(string page, string start, string end, string current)
+    {
+        var path = Path.Combine(RepositoryRoot.Find(), page);
+        Assert.True(File.Exists(path), $"{page} is missing. Restore it: only the part between \"{start}\" and \"{end}\" can be written by a test.");
+        var text = File.ReadAllText(path).ReplaceLineEndings("\n");
+        var updated = ReplacePagePart(text, start, end, current);
+        Assert.True(updated is not null, $"{page} must have \"{start}\" and after it \"{end}\", each once and on a line of its own.");
+        if (IsUpdate())
+        {
+            File.WriteAllText(path, updated);
+            return;
+        }
+
+        if (updated != text)
+        {
+            var (old, now) = (text.Split('\n'), updated!.Split('\n'));
+            Assert.Fail($"{page} differs from the app.\n\nNOT ON THE PAGE:\n{Lines(now.Except(old))}\n\nONLY ON THE PAGE:\n{Lines(old.Except(now))}\n\n"
+                + $"EXPECTED between \"{start}\" and \"{end}\":\n\n{current}\n\nWrite it with:\n  {UpdateCommand}");
+        }
+    }
+
+    /// <summary>The page with <paramref name="part"/> between the two marker lines, a blank line around it; null when a
+    /// marker is missing, there twice or in the wrong order.</summary>
+    public static string? ReplacePagePart(string page, string start, string end, string part)
+    {
+        var lines = page.Split('\n');
+        var (from, to) = (Array.IndexOf(lines, start), Array.IndexOf(lines, end));
+        return from < 0 || to < from || Array.LastIndexOf(lines, start) != from || Array.LastIndexOf(lines, end) != to
+            ? null
+            : string.Join('\n', [.. lines[..(from + 1)], "", part, "", .. lines[to..]]);
+    }
+
+    private static bool IsUpdate()
+    {
+        if (Environment.GetEnvironmentVariable(UpdateVariable) != "1") return false;
+        Assert.True(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")), $"{UpdateVariable} is set in CI, where snapshots are only compared.");
+        return true;
     }
 
     private static string Message(string fileName, Differences differences)

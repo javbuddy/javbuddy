@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace Javbuddy.Services.Api;
@@ -68,7 +69,7 @@ public sealed record CodeStatus(
     string? Title,
     string? WebUrl,
     string? JellyfinUrl,
-    CodeStatusVersion? Primary,
+    [property: Description("The main version, for a got movie only.")] CodeStatusVersion? Primary,
     int VersionCount);
 
 /// <summary>The main version's file name (never a path) and media details. <c>resolution</c> is "1920x1080", and
@@ -131,7 +132,7 @@ public sealed record MovieDetail(
     IReadOnlyList<GenreItem> GenreItems,
     IReadOnlyList<CastMember> Cast,
     IReadOnlyList<MovieVersion> Versions,
-    ApiNfoDrift NfoDrift,
+    [property: Description("Which side changed.")] ApiNfoDrift NfoDrift,
     string? PosterUrl,
     string WebUrl,
     string? JellyfinUrl,
@@ -163,12 +164,24 @@ public sealed record MovieReviewState(bool Blacklisted, DateTime? SnoozedUntil, 
 
 /// <summary>One of the movie's tags. <c>label</c> is "Parent › Name" for a subtag. <c>isExplicit</c>: set on the movie
 /// itself (metadata or by hand); <c>fromClips</c>: carried by one of its scenes, highlights or apexes. Either or both.</summary>
-public sealed record MovieTagItem(int Id, string Name, string Label, int? ParentTagId, bool IsActorTag, bool IsExplicit, bool FromClips);
+public sealed record MovieTagItem(
+    int Id,
+    string Name,
+    string Label,
+    int? ParentTagId,
+    bool IsActorTag,
+    [property: Description("The movie has the tag itself.")] bool IsExplicit,
+    [property: Description("A scene, highlight or apex has it.")] bool FromClips);
 
 /// <summary>One name from the movie's cast, with the tracked actor it matched (null when none). <c>ageAtRelease</c> is
 /// that actor's age on the release date (today's when the movie has none), null when the birth date isn't known. An
 /// unidentified performer has <c>isPlaceholder</c>.</summary>
-public sealed record CastMember(string Name, int? ActorId, string? ImageUrl, int? AgeAtRelease, bool IsPlaceholder);
+public sealed record CastMember(
+    string Name,
+    int? ActorId,
+    string? ImageUrl,
+    int? AgeAtRelease,
+    [property: Description("Unidentified performer.")] bool IsPlaceholder);
 
 /// <summary>One version (video file) of a movie. <c>fileName</c> is the name only, never a path; <c>resolution</c> is
 /// "1920x1080", and <c>width</c> and <c>height</c> the same in pixels (null when the video wasn't probed);
@@ -196,7 +209,7 @@ public sealed record NfoStatus(
     int MovieId,
     string Code,
     bool HasConflict,
-    ApiNfoDrift NfoDrift,
+    [property: Description("Which side changed.")] ApiNfoDrift NfoDrift,
     string? ConflictDetails,
     string? ProposedNfo);
 

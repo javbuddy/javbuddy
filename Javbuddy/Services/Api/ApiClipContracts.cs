@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace Javbuddy.Services.Api;
@@ -57,14 +58,18 @@ public sealed record ClipSummary(
     bool IsHidden,
     IReadOnlyList<ClipTag> Tags,
     IReadOnlyList<ClipActor> Actors,
-    ClipActorSource? ActorsFrom,
+    [property: Description("Where the actors come from, null when mixed.")] ClipActorSource? ActorsFrom,
     string? ThumbUrl,
     string? PreviewUrl,
     string? StreamUrl,
     string WebUrl);
 
 /// <summary><c>label</c> is "Parent › Name" for a subtag.</summary>
-public sealed record ClipTag(int Id, string Name, string Label, ClipTagSource Source);
+public sealed record ClipTag(
+    int Id,
+    string Name,
+    string Label,
+    [property: Description("Set on it, passed down, or from a clip inside it.")] ClipTagSource Source);
 
 public sealed record ClipActor(int Id, string Name);
 

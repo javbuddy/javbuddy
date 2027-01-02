@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace Javbuddy.Services.Api;
@@ -36,7 +37,7 @@ public sealed record ActorDetail(
     bool IsFavorite,
     bool IsRetired,
     bool IsTransgender,
-    bool IsPlaceholder,
+    [property: Description("Unidentified performer.")] bool IsPlaceholder,
     DateOnly? BirthDate,
     int? Age,
     int? HeightCm,
@@ -52,8 +53,8 @@ public sealed record ActorDetail(
     bool HasUploadedPortrait,
     string WebUrl,
     string MissingReleasesUrl,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? LinkedMovies = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Changed = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Movies an added alias linked.")] int? LinkedMovies = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("An uploaded portrait was removed.")] bool? Changed = null);
 
 /// <summary>Another name an actor is credited under. <c>id</c> is what DELETE /actors/{id}/aliases/{aliasId}
 /// takes.</summary>
@@ -75,8 +76,8 @@ public sealed record TagItem(
     int SubtagCount,
     bool NeedsReview,
     DateTime AddedAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IgnoreLifted = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Warning = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Creating the tag took it off the ignore list.")] bool? IgnoreLifted = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("After creating it: why metadata will not add it.")] string? Warning = null);
 
 /// <summary>An actor tag: one for an actor within a movie or clip. <c>label</c> is "Parent › Name" for a subtag.
 /// <c>movieCount</c> counts the movies carrying it directly on an actor, in the movie or in one of its clips, each

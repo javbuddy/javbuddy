@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Javbuddy.Services.Movies;
 
@@ -39,7 +40,13 @@ public sealed record MovieBulkEditResponse(IReadOnlyList<MovieBulkEditItem> Item
 /// may have applied anyway. <c>changed</c>: this edit changed something about the movie. <c>addedTagIds</c> and
 /// <c>removedTagIds</c> are the tags it really gave the movie and took off it. Taking the added ones off again undoes the adding; a removed one
 /// added again no longer passes down to the movie's clips, if it did.</summary>
-public sealed record MovieBulkEditItem(int MovieId, bool Success, string? Error, bool Changed, IReadOnlyList<int> AddedTagIds, IReadOnlyList<int> RemovedTagIds);
+public sealed record MovieBulkEditItem(
+    int MovieId,
+    bool Success,
+    string? Error,
+    [property: Description("This edit changed something about the movie.")] bool Changed,
+    IReadOnlyList<int> AddedTagIds,
+    IReadOnlyList<int> RemovedTagIds);
 
 /// <summary>PATCH /movies/{id}/metadata. Only the fields sent change. For a text field or <c>releaseDate</c>,
 /// <c>null</c> (or "") clears it; <c>contentType</c> can't be cleared. <c>title</c> is the display title (shown
@@ -85,7 +92,7 @@ public sealed record MovieRescan(
     bool JellyfinLinked,
     bool TrickplayQueued,
     string? Message,
-    string? MetadataSkipped);
+    [property: Description("Why javinizer-go was not asked.")] string? MetadataSkipped);
 
 /// <summary>A field "Refresh with Javinizer" can apply. <c>cast</c> also relinks tracked actors and <c>genres</c> also
 /// retags the movie.</summary>
@@ -114,7 +121,11 @@ public sealed record JavinizerFetch(string FetchId, DateTime ExpiresAt, IReadOnl
 /// <c>incoming</c> is null when the scrape has none, so applying the field changes nothing; <c>changed</c> says the
 /// scrape has a different value (the fields the app's own picker pre-selects). It is false for the runtime of a movie with
 /// removed scenes, because the scraped one is that of the whole release; it can still be applied.</summary>
-public sealed record JavinizerFieldDiff(JavinizerField Field, string? Current, string? Incoming, bool Changed);
+public sealed record JavinizerFieldDiff(
+    JavinizerField Field,
+    string? Current,
+    string? Incoming,
+    [property: Description("The fetched value differs. Never true for the runtime once scenes were removed.")] bool Changed);
 
 /// <summary>POST /movies/{id}/metadata/javinizer/apply: the <c>fetchId</c> a fetch returned and the fields to take
 /// from it.</summary>
@@ -126,7 +137,7 @@ public sealed record JavinizerApplyRequest([ApiNotNull] string? FetchId, [ApiNot
 public sealed record NfoSyncResult(
     int MovieId,
     bool Written,
-    ApiNfoDrift NfoDrift);
+    [property: Description("Which side changed.")] ApiNfoDrift NfoDrift);
 
 /// <summary>POST /nfo/push: either <c>movieIds</c> or <c>filter</c> (the same filter as /movies/query), not both. Only
 /// movies whose .nfo drifts because Javbuddy changed are written, and with <c>includeExternal</c> also those edited

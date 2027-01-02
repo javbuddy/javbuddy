@@ -60,6 +60,21 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
         });
     }
 
+    /// <summary>docs/mcp-tools.md lists every tool, with the purpose its description gives and what it takes to use it.
+    /// Rewriting the page needs the same command as the snapshots.</summary>
+    [Fact]
+    public async Task McpToolsPage_ListsEveryTool()
+    {
+        var onByDefault = (await ToolsAsync(factory)).Select(t => t.Key).ToHashSet();
+        var tools = (await ToolsAsync(destructiveFactory)).Select(t => new McpToolsPage.Tool(
+            t.Key,
+            (string)t.Value!["description"]!,
+            (bool)t.Value["annotations"]!["readOnlyHint"]!,
+            NeedsAllowDestructive: !onByDefault.Contains(t.Key)));
+
+        ContractSnapshot.VerifyPagePart("docs/mcp-tools.md", McpToolsPage.Start, McpToolsPage.End, McpToolsPage.Tables([.. tools]));
+    }
+
     /// <summary>What the two schemas can't say, read from the code that decides it: which way each sort goes when
     /// <c>desc</c> is left out, and the limits that belong to no parameter, field or argument.</summary>
     [Fact]

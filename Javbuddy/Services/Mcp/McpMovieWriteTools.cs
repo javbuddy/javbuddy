@@ -15,8 +15,9 @@ namespace Javbuddy.Services.Mcp;
 /// place, as the web UI's Rescan does (intended). Each acts through the same service and shared operation
 /// (<see cref="ApiMovieWriteOperations"/>) as the REST write routes and answers the movie's compact state afterwards
 /// (<see cref="McpMovieState"/>, not the full detail get_movie gives), plus the part it edits where it has one. None
-/// deletes a file or writes an .nfo file: the metadata edit skips the .nfo the app would create for a folder without
-/// one, and the .nfo sync and push stay REST-only.</summary>
+/// deletes a file or writes an .nfo file itself (see <c>McpEndpoints</c>' instructions for when Javbuddy does): the
+/// metadata edit skips the .nfo the app would create for a folder without one, and the .nfo sync and push stay
+/// REST-only.</summary>
 [McpServerToolType]
 public sealed class McpMovieWriteTools(
     IMovieAddService adds,
@@ -63,7 +64,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "add_movie", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieAdd))]
-    [Description("Add a movie to the library by release code, as wanted, looking up its metadata (local library, then javinizer-go; not the r18.dev dump, which lookup_movie asks first, so the two can differ). metadataFound, metadataSource and metadataError say what it found. A code the library already tracks (matched ignoring case, hyphens, zero-padding and distributor prefixes) isn't added again: the existing movie comes back with added false. A new movie gets the code in its standard form (hrbp511 becomes HRBP-511).")]
+    [Description("Add a movie to the library by release code, as wanted, and look up its metadata. That asks the local library, then javinizer-go, but not the r18.dev dump, which lookup_movie asks first, so the two can differ. metadataFound, metadataSource and metadataError say what it found. A code the library already tracks (matched ignoring case, hyphens, zero-padding and distributor prefixes) isn't added again: the existing movie comes back with added false. A new movie gets the code in its standard form (hrbp511 becomes HRBP-511).")]
     public async Task<CallToolResult> AddMovie(
         [Description("The release code, e.g. VLVO-135.")] string code,
         CancellationToken ct = default)
@@ -167,7 +168,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "untag_movie", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
-    [Description("Take a tag off a movie (its own tag; one that its scenes, highlights or apexes carry stays, and stillFromClips is then true). A movie without the tag is left as it is. Returns the movie's compact state afterwards.")]
+    [Description("Take a tag off a movie. Only its own tag goes: one that its scenes, highlights or apexes carry stays, and stillFromClips is then true. A movie without the tag is left as it is. Returns the movie's compact state afterwards.")]
     public async Task<CallToolResult> UntagMovie(
         [Description("The movie's id (id in movie results).")] int movieId,
         [Description("The tag's id (id in list_tags).")] int tagId,
@@ -226,7 +227,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "update_movie_metadata", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieMetadataResult))]
-    [Description("Change some of a movie's metadata in Javbuddy. Only the fields given change; an empty string clears a text field or the release date. The .nfo file isn't written (its drift is re-checked), unless automatic .nfo drift resolution is set to Always. Returns the movie's state and each edited field's value now.")]
+    [Description("Change some of a movie's metadata in Javbuddy. Only the fields given change; an empty string clears a text field or the release date. The .nfo file (whose drift is re-checked) is only written if the setting Resolve .nfo drift automatically allows it. Returns the movie's state and each edited field's value now.")]
     public async Task<CallToolResult> UpdateMovieMetadata(
         [Description("The movie's id (id in movie results).")] int movieId,
         [Description("The display title (shown throughout the app).")] string? title = null,
@@ -284,7 +285,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "apply_movie_metadata", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieMetadataResult))]
-    [Description("Apply chosen fields from a fetch_movie_metadata result to its movie. The fields must be named; there's no apply-all. A field the fetch has nothing for keeps its value: applied lists the fields that changed, unchanged the others. cast also relinks tracked actors and genres also retags the movie. The .nfo file isn't written, unless automatic .nfo drift resolution is set to Always. Returns the movie's state and each named field's value now.")]
+    [Description("Apply chosen fields from a fetch_movie_metadata result to its movie. The fields must be named; there's no apply-all. A field the fetch has nothing for keeps its value: applied lists the fields that changed, unchanged the others. cast also relinks tracked actors and genres also retags the movie. The .nfo file is only written if the setting Resolve .nfo drift automatically allows it. Returns the movie's state and each named field's value now.")]
     public async Task<CallToolResult> ApplyMovieMetadata(
         [Description("The fetchId fetch_movie_metadata returned.")] string fetchId,
         [Description("The fields to apply.")] JavinizerField[] fields,
@@ -317,7 +318,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "rescan_movie", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieRescan))]
-    [Description("Rescan one movie now, as the web UI's Rescan does: its files and .nfo (read), javinizer-go metadata, actor links and Jellyfin link. What javinizer-go finds only fills fields that are empty, and gives a movie without genres or cast those; to replace a value, use fetch_movie_metadata and apply_movie_metadata. It isn't asked when the movie's metadata came from its library folder, when its .nfo would count but can't be read, or when it isn't configured: metadataSkipped says which. A Wanted movie whose files are found takes its .nfo's metadata instead. Writes no .nfo and deletes no file, but it may crop a landscape poster.jpg in the movie's library folder into portrait, in place. It removes the movie's Jellyfin link when that opens another movie or an item Jellyfin no longer has.")]
+    [Description("Rescan one movie now, as the web UI's Rescan does: its files and .nfo (read), javinizer-go metadata, actor links and Jellyfin link. What javinizer-go finds only fills fields that are empty, and gives a movie without genres or cast those; to replace a value, use fetch_movie_metadata and apply_movie_metadata. It isn't asked when the movie's metadata came from its library folder, when its .nfo would count but can't be read, or when it isn't configured: metadataSkipped says which. A Wanted movie whose files are found takes its .nfo's metadata instead. Deletes no file, and writes the .nfo only if the setting Resolve .nfo drift automatically allows it, but it may crop a landscape poster.jpg in the movie's library folder into portrait, in place. It removes the movie's Jellyfin link when that opens another movie or an item Jellyfin no longer has.")]
     public async Task<CallToolResult> RescanMovie(
         [Description("The movie's id (id in movie results).")] int movieId,
         CancellationToken ct = default) =>
@@ -413,7 +414,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "review_movie", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
-    [Description("A Cleanup review action on one movie, all reversible: snooze (leave it out of the Cleanup queue for 90 days), unsnooze (end that early), blacklist (leave it out for good), unblacklist, or reviewed (stamp it reviewed now). Returns the movie's state, whose review shows the result.")]
+    [Description("One Cleanup review action on a movie: snooze, unsnooze, blacklist, unblacklist or reviewed. All are reversible: snooze leaves it out of the Cleanup queue for 90 days or until unsnooze, blacklist until unblacklist, and reviewed stamps it reviewed now. Returns the movie's state, whose review shows the result.")]
     public async Task<CallToolResult> ReviewMovie(
         [Description("The movie's id (id in movie results).")] int movieId,
         [Description("snooze, unsnooze, blacklist, unblacklist or reviewed.")] McpReviewAction action,

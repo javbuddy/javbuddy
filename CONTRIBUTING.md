@@ -45,12 +45,14 @@ If every difference is intended, rewrite the files and commit them with your cha
 
 ```bash
 JAVBUDDY_UPDATE_SNAPSHOTS=1 dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --filter "FullyQualifiedName~ContractSnapshotTests"
-git diff Javbuddy.Tests/Snapshots
+git diff Javbuddy.Tests/Snapshots docs/mcp-tools.md
 ```
 
-CI only compares; it refuses to rewrite them. Descriptions, summaries, tags and order are left out of the files, so rewording a description needs no update. Some of the contract isn't checked here either, so take care when you change it: a rule that only a description states ("one of these" arguments, say), a limit a route enforces without an `[ApiLimits]` attribute, the status codes the routes really answer (only the documented ones are compared), and authentication.
+CI only compares; it refuses to rewrite them. Descriptions, summaries, tags and order are left out of the files, so rewording a description needs no update, except the first sentence of an MCP tool's (see below). Some of the contract isn't checked here either, so take care when you change it: a rule that only a description states ("one of these" arguments, say), a limit a route enforces without an `[ApiLimits]` attribute, the status codes the routes really answer (only the documented ones are compared), and authentication.
 
 A query parameter or request field that takes fixed values, or has a limit or a default, says so with `[ApiValues]`, `[ApiLimits]` or `[ApiDefault]` (`Services/Api/ApiInputAttributes.cs`), which put it in the OpenAPI document and so in the snapshot. Name the constant or set the operation itself reads, never a copy of it. `OpenApiInputLimitsTests` tries the values and limits the document gives against the running routes, and fails for a `sort`, `status`, `skip` or `take` without them. `ContractDefaultsTests` does the same for the defaults, the sort directions and the MCP tools' `take`. A limit of an MCP tool goes in `McpLimits` in `ContractSnapshotTests`, which puts it next to its argument in `mcp-tools.json`.
+
+The same command writes the tables in [docs/mcp-tools.md](docs/mcp-tools.md), and the same test class fails when they don't match the app. They list every MCP tool with the first sentence of its description, so that sentence has to say what the tool does on its own, and whether it reads, writes or needs `Mcp__AllowDestructive=true`. Only the part between the two `tools` comments is made from the code; the rest of the page is written by hand, so check when you add or change a tool whether "What you can ask" and "How the tools answer" are still right. A new tool class needs a heading in `McpToolsPage` (`Javbuddy.Tests/TestSupport/`).
 
 Renaming a C# contract record renames its schema and shows as removed and added; that's fine when its fields stay the same.
 
