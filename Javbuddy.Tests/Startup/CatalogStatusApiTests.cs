@@ -133,7 +133,7 @@ public sealed class CatalogStatusApiTests(FakeCatalogApiAppFactory factory) : IC
         Assert.Contains("say wanted or downloading", browse.GetProperty("description").GetString());
         var schemas = document.GetProperty("components").GetProperty("schemas");
         string? StatusSchema(string type) => schemas.GetProperty(type).GetProperty("properties").GetProperty("status").GetProperty("$ref").GetString();
-        Assert.All(["CodeStatus", "ParseResult", "CatalogRelease", "CatalogReleaseDetail"], type => Assert.Equal("#/components/schemas/CodeLibraryStatus", StatusSchema(type)));
+        Assert.All(["CodeStatus", "MovieLookup", "ParseResult", "CatalogRelease", "CatalogReleaseDetail"], type => Assert.Equal("#/components/schemas/CodeLibraryStatus", StatusSchema(type)));
         Assert.All(["MovieSummary", "MovieDetail"], type => Assert.Equal("#/components/schemas/ApiMovieStatus", StatusSchema(type)));
     }
 }

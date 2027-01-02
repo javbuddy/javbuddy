@@ -442,10 +442,10 @@ public static class ApiDownloadOperations
             };
         }
 
-        if (!result.AlreadyFollowed) return ApiOutcome.Ok((ApiMappers.ToTorrentTakeover(download, result.MovieAdded, null), new FollowedMovies(true) { AddedAsGot = result.AddedAsGot }));
+        if (!result.AlreadyFollowed) return ApiOutcome.Ok((ApiMappers.ToTorrentTakeover(download, result.MovieAdded, result.DeletedAt, null), new FollowedMovies(true) { AddedAsGot = result.AddedAsGot }));
 
         var (warning, movies) = CheckMovies(download, result.Movies, validCode.Value, (await matcher.MatchAsync(validCode.Value, ct)).Tracked);
-        return ApiOutcome.Ok((ApiMappers.ToTorrentTakeover(download, false, warning), movies));
+        return ApiOutcome.Ok((ApiMappers.ToTorrentTakeover(download, false, null, warning), movies));
     }
 
     /// <summary>Whether a download that already followed the torrent has the movie asked for: the one it was grabbed for, or

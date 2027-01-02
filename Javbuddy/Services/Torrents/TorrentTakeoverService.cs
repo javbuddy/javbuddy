@@ -40,6 +40,9 @@ public sealed record TorrentTakeoverResult(bool Success, string? ErrorMessage, T
     /// <summary>The movie was added as Got, because its files are in the library already.</summary>
     public bool AddedAsGot { get; init; }
 
+    /// <summary>When the movie just added had been deleted from the library before; null when it wasn't, or wasn't added.</summary>
+    public DateTime? DeletedAt { get; init; }
+
     public static TorrentTakeoverResult Failure(string message, TorrentTakeoverFailure kind = TorrentTakeoverFailure.Invalid) => new(false, message, null, kind);
 }
 
@@ -179,6 +182,11 @@ public sealed partial class TorrentTakeoverService(
         }
 
         changeNotifier.NotifyChanged();
-        return new TorrentTakeoverResult(true, null, row) { MovieAdded = outcome.Existing is null, AddedAsGot = outcome.Added?.Movie.Status == MovieStatus.Got };
+        return new TorrentTakeoverResult(true, null, row)
+        {
+            MovieAdded = outcome.Existing is null,
+            AddedAsGot = outcome.Added?.Movie.Status == MovieStatus.Got,
+            DeletedAt = outcome.Added?.DeletedAt,
+        };
     }
 }

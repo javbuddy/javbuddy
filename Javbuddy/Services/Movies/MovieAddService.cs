@@ -26,6 +26,10 @@ public sealed record MovieAddResult(Movie Movie, bool MetadataFound, string? Met
     /// <summary>Null when it got no metadata. <see cref="MetadataFound"/> is also true for a movie whose folder has no .nfo:
     /// there was nothing to take, and javinizer-go wasn't asked.</summary>
     public MovieMetadataSource? MetadataSource { get; init; }
+
+    /// <summary>When the movie had been deleted from the library before, the last time if more than once; null when it never
+    /// was. Adding it took it out of the delete history.</summary>
+    public DateTime? DeletedAt { get; init; }
 }
 
 /// <summary><see cref="IMovieAddService.AddIfNotTrackedAsync"/>'s outcome: <see cref="Added"/> when the movie was
@@ -108,6 +112,7 @@ public sealed class MovieAddService(
         try
         {
             Movie? movie = null;
+            DateTime? deletedAt = null;
             using (await addLock.TakeAsync(ct))
             {
                 // Again: another add may have saved it meanwhile, in any spelling.
@@ -118,7 +123,7 @@ public sealed class MovieAddService(
                     lookup = lookups.Start(standardCode);
                     try
                     {
-                        movie = await InsertAsync(standardCode, ct);
+                        (movie, deletedAt) = await InsertAsync(standardCode, ct);
                     }
                     catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
                     {
@@ -131,7 +136,7 @@ public sealed class MovieAddService(
             }
             if (movie is not null)
             {
-                var added = await LookUpAsync(movie, standardCode, ct);
+                var added = await LookUpAsync(movie, standardCode, ct) with { DeletedAt = deletedAt };
                 // Still part of the lookup, so that whoever waits for it sees these details.
                 if (!added.MetadataFound && withoutMetadata is not null) await withoutMetadata(movie, ct);
                 return new MovieAddOutcome(added, null);
@@ -208,15 +213,16 @@ public sealed class MovieAddService(
     }
 
     /// <summary>Saves the new Missing movie (the unique code index refuses a code already tracked) and clears its
-    /// delete history.</summary>
-    private async Task<Movie> InsertAsync(string code, CancellationToken ct)
+    /// delete history, with the time it was deleted.</summary>
+    private async Task<(Movie Movie, DateTime? DeletedAt)> InsertAsync(string code, CancellationToken ct)
     {
         var movie = new Movie { Code = code, ContentType = ContentTypeFor(code) };
+        DateTime? deletedAt;
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             db.Movies.Add(movie);
-            await DeletedMovieHistory.ClearAsync(db, code, ct);
+            deletedAt = await DeletedMovieHistory.ClearAsync(db, code, ct);
             await db.SaveChangesAsync(ct);
             await PlaybackHistoryService.ReconnectAsync(db, movie, ct);
         }
@@ -225,7 +231,7 @@ public sealed class MovieAddService(
             // Drops the matcher's snapshot, also when the movie was saved and only the rest failed: the next add would miss it.
             movieChangeNotifier.NotifyChanged();
         }
-        return movie;
+        return (movie, deletedAt);
     }
 
     /// <summary>The add's lookup chain for the movie just saved: media-server link, then local library metadata, else

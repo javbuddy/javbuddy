@@ -26,7 +26,10 @@ public static class DeletedMovieHistory
         deleted.PreviousStatus = movie.Status;
     }
 
-    public static async Task ClearAsync(AppDbContext db, string code, CancellationToken ct = default)
+    /// <summary>Takes every record the code matches, in any spelling, out of the history with the caller's save: the same
+    /// matches that make <see cref="LibraryCodeIndex"/> call an untracked code deleted.</summary>
+    /// <returns>When the movie was deleted, the last time if there are several records; null when there is none.</returns>
+    public static async Task<DateTime?> ClearAsync(AppDbContext db, string code, CancellationToken ct = default)
     {
         var normalized = CodeNormalization.Normalize(code);
         var canonical = CodeNormalization.GetCanonicalKey(code);
@@ -34,6 +37,7 @@ public static class DeletedMovieHistory
             .Where(m => m.NormalizedCode == normalized || m.CanonicalKey == canonical)
             .ToListAsync(ct);
         db.DeletedMovies.RemoveRange(deleted);
+        return deleted.Max(m => (DateTime?)m.DeletedAt);
     }
 
     /// <summary>Works the stored keys out again and saves those an older version computed differently, so a change of

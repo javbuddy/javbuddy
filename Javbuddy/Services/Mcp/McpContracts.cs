@@ -13,7 +13,8 @@ namespace Javbuddy.Services.Mcp;
 /// <summary>add_movie and add_discovery_candidate: the movie's state, and whether this call added it (false: the
 /// library already tracked it, under <c>matchedCode</c>). <c>metadataFound</c> is whether the add found metadata, from
 /// <c>metadataSource</c>; when it looked and found none, <c>metadataError</c> says why. For a movie the library already tracked
-/// nothing is looked up, and <c>warning</c> is only there when another add is still looking it up.</summary>
+/// nothing is looked up, and <c>warning</c> is only there when another add is still looking it up. <c>deletedAt</c> is when the
+/// movie just added had been deleted from the library before, null when it never was.</summary>
 public sealed record McpMovieAdd(
     bool Added,
     string? MatchedCode,
@@ -21,6 +22,7 @@ public sealed record McpMovieAdd(
     [property: Description("Always false when added is false: nothing was looked up.")] bool MetadataFound,
     AddedMetadataSource? MetadataSource,
     string? MetadataError,
+    [property: Description("When the movie just added had been deleted from the library before; null if it wasn't.")] DateTime? DeletedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Another add is still looking the movie up.")] string? Warning = null);
 
 /// <summary>get_catalog_release: GET /catalog/releases/{code}'s answer, and the newest other releases of its series (at most

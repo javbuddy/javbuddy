@@ -254,6 +254,7 @@ public static partial class ApiMappers
         result.CoverUrl,
         result.TrailerUrl,
         result.Tracked,
+        ToCodeLibraryStatus(result.State),
         result.MovieId,
         result.MatchedCode,
         MovieWebUrl(result.MatchedCode ?? result.Code));

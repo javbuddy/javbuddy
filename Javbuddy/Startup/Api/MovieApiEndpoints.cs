@@ -50,7 +50,7 @@ public static class MovieApiEndpoints
 
         movies.MapGet("/lookup", LookupAsync)
             .WithSummary("A release's metadata by code without adding it, from r18.dev or else javinizer-go")
-            .WithDescription("Also says whether the library already has it. Writes nothing. When r18.dev doesn't know the code, javinizer-go decides: 404 when it finds no such release, 502 when it can't be reached or fails (try again later), 503 when it isn't configured. A 404 isn't proof that the release doesn't exist: javinizer-go also finds nothing when its sources block or rate-limit it, or are turned off.")
+            .WithDescription("Also says whether the library already has it, and its status as in /movies/status, such as deleted. Writes nothing. When r18.dev doesn't know the code, javinizer-go decides: 404 when it finds no such release, 502 when it can't be reached or fails (try again later), 503 when it isn't configured. A 404 isn't proof that the release doesn't exist: javinizer-go also finds nothing when its sources block or rate-limit it, or are turned off.")
             .Produces<MovieLookup>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)

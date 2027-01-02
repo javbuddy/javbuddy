@@ -246,7 +246,8 @@ public sealed record TorrentTakeoverRequest([ApiNotNull, ApiLimits(Max = ApiMovi
 
 /// <summary>The download that follows the torrent: the new one, or the one that already did. Its fields are those of a download in
 /// GET /queue, without <c>sortState</c> and <c>sortQuestions</c>. <c>sortedAt</c> is set when the torrent was already sorted: the download is then in GET /history and not in the
-/// queue, and nothing was changed. <c>added</c> is whether the movie was newly added to the library. <c>warning</c> is only there
+/// queue, and nothing was changed. <c>added</c> is whether the movie was newly added to the library, and <c>deletedAt</c> when
+/// that movie had been deleted from it before, null when it never was. <c>warning</c> is only there
 /// when the torrent already followed a download that isn't of the code's movie, and names the download's. A pack is also of its
 /// other movies, unless they were left out of the sort.</summary>
 public sealed record TorrentTakeover(
@@ -268,4 +269,5 @@ public sealed record TorrentTakeover(
     string? Error,
     string WebUrl,
     [property: Description("The movie was newly added.")] bool Added,
+    [property: Description("When the movie just added had been deleted from the library before; null if it wasn't.")] DateTime? DeletedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Warning = null);

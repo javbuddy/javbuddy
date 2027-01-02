@@ -11,7 +11,8 @@ public enum MovieLookupSource
 }
 
 /// <summary>A release's metadata as a source reports it, for a code that may not be in the library.
-/// <see cref="MovieId"/> and <see cref="MatchedCode"/> name the tracked movie the code matches, when there is one.</summary>
+/// <see cref="MovieId"/> and <see cref="MatchedCode"/> name the tracked movie the code matches, when there is one.
+/// <see cref="State"/> is where the library stands on the code, as <see cref="ILibraryCodeStatusService"/> says.</summary>
 public sealed record MovieLookupResult(
     string Code,
     MovieLookupSource Source,
@@ -29,7 +30,8 @@ public sealed record MovieLookupResult(
     string? CoverUrl,
     string? TrailerUrl,
     int? MovieId,
-    string? MatchedCode)
+    string? MatchedCode,
+    LibraryCodeState State)
 {
     public bool Tracked => MovieId is not null;
 }
@@ -42,7 +44,7 @@ public sealed record MovieLookupOutcome(MovieLookupResult? Result, string? Javin
 public interface IMovieLookupService
 {
     /// <summary>Metadata for <paramref name="code"/> without adding it: the r18.dev dump's entry first, else a
-    /// javinizer-go scrape (skipped when javinizer-go isn't configured), plus whether the library tracks it. Writes
+    /// javinizer-go scrape (skipped when javinizer-go isn't configured), plus where the library stands on it. Writes
     /// nothing.</summary>
     Task<MovieLookupOutcome> LookupAsync(string code, CancellationToken ct = default);
 }
@@ -52,17 +54,18 @@ public interface IMovieLookupService
 public sealed class MovieLookupService(
     IR18DevReleaseBrowseService r18Dev,
     IJavinizerClient javinizer,
-    ILibraryCodeMatcher matcher) : IMovieLookupService
+    ILibraryCodeMatcher matcher,
+    IMovieGridQueryService gridQueries) : IMovieLookupService
 {
     public async Task<MovieLookupOutcome> LookupAsync(string code, CancellationToken ct = default)
     {
         var match = await matcher.MatchAsync(code, ct);
-        var movieId = match.Tracked?.Id;
-        var matchedCode = match.Tracked?.Code;
+        var downloading = await LibraryCodeStates.GetDownloadingCodesAsync([match.Tracked], gridQueries, ct);
+        var state = LibraryCodeStates.Of(match.Tracked, match.Deleted is not null, downloading);
 
         if (await r18Dev.GetPreviewAsync(code, ct) is { } preview)
         {
-            return new MovieLookupOutcome(FromR18Dev(preview, movieId, matchedCode));
+            return new MovieLookupOutcome(FromR18Dev(preview, match.Tracked, state));
         }
 
         if (await javinizer.GetBaseUrlAsync(ct) is null)
@@ -72,11 +75,11 @@ public sealed class MovieLookupService(
 
         var scrape = await javinizer.ScrapeAsync(code, ct);
         return scrape is { Success: true, Movie: { } scraped }
-            ? new MovieLookupOutcome(FromJavinizer(code, scraped, movieId, matchedCode))
+            ? new MovieLookupOutcome(FromJavinizer(code, scraped, match.Tracked, state))
             : new MovieLookupOutcome(null, scrape.ErrorMessage ?? "javinizer-go returned no metadata for this code.", scrape.Failure);
     }
 
-    public static MovieLookupResult FromR18Dev(R18DevMovieDetail detail, int? movieId, string? matchedCode) => new(
+    public static MovieLookupResult FromR18Dev(R18DevMovieDetail detail, TrackedMovieRef? tracked, LibraryCodeState state) => new(
         detail.DvdId,
         MovieLookupSource.R18Dev,
         detail.TitleEn.TrimToNull() ?? detail.TitleJa.TrimToNull(),
@@ -92,10 +95,11 @@ public sealed class MovieLookupService(
         detail.Genres,
         detail.PosterUrl.TrimToNull(),
         detail.TrailerUrl.TrimToNull(),
-        movieId,
-        matchedCode);
+        tracked?.Id,
+        tracked?.Code,
+        state);
 
-    public static MovieLookupResult FromJavinizer(string code, MovieViewDto scraped, int? movieId, string? matchedCode) => new(
+    public static MovieLookupResult FromJavinizer(string code, MovieViewDto scraped, TrackedMovieRef? tracked, LibraryCodeState state) => new(
         scraped.Id.TrimToNull() ?? code,
         MovieLookupSource.Javinizer,
         scraped.Title.TrimToNull() ?? scraped.DisplayTitle.TrimToNull(),
@@ -111,6 +115,7 @@ public sealed class MovieLookupService(
         [.. (scraped.Genres ?? []).Select(g => g.Name).OfType<string>().Where(n => !string.IsNullOrWhiteSpace(n))],
         MovieMetadataMapper.ResolveCoverUrl(scraped).TrimToNull(),
         scraped.TrailerUrl.TrimToNull(),
-        movieId,
-        matchedCode);
+        tracked?.Id,
+        tracked?.Code,
+        state);
 }

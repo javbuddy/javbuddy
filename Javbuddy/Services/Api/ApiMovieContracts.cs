@@ -37,7 +37,7 @@ public enum ApiNfoDrift
     [JsonStringEnumMemberName("unreadable")] Unreadable,
 }
 
-/// <summary>Where a code stands in the library, in /movies/status, /parse and /catalog. <c>downloading</c> is a wanted
+/// <summary>Where a code stands in the library, in /movies/status, /movies/lookup, /parse and /catalog. <c>downloading</c> is a wanted
 /// movie with an active torrent (queued, downloading, seeding or completed, and neither sorted nor removed from the
 /// queue); <c>got</c> beats both; <c>deleted</c> is a code that isn't tracked now but is in the delete history.</summary>
 [JsonConverter(typeof(ApiEnumConverter<CodeLibraryStatus>))]
@@ -138,8 +138,9 @@ public sealed record CleanupQueueMovie(
 /// /movies/{id}). <c>streamUrl</c> plays the main version, null when the movie has no local video;
 /// <c>jellyfinUrl</c> is null when it has no linked Jellyfin item. <c>nfoDrift</c> is the .nfo drift last recorded (see
 /// /movies/{id}/nfo for a fresh check). <c>review</c> is where it stands in the Cleanup review. Only the answer to adding a
-/// movie has the last three: <c>metadataFound</c>, whether the add found metadata for it; <c>metadataSource</c>, where;
-/// and <c>metadataError</c>, why it found none. Each is left out when there's nothing to say.</summary>
+/// movie has the last four: <c>metadataFound</c>, whether the add found metadata for it; <c>metadataSource</c>, where;
+/// <c>metadataError</c>, why it found none; and <c>deletedAt</c>, when the movie had been deleted from the library before.
+/// Each is left out when there's nothing to say.</summary>
 public sealed record MovieDetail(
     int Id,
     string Code,
@@ -173,7 +174,8 @@ public sealed record MovieDetail(
     string? MatchedCode,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? MetadataFound = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AddedMetadataSource? MetadataSource = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MetadataError = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MetadataError = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), Description("Only in the answer to adding a movie that had been deleted from the library before: when.")] DateTime? DeletedAt = null);
 
 /// <summary>Where an added movie's metadata came from: <c>library</c>, the .nfo in its library folder, or
 /// <c>javinizer</c>.</summary>
@@ -261,8 +263,9 @@ public enum LookupSource
 }
 
 /// <summary>GET /movies/lookup: a release's metadata from r18.dev or javinizer-go, whether or not it's in the library.
-/// <c>tracked</c>, <c>movieId</c> and <c>matchedCode</c> say whether the library has it. <c>coverUrl</c> is the
-/// source's own image address.</summary>
+/// <c>tracked</c>, <c>movieId</c> and <c>matchedCode</c> say whether the library has it, and <c>status</c> is the code's
+/// status as in /movies/status, so a movie deleted from the library is <c>deleted</c> and not tracked. <c>coverUrl</c> is
+/// the source's own image address.</summary>
 public sealed record MovieLookup(
     string Code,
     LookupSource Source,
@@ -280,6 +283,7 @@ public sealed record MovieLookup(
     string? CoverUrl,
     string? TrailerUrl,
     bool Tracked,
+    CodeLibraryStatus Status,
     int? MovieId,
     string? MatchedCode,
     string WebUrl);
