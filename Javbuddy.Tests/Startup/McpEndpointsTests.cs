@@ -47,6 +47,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["get_movie_nfo_status"] = (true, false, true, false),
             ["get_disk_space"] = (true, false, true, false),
             ["list_movies"] = (true, false, true, false),
+            ["list_filter_options"] = (true, false, true, false),
             ["get_movie"] = (true, false, true, false),
             ["get_movie_clips"] = (true, false, true, false),
             ["find_clips"] = (true, false, true, false),
@@ -378,6 +379,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Theory]
     [InlineData("get_movie")]
     [InlineData("list_movies")]
+    [InlineData("list_filter_options", "kind")]
     [InlineData("list_tasks")]
     [InlineData("tag_movie", "movieId")]
     [InlineData("set_movie_favorite", "movieId", "isFavorite")]
@@ -415,6 +417,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("bulk_update_movies", "status", "wanted", "got")]
     [InlineData("list_movies", "status", "wanted", "got")]
     [InlineData("list_movies", "sort", "added", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast")]
+    [InlineData("list_filter_options", "kind", "studio", "genre", "codec")]
     [InlineData("find_clips", "kind", "scene", "highlight", "apex")]
     [InlineData("find_clips", "sort", "release", "added")]
     [InlineData("list_tags", "sort", "name", "mostUsed", "leastUsed", "newest")]
@@ -913,6 +916,55 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal("2024-05-01", fields.GetProperty("releaseDate").GetString());
         Assert.False(result.GetProperty("movie").TryGetProperty("description", out _));
         Assert.Equal("Kept", await ReadAsync(db => db.Movies.Where(m => m.Id == movie.Id).Select(m => m.MetaStudio).SingleAsync()));
+    }
+
+    // ---- filter options ----
+
+    /// <summary>What the tool lists is what list_movies takes, and for a codec what POST /movies/query takes.</summary>
+    [Fact]
+    public async Task ListFilterOptions_PagesValues_ThatTheFiltersFindMovieCountMoviesFor()
+    {
+        // Its own app, so the library holds only these movies.
+        using var app = new ApiAppFactory();
+        var http = app.CreateApiClient();
+        var hair = new Tag { Name = "Hair" };
+        var bob = new Tag { Name = "Bob", ParentTag = hair };
+        await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().AddRangeAsync(
+            new Movie { Code = "OPT-1", MetaStudio = "Velvet Orbit", MediaVideoCodec = "hevc", MovieTags = { new MovieTag { Tag = hair }, new MovieTag { Tag = bob } } },
+            new Movie { Code = "OPT-2", MetaStudio = "Velvet Orbit", MediaVideoCodec = "h264", MovieTags = { new MovieTag { Tag = bob } } },
+            new Movie { Code = "OPT-3", MetaStudio = "Northlight", MediaVideoCodec = "hevc", MovieTags = { new MovieTag { Tag = hair } } },
+            new Movie { Code = "OPT-4" });
+        await using var client = await ConnectAsync(app);
+        async Task<List<(string Value, int MovieCount)>> OptionsAsync(string kind) =>
+        [
+            .. Structured(await CallAsync(client, "list_filter_options", new() { ["kind"] = kind })).GetProperty("items").EnumerateArray()
+                .Select(o => (o.GetProperty("value").GetString()!, o.GetProperty("movieCount").GetInt32())),
+        ];
+
+        var (studios, genres, codecs) = (await OptionsAsync("studio"), await OptionsAsync("genre"), await OptionsAsync("codec"));
+
+        Assert.Equal([("Velvet Orbit", 2), ("Northlight", 1)], studios);
+        Assert.Equal([("Hair", 3), ("Hair##Bob", 2)], genres);
+        Assert.Equal([("hevc", 2), ("h264", 1)], codecs);
+        foreach (var (argument, options) in new[] { ("studio", studios), ("genre", genres) })
+        {
+            foreach (var (value, movieCount) in options)
+            {
+                Assert.Equal(movieCount, Structured(await CallAsync(client, "list_movies", new() { [argument] = value })).GetProperty("total").GetInt32());
+            }
+        }
+        foreach (var (value, movieCount) in codecs)
+        {
+            using var response = await http.PostAsJsonAsync("/api/v1/movies/query", new { filter = new { codecs = new[] { value } } });
+            Assert.Equal(movieCount, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("total").GetInt32());
+        }
+
+        var second = await CallAsync(client, "list_filter_options", new() { ["kind"] = "genre", ["query"] = "HAIR", ["skip"] = 1, ["take"] = 1 });
+        Assert.Equal("1 of 2 genres (from 1).", Text(second));
+        Assert.Equal("Hair##Bob", Assert.Single(Structured(second).GetProperty("items").EnumerateArray()).GetProperty("value").GetString());
+        Assert.Equal("1 of 1 studio (from 0).", Text(await CallAsync(client, "list_filter_options", new() { ["kind"] = "studio", ["query"] = "north" })));
+        Assert.Equal("Invalid arguments: take must be between 1 and 100. (arguments: take)", Text(await CallAsync(client, "list_filter_options", new() { ["kind"] = "studio", ["take"] = 101 })));
+        Assert.Contains("kind must be one of studio, genre, codec.", Text(await CallAsync(client, "list_filter_options", new() { ["kind"] = "label" })));
     }
 
     // ---- tags and discovery ----

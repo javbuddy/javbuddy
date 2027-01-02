@@ -148,6 +148,17 @@ public interface IMovieGridQueryService
     /// prerendered state, which leaves out the lists that grow with the library.</summary>
     Task<List<string>> GetGenreOptionsAsync(CancellationToken ct = default);
 
+    /// <summary>Every studio some movie has, with how many movies <see cref="MovieGridFilter.Studios"/> finds for it: most used
+    /// first, then by name. With <paramref name="text"/> only those holding it, ignoring case.</summary>
+    Task<List<MovieFilterValue>> GetStudioValuesAsync(string? text = null, CancellationToken ct = default);
+
+    /// <summary>As <see cref="GetStudioValuesAsync"/>, for <see cref="MovieGridFilter.Genres"/>: a subtag is "Parent##Name", a
+    /// parent counts its subtags' movies too, and actor tags are left out.</summary>
+    Task<List<MovieFilterValue>> GetGenreValuesAsync(string? text = null, CancellationToken ct = default);
+
+    /// <summary>As <see cref="GetStudioValuesAsync"/>, for <see cref="MovieGridFilter.Codecs"/>.</summary>
+    Task<List<MovieFilterValue>> GetCodecValuesAsync(string? text = null, CancellationToken ct = default);
+
     /// <summary>The tracked actors linked to a movie GetWithFilesAsync can list, by name — the DeoVR
     /// group editor's actor-name filter.</summary>
     Task<List<MovieActorOption>> GetActorOptionsWithFilesAsync(CancellationToken ct = default);
@@ -479,6 +490,24 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
 
     public async Task<List<string>> GetGenreOptionsAsync(CancellationToken ct = default) =>
         [.. (await GetLibraryOptionsAsync(ct)).Genres];
+
+    public async Task<List<MovieFilterValue>> GetStudioValuesAsync(string? text = null, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await MovieFilterValues.LoadStudiosAsync(db, text, ct);
+    }
+
+    public async Task<List<MovieFilterValue>> GetGenreValuesAsync(string? text = null, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await MovieFilterValues.LoadGenresAsync(db, text, ct);
+    }
+
+    public async Task<List<MovieFilterValue>> GetCodecValuesAsync(string? text = null, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await MovieFilterValues.LoadCodecsAsync(db, text, ct);
+    }
 
     public async Task<List<MovieActorOption>> GetActorOptionsAsync(CancellationToken ct = default) =>
         [.. (await GetLibraryOptionsAsync(ct)).Actors];
