@@ -4,8 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Tests.TestSupport;
 
-/// <summary>A library for the Cleanup queue: movies of the same size, of the same date, of no known size, reviewed, and every
-/// kind the queue leaves out.</summary>
+/// <summary>A library for the Cleanup queue: movies of the same size, of the same date, of no known size, reviewed, favorite
+/// (CLN-01 and CLN-02), and every kind the queue leaves out.</summary>
 internal sealed record CleanupQueueLibrary(int PlainActorId, int FavoriteActorId, IReadOnlyDictionary<string, int> MovieIds)
 {
     public const long Gigabyte = 1_000_000_000;
@@ -43,7 +43,9 @@ internal sealed record CleanupQueueLibrary(int PlainActorId, int FavoriteActorId
             Got(12, 50, Day(1)),
             Got(13, 7, Day(2), plain, favorite),
         ];
+        movies[0].IsFavorite = true;
         movies[0].LastReviewedAt = Day(6);
+        movies[1].IsFavorite = true;
         movies[1].MetaTitle = "Example title";
         movies[1].MetaActresses = "Jane Example, Unlinked Name";
         movies[3].CreatedAt = new DateTime(2023, 12, 1, 0, 0, 0, DateTimeKind.Utc);

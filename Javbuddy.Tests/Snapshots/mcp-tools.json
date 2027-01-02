@@ -6724,6 +6724,9 @@
                 "id": {
                   "type": "integer"
                 },
+                "isFavorite": {
+                  "type": "boolean"
+                },
                 "lastReviewedAt": {
                   "format": "date-time",
                   "type": [
@@ -6751,6 +6754,7 @@
                 "code",
                 "cumulativeSizeBytes",
                 "id",
+                "isFavorite",
                 "lastReviewedAt",
                 "sizeBytes",
                 "title"

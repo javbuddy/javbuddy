@@ -127,7 +127,7 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "list_cleanup_queue", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(CleanupQueue))]
-    [Description("The owned movies the Cleanup page would go through to decide what to delete, with their sizes, one page at a time. Snoozed and blacklisted movies are left out, and so are a favorite actor's unless you ask for an actor. cumulativeSizeBytes adds up the sizes from the start of the queue, so to free 200 GB, take the movies up to where it reaches that. This deletes nothing. review_movie can take movies out of the queue; then list again from the start, or lower skip by the number taken out. Files are deleted on the Cleanup page of the web UI; delete_movie (only with Mcp__AllowDestructive=true) keeps them.")]
+    [Description("The owned movies the Cleanup page would go through to decide what to delete, with their sizes, one page at a time. Snoozed and blacklisted movies are left out, and so are a favorite actor's unless you ask for an actor. Favorite movies are included and marked (isFavorite). cumulativeSizeBytes adds up the sizes from the start of the queue, so to free 200 GB, take the movies up to where it reaches that. This deletes nothing. review_movie can take movies out of the queue; then list again from the start, or lower skip by the number taken out. Files are deleted on the Cleanup page of the web UI; delete_movie (only with Mcp__AllowDestructive=true) keeps them.")]
     public async Task<CallToolResult> ListCleanupQueue(
         [Description("largest (default; unknown sizes last) or oldest (the earliest added first).")] McpCleanupOrder? order = null,
         [Description("Only movies with this tracked actor, also a favorite one, by id.")] int? actorId = null,
@@ -144,7 +144,10 @@ public sealed class McpMovieTools(
         return McpToolResults.From(
             await ApiMovieOperations.GetCleanupQueueAsync(McpResolvers.Name(order), filter.Value.ActorId, unreviewedOnly, skip, resolvedTake.Value, cleanup, actors, ct),
             q => $"{q.Items.Count} of {McpSummary.Count(q.Total, "movie")} in the Cleanup queue (from {q.Skip}). The whole queue is {McpSummary.Size(q.TotalSizeBytes)}"
-                + (q.Items.Count > 0 ? $", and {McpSummary.Size(q.Items[^1].CumulativeSizeBytes)} up to the last movie here." : "."));
+                + (q.Items.Count > 0 ? $", and {McpSummary.Size(q.Items[^1].CumulativeSizeBytes)} up to the last movie here." : ".")
+                + FavoritesNote(q.Items.Count(m => m.IsFavorite)));
+
+        static string FavoritesNote(int count) => count == 0 ? "" : $" {count} of these {(count == 1 ? "is a favorite" : "are favorites")}.";
     }
 
     [McpServerTool(Name = "get_movie", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
